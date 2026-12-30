@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+
+# Heavy local caches & downloaded benchmark photos (reproducible via scripts)
+ml/.cache/
+*.onnx
+benchmarks/raw_photos/
+benchmarks/stress_images/
+tmp/
+*.tmp
+*.log
+tests/screenshots/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

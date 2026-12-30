@@ -1,0 +1,1331 @@
+{
+  "round": 2,
+  "label": "Round 2 \u2014 Quad, Slab, Binder, Pocket Filter & OCR Fixes",
+  "mode": "full",
+  "changes": "Added chroma/Otsu/binder-pocket quad segmentation, blank/card-back rejection, PSA/CGC/BGS slab inner-card crop, slash denominator OCR fix, Evolves-from stripping, Pocket filter, visual-gated OCR fusion, and high-recall look-alike warning",
+  "createdAt": "2026-12-30T21:46:06Z",
+  "groundTruthPath": "benchmarks/ground_truth.json",
+  "real_wild": {
+    "total": 75,
+    "top1": 68,
+    "top3": 71,
+    "top5": 71,
+    "top1Rate": 0.9067,
+    "top3Rate": 0.9467,
+    "top5Rate": 0.9467,
+    "serialExact": 68,
+    "serialExactRate": 0.9067,
+    "lookAlikeTotal": 0,
+    "lookAlikeTop1": 0,
+    "lookAlikeTop1Rate": 0.0,
+    "lookAlikeWarningCount": 0,
+    "lookAlikeWarningRecall": 0.0,
+    "medianLatencyMs": 962.6,
+    "p95LatencyMs": 1348.64,
+    "multiCardImages": 4,
+    "multiCardExpectedTotal": 21,
+    "multiCardDetectedTotal": 21,
+    "multiCardMatchedTotal": 14,
+    "multiCardRecall": 0.6667,
+    "multiCardPrecision": 0.6667,
+    "multiCardCropRecall": 1.0,
+    "multiCardTop1AmongDetected": 0.6667,
+    "failureCategories": {
+      "wrong_artwork": 10,
+      "wrong_look_alike": 1,
+      "ocr_miss": 3
+    },
+    "byTag": {
+      "binder": {
+        "total": 27,
+        "top1": 24,
+        "top3": 25,
+        "top5": 25,
+        "top1Rate": 0.8889,
+        "top3Rate": 0.9259
+      },
+      "cluttered_bg": {
+        "total": 45,
+        "top1": 40,
+        "top3": 41,
+        "top5": 41,
+        "top1Rate": 0.8889,
+        "top3Rate": 0.9111
+      },
+      "dark": {
+        "total": 28,
+        "top1": 25,
+        "top3": 28,
+        "top5": 28,
+        "top1Rate": 0.8929,
+        "top3Rate": 1.0
+      },
+      "glare": {
+        "total": 49,
+        "top1": 45,
+        "top3": 46,
+        "top5": 46,
+        "top1Rate": 0.9184,
+        "top3Rate": 0.9388
+      },
+      "hand_held": {
+        "total": 7,
+        "top1": 5,
+        "top3": 5,
+        "top5": 5,
+        "top1Rate": 0.7143,
+        "top3Rate": 0.7143
+      },
+      "holo_foil": {
+        "total": 54,
+        "top1": 49,
+        "top3": 50,
+        "top5": 50,
+        "top1Rate": 0.9074,
+        "top3Rate": 0.9259
+      },
+      "promo_or_reprint": {
+        "total": 12,
+        "top1": 11,
+        "top3": 12,
+        "top5": 12,
+        "top1Rate": 0.9167,
+        "top3Rate": 1.0
+      },
+      "sleeved": {
+        "total": 58,
+        "top1": 53,
+        "top3": 54,
+        "top5": 54,
+        "top1Rate": 0.9138,
+        "top3Rate": 0.931
+      },
+      "tilted": {
+        "total": 12,
+        "top1": 10,
+        "top3": 11,
+        "top5": 11,
+        "top1Rate": 0.8333,
+        "top3Rate": 0.9167
+      }
+    }
+  },
+  "synthetic_stress": {
+    "total": 50,
+    "top1": 47,
+    "top3": 49,
+    "top5": 49,
+    "top1Rate": 0.94,
+    "top3Rate": 0.98,
+    "top5Rate": 0.98,
+    "serialExact": 47,
+    "serialExactRate": 0.94,
+    "lookAlikeTotal": 22,
+    "lookAlikeTop1": 20,
+    "lookAlikeTop1Rate": 0.9091,
+    "lookAlikeWarningCount": 18,
+    "lookAlikeWarningRecall": 0.8182,
+    "medianLatencyMs": 962.48,
+    "p95LatencyMs": 1273.43,
+    "multiCardImages": 10,
+    "multiCardExpectedTotal": 30,
+    "multiCardDetectedTotal": 30,
+    "multiCardMatchedTotal": 28,
+    "multiCardRecall": 0.9333,
+    "multiCardPrecision": 0.9333,
+    "multiCardCropRecall": 1.0,
+    "multiCardTop1AmongDetected": 0.9333,
+    "failureCategories": {
+      "wrong_look_alike": 1,
+      "ocr_miss": 4
+    },
+    "byTag": {
+      "blurry": {
+        "total": 4,
+        "top1": 4,
+        "top3": 4,
+        "top5": 4,
+        "top1Rate": 1.0,
+        "top3Rate": 1.0
+      },
+      "dark": {
+        "total": 8,
+        "top1": 7,
+        "top3": 8,
+        "top5": 8,
+        "top1Rate": 0.875,
+        "top3Rate": 1.0
+      },
+      "glare": {
+        "total": 18,
+        "top1": 17,
+        "top3": 17,
+        "top5": 17,
+        "top1Rate": 0.9444,
+        "top3Rate": 0.9444
+      },
+      "hand_held": {
+        "total": 5,
+        "top1": 5,
+        "top3": 5,
+        "top5": 5,
+        "top1Rate": 1.0,
+        "top3Rate": 1.0
+      },
+      "holo_foil": {
+        "total": 20,
+        "top1": 19,
+        "top3": 19,
+        "top5": 19,
+        "top1Rate": 0.95,
+        "top3Rate": 0.95
+      },
+      "promo_or_reprint": {
+        "total": 16,
+        "top1": 15,
+        "top3": 16,
+        "top5": 16,
+        "top1Rate": 0.9375,
+        "top3Rate": 1.0
+      },
+      "sleeved": {
+        "total": 20,
+        "top1": 19,
+        "top3": 20,
+        "top5": 20,
+        "top1Rate": 0.95,
+        "top3Rate": 1.0
+      },
+      "tilted": {
+        "total": 23,
+        "top1": 22,
+        "top3": 23,
+        "top5": 23,
+        "top1Rate": 0.9565,
+        "top3Rate": 1.0
+      }
+    }
+  },
+  "failures": [
+    {
+      "image_id": "rw_edo_08",
+      "bucket": "real_wild",
+      "sub_bucket": "single",
+      "expected": {
+        "id": "ecard3-6",
+        "name": "Crobat",
+        "serial": "6/144"
+      },
+      "predicted_top3": [
+        {
+          "id": "ecard1-138",
+          "name": "Copycat",
+          "localId": "138",
+          "setId": "ecard1",
+          "score": 0.691,
+          "signals": {
+            "visual": 0.69816,
+            "phash": 0.56719,
+            "color": 0.73203,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ecard1-148",
+          "name": "Professor Elm's Training Method",
+          "localId": "148",
+          "setId": "ecard1",
+          "score": 0.6833,
+          "signals": {
+            "visual": 0.70188,
+            "phash": 0.4375,
+            "color": 0.70065,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ecard2-133",
+          "name": "Seer",
+          "localId": "133",
+          "setId": "ecard2",
+          "score": 0.6696,
+          "signals": {
+            "visual": 0.67601,
+            "phash": 0.50313,
+            "color": 0.77124,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0077,
+      "look_alike_warning": true,
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "dH 06 | Mis | I(\u00d6dH 06 | (\u00d6 dH 06",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "binder",
+        "sleeved",
+        "holo_foil",
+        "hand_held",
+        "cluttered_bg"
+      ],
+      "latency_ms": 1104.48,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "rw_edo_16",
+      "bucket": "real_wild",
+      "sub_bucket": "single",
+      "expected": {
+        "id": "ex4-88",
+        "name": "Double Rainbow Energy",
+        "serial": "88/95"
+      },
+      "predicted_top3": [
+        {
+          "id": "pl1-121",
+          "name": "Rainbow Energy",
+          "localId": "121",
+          "setId": "pl1",
+          "score": 0.7115,
+          "signals": {
+            "visual": 0.70444,
+            "phash": 0.71328,
+            "color": 0.81111,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex1-95",
+          "name": "Rainbow Energy",
+          "localId": "95",
+          "setId": "ex1",
+          "score": 0.7056,
+          "signals": {
+            "visual": 0.68826,
+            "phash": 0.76719,
+            "color": 0.88497,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "pop4-10",
+          "name": "Scramble Energy",
+          "localId": "10",
+          "setId": "pop4",
+          "score": 0.6906,
+          "signals": {
+            "visual": 0.68289,
+            "phash": 0.70781,
+            "color": 0.78301,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0059,
+      "look_alike_warning": true,
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "the Pokemon Pok\u00e9mon,djscatd Double | the Rainbow Pok\u00e9mon,djs",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "binder",
+        "sleeved",
+        "holo_foil",
+        "glare",
+        "tilted",
+        "cluttered_bg"
+      ],
+      "latency_ms": 1017.51,
+      "failure_category": "wrong_look_alike",
+      "error": null
+    },
+    {
+      "image_id": "rw_edo_22",
+      "bucket": "real_wild",
+      "sub_bucket": "single",
+      "expected": {
+        "id": "ex8-14",
+        "name": "Shedinja",
+        "serial": "14/107"
+      },
+      "predicted_top3": [
+        {
+          "id": "ex13-15",
+          "name": "Raichu \u03b4",
+          "localId": "15",
+          "setId": "ex13",
+          "score": 0.7738,
+          "signals": {
+            "visual": 0.77025,
+            "phash": 0.6875,
+            "color": 0.92614,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex6-52",
+          "name": "Wigglytuff",
+          "localId": "52",
+          "setId": "ex6",
+          "score": 0.7575,
+          "signals": {
+            "visual": 0.75557,
+            "phash": 0.64609,
+            "color": 0.91503,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "gym1-25",
+          "name": "Erika's Clefairy",
+          "localId": "25",
+          "setId": "gym1",
+          "score": 0.7566,
+          "signals": {
+            "visual": 0.75191,
+            "phash": 0.69922,
+            "color": 0.89085,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0163,
+      "look_alike_warning": true,
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "sleeved",
+        "holo_foil",
+        "glare",
+        "cluttered_bg"
+      ],
+      "latency_ms": 895.09,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "rw_edo_31",
+      "bucket": "real_wild",
+      "sub_bucket": "single",
+      "expected": {
+        "id": "ex1-93",
+        "name": "Darkness Energy",
+        "serial": "93/109"
+      },
+      "predicted_top3": [
+        {
+          "id": "ecard2-142",
+          "name": "Darkness Energy",
+          "localId": "142",
+          "setId": "ecard2",
+          "score": 0.833,
+          "signals": {
+            "visual": 0.82536,
+            "phash": 0.85,
+            "color": 0.92451,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ecard1-158",
+          "name": "Darkness Energy",
+          "localId": "158",
+          "setId": "ecard1",
+          "score": 0.8217,
+          "signals": {
+            "visual": 0.80832,
+            "phash": 0.89844,
+            "color": 0.92647,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex1-93",
+          "name": "Darkness Energy",
+          "localId": "93",
+          "setId": "ex1",
+          "score": 0.7965,
+          "signals": {
+            "visual": 0.80329,
+            "phash": 0.63906,
+            "color": 0.88137,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0113,
+      "look_alike_warning": true,
+      "ocr_output": {
+        "rawName": "i ENERGY",
+        "rawSerial": "cord. | cord,",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "binder",
+        "sleeved",
+        "dark",
+        "cluttered_bg"
+      ],
+      "latency_ms": 1275.63,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "rw_leo_24",
+      "bucket": "real_wild",
+      "sub_bucket": "single",
+      "expected": {
+        "id": "lc-99",
+        "name": "Weedle",
+        "serial": "99/110"
+      },
+      "predicted_top3": [
+        {
+          "id": "base4-100",
+          "name": "Weedle",
+          "localId": "100",
+          "setId": "base4",
+          "score": 0.8139,
+          "signals": {
+            "visual": 0.80612,
+            "phash": 0.84141,
+            "color": 0.8951,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "lc-99",
+          "name": "Weedle",
+          "localId": "99",
+          "setId": "lc",
+          "score": 0.7721,
+          "signals": {
+            "visual": 0.75941,
+            "phash": 0.84141,
+            "color": 0.87516,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "neo1-76",
+          "name": "Stantler",
+          "localId": "76",
+          "setId": "neo1",
+          "score": 0.7436,
+          "signals": {
+            "visual": 0.74566,
+            "phash": 0.64219,
+            "color": 0.83137,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0418,
+      "look_alike_warning": true,
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "holo_foil",
+        "glare",
+        "dark"
+      ],
+      "latency_ms": 1087.81,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "rw_leo_32",
+      "bucket": "real_wild",
+      "sub_bucket": "single",
+      "expected": {
+        "id": "sm9-161",
+        "name": "Magikarp & Wailord GX",
+        "serial": "161/181"
+      },
+      "predicted_top3": [
+        {
+          "id": "sv04-222",
+          "name": "Tapu Koko ex",
+          "localId": "222",
+          "setId": "sv04",
+          "score": 0.6,
+          "signals": {
+            "visual": 0.59401,
+            "phash": 0.51875,
+            "color": 0.7817,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "me02-103",
+          "name": "Toxtricity",
+          "localId": "103",
+          "setId": "me02",
+          "score": 0.5843,
+          "signals": {
+            "visual": 0.56596,
+            "phash": 0.575,
+            "color": 0.86176,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swsh5-147",
+          "name": "Tapu Koko V",
+          "localId": "147",
+          "setId": "swsh5",
+          "score": 0.5771,
+          "signals": {
+            "visual": 0.56663,
+            "phash": 0.51953,
+            "color": 0.79575,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0157,
+      "look_alike_warning": true,
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "sleeved",
+        "hand_held",
+        "holo_foil",
+        "glare",
+        "cluttered_bg"
+      ],
+      "latency_ms": 935.15,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "rw_gh_03",
+      "bucket": "real_wild",
+      "sub_bucket": "single",
+      "expected": {
+        "id": "xy12-20",
+        "name": "Magmar",
+        "serial": "20/108"
+      },
+      "predicted_top3": [
+        {
+          "id": "base4-51",
+          "name": "Magmar",
+          "localId": "51",
+          "setId": "base4",
+          "score": 0.8577,
+          "signals": {
+            "visual": 0.82708,
+            "phash": 0.8125,
+            "color": 0.93889,
+            "ocrName": 1.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "base1-36",
+          "name": "Magmar",
+          "localId": "36",
+          "setId": "base1",
+          "score": 0.8529,
+          "signals": {
+            "visual": 0.82175,
+            "phash": 0.81953,
+            "color": 0.9134,
+            "ocrName": 1.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "xy12-20",
+          "name": "Magmar",
+          "localId": "20",
+          "setId": "xy12",
+          "score": 0.8421,
+          "signals": {
+            "visual": 0.80382,
+            "phash": 0.83203,
+            "color": 0.94706,
+            "ocrName": 1.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0048,
+      "look_alike_warning": true,
+      "ocr_output": {
+        "rawName": "Magmar 80",
+        "rawSerial": "retreat cost | retreat cost S mori | tore '8 rrnheit. | hren",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "tilted",
+        "dark",
+        "promo_or_reprint"
+      ],
+      "latency_ms": 823.02,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "rw_mc_01",
+      "bucket": "real_wild",
+      "sub_bucket": "multi_card",
+      "expected": {
+        "id": "base3-29",
+        "name": "",
+        "serial": ""
+      },
+      "predicted_top3": [
+        {
+          "id": "ex13-15",
+          "name": "Raichu \u03b4",
+          "localId": "15",
+          "score": 0.7327
+        },
+        {
+          "id": "base3-29",
+          "name": "Raichu",
+          "localId": "29",
+          "score": 0.6535
+        },
+        {
+          "id": "smp-SM112",
+          "name": "Ash's Pikachu",
+          "localId": "SM112",
+          "score": 0.6287
+        }
+      ],
+      "score_gap": 0.0792,
+      "ocr_output": {
+        "rawName": "Raichu 90",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "multi_card",
+        "binder",
+        "sleeved",
+        "glare"
+      ],
+      "latency_ms": 3463.83,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "rw_mc_01",
+      "bucket": "real_wild",
+      "sub_bucket": "multi_card",
+      "expected": {
+        "id": "base2-30",
+        "name": "",
+        "serial": ""
+      },
+      "predicted_top3": [
+        {
+          "id": "base4-32",
+          "name": "Victreebel",
+          "localId": "32",
+          "score": 0.8312
+        },
+        {
+          "id": "base2-30",
+          "name": "Victreebel",
+          "localId": "30",
+          "score": 0.8225
+        },
+        {
+          "id": "base2-14",
+          "name": "Victreebel",
+          "localId": "14",
+          "score": 0.7519
+        }
+      ],
+      "score_gap": 0.0087,
+      "ocr_output": {
+        "rawName": "Victreebe",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "multi_card",
+        "binder",
+        "sleeved",
+        "glare"
+      ],
+      "latency_ms": 3463.83,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "rw_mc_01",
+      "bucket": "real_wild",
+      "sub_bucket": "multi_card",
+      "expected": {
+        "id": "base3-26",
+        "name": "",
+        "serial": ""
+      },
+      "predicted_top3": [
+        {
+          "id": "lc-28",
+          "name": "Magneton",
+          "localId": "28",
+          "score": 0.8446
+        },
+        {
+          "id": "base3-26",
+          "name": "Magneton",
+          "localId": "26",
+          "score": 0.8397
+        },
+        {
+          "id": "base3-11",
+          "name": "Magneton",
+          "localId": "11",
+          "score": 0.7874
+        }
+      ],
+      "score_gap": 0.0048,
+      "ocr_output": {
+        "rawName": "Magneton 80 H",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "multi_card",
+        "binder",
+        "sleeved",
+        "glare"
+      ],
+      "latency_ms": 3463.83,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "rw_mc_01",
+      "bucket": "real_wild",
+      "sub_bucket": "multi_card",
+      "expected": {
+        "id": "base3-23",
+        "name": "",
+        "serial": ""
+      },
+      "predicted_top3": [
+        {
+          "id": "lc-25",
+          "name": "Hypno",
+          "localId": "25",
+          "score": 0.817
+        },
+        {
+          "id": "base3-23",
+          "name": "Hypno",
+          "localId": "23",
+          "score": 0.8085
+        },
+        {
+          "id": "base3-8",
+          "name": "Hypno",
+          "localId": "8",
+          "score": 0.8044
+        }
+      ],
+      "score_gap": 0.0085,
+      "ocr_output": {
+        "rawName": "ZHypno",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "multi_card",
+        "binder",
+        "sleeved",
+        "glare"
+      ],
+      "latency_ms": 3463.83,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "rw_mc_04",
+      "bucket": "real_wild",
+      "sub_bucket": "multi_card",
+      "expected": {
+        "id": "base1-13",
+        "name": "",
+        "serial": ""
+      },
+      "predicted_top3": [
+        {
+          "id": "base4-57",
+          "name": "Poliwhirl",
+          "localId": "57",
+          "score": 0.6898
+        },
+        {
+          "id": "ex6-11",
+          "name": "Poliwrath",
+          "localId": "11",
+          "score": 0.6781
+        },
+        {
+          "id": "base1-13",
+          "name": "Poliwrath",
+          "localId": "13",
+          "score": 0.6691
+        }
+      ],
+      "score_gap": 0.0117,
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "multi_card",
+        "sleeved",
+        "holo_foil",
+        "glare",
+        "promo_or_reprint"
+      ],
+      "latency_ms": 1799.02,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "rw_mc_04",
+      "bucket": "real_wild",
+      "sub_bucket": "multi_card",
+      "expected": {
+        "id": "base1-11",
+        "name": "",
+        "serial": ""
+      },
+      "predicted_top3": [
+        {
+          "id": "xy12-45",
+          "name": "Nidoking",
+          "localId": "45",
+          "score": 0.7149
+        },
+        {
+          "id": "lc-31",
+          "name": "Nidoking",
+          "localId": "31",
+          "score": 0.7129
+        },
+        {
+          "id": "base1-11",
+          "name": "Nidoking",
+          "localId": "11",
+          "score": 0.6754
+        }
+      ],
+      "score_gap": 0.002,
+      "ocr_output": {
+        "rawName": "Nidoking",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "multi_card",
+        "sleeved",
+        "holo_foil",
+        "glare",
+        "promo_or_reprint"
+      ],
+      "latency_ms": 1799.02,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "rw_mc_04",
+      "bucket": "real_wild",
+      "sub_bucket": "multi_card",
+      "expected": {
+        "id": "base1-5",
+        "name": "",
+        "serial": ""
+      },
+      "predicted_top3": [
+        {
+          "id": "gym1-25",
+          "name": "Erika's Clefairy",
+          "localId": "25",
+          "score": 0.744
+        },
+        {
+          "id": "base1-5",
+          "name": "Clefairy",
+          "localId": "5",
+          "score": 0.6819
+        },
+        {
+          "id": "base2-1",
+          "name": "Clefable",
+          "localId": "1",
+          "score": 0.6784
+        }
+      ],
+      "score_gap": 0.0621,
+      "ocr_output": {
+        "rawName": "Clefairy 40",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "multi_card",
+        "sleeved",
+        "holo_foil",
+        "glare",
+        "promo_or_reprint"
+      ],
+      "latency_ms": 1799.02,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "syn_la_08",
+      "bucket": "synthetic_stress",
+      "sub_bucket": "look_alike",
+      "expected": {
+        "id": "bw1-114",
+        "name": "Zekrom",
+        "serial": "114/114"
+      },
+      "predicted_top3": [
+        {
+          "id": "bw4-97",
+          "name": "Zekrom-EX",
+          "localId": "97",
+          "setId": "bw4",
+          "score": 0.7576,
+          "signals": {
+            "visual": 0.73285,
+            "phash": 0.53359,
+            "color": 0.87484,
+            "ocrName": 0.93,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "xyp-XY76",
+          "name": "Zekrom",
+          "localId": "XY76",
+          "setId": "xyp",
+          "score": 0.724,
+          "signals": {
+            "visual": 0.67607,
+            "phash": 0.49609,
+            "color": 0.8781,
+            "ocrName": 1.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swsh6-165",
+          "name": "Zeraora V",
+          "localId": "165",
+          "setId": "swsh6",
+          "score": 0.7155,
+          "signals": {
+            "visual": 0.72162,
+            "phash": 0.59063,
+            "color": 0.89118,
+            "ocrName": 0.67636,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0336,
+      "look_alike_warning": true,
+      "ocr_output": {
+        "rawName": "BASIC Zekrom",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "glare",
+        "holo_foil"
+      ],
+      "latency_ms": 760.14,
+      "failure_category": "wrong_look_alike",
+      "error": null
+    },
+    {
+      "image_id": "syn_la_17",
+      "bucket": "synthetic_stress",
+      "sub_bucket": "look_alike",
+      "expected": {
+        "id": "xy12-35",
+        "name": "Pikachu",
+        "serial": "35/108"
+      },
+      "predicted_top3": [
+        {
+          "id": "base1-58",
+          "name": "Pikachu",
+          "localId": "58",
+          "setId": "base1",
+          "score": 0.847,
+          "signals": {
+            "visual": 0.83014,
+            "phash": 0.75859,
+            "color": 0.74314,
+            "ocrName": 1.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "base4-87",
+          "name": "Pikachu",
+          "localId": "87",
+          "setId": "base4",
+          "score": 0.8461,
+          "signals": {
+            "visual": 0.82801,
+            "phash": 0.75,
+            "color": 0.76667,
+            "ocrName": 1.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "xy12-35",
+          "name": "Pikachu",
+          "localId": "35",
+          "setId": "xy12",
+          "score": 0.8351,
+          "signals": {
+            "visual": 0.80514,
+            "phash": 0.88516,
+            "color": 0.72386,
+            "ocrName": 1.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0009,
+      "look_alike_warning": true,
+      "ocr_output": {
+        "rawName": "Pikachu 60 H LV.12",
+        "rawSerial": "retreat cosc | retreat cosc Wts.e&o | the *$ttce | the Wtce ",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "sleeved",
+        "dark",
+        "promo_or_reprint"
+      ],
+      "latency_ms": 934.76,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "syn_ph_26",
+      "bucket": "synthetic_stress",
+      "sub_bucket": "single",
+      "expected": {
+        "id": "bw11-113",
+        "name": "Double Colorless Energy",
+        "serial": "113/113"
+      },
+      "predicted_top3": [
+        {
+          "id": "bw4-92",
+          "name": "Double Colorless Energy",
+          "localId": "92",
+          "setId": "bw4",
+          "score": 0.8273,
+          "signals": {
+            "visual": 0.84848,
+            "phash": 0.57812,
+            "color": 0.81046,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "bw11-113",
+          "name": "Double Colorless Energy",
+          "localId": "113",
+          "setId": "bw11",
+          "score": 0.827,
+          "signals": {
+            "visual": 0.84818,
+            "phash": 0.57812,
+            "color": 0.81078,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sm11-213",
+          "name": "Weakness Guard Energy",
+          "localId": "213",
+          "setId": "sm11",
+          "score": 0.775,
+          "signals": {
+            "visual": 0.79239,
+            "phash": 0.52656,
+            "color": 0.81275,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0002,
+      "look_alike_warning": true,
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "'Sao | 8Jeu3 lepeds) I | lepe S | lepeds) 1 'Sao | 848nu3 le",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "tilted"
+      ],
+      "latency_ms": 1295.92,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "syn_mc_01",
+      "bucket": "synthetic_stress",
+      "sub_bucket": "multi_card",
+      "expected": {
+        "id": "bw4-51",
+        "name": "",
+        "serial": ""
+      },
+      "predicted_top3": [
+        {
+          "id": "bw11-52",
+          "name": "Zekrom-EX",
+          "localId": "52",
+          "score": 0.9171
+        },
+        {
+          "id": "bw4-51",
+          "name": "Zekrom-EX",
+          "localId": "51",
+          "score": 0.9015
+        },
+        {
+          "id": "bwp-BW38",
+          "name": "Zekrom-EX",
+          "localId": "BW38",
+          "score": 0.8372
+        }
+      ],
+      "score_gap": 0.0156,
+      "ocr_output": {
+        "rawName": "Zekrom",
+        "rawSerial": "retreat | 4, | ex2 retreat | ACtnon\u2022EX rule '2 eels. | Pos.C",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "multi_card",
+        "tilted"
+      ],
+      "latency_ms": 1488.7,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "syn_mc_03",
+      "bucket": "synthetic_stress",
+      "sub_bucket": "multi_card",
+      "expected": {
+        "id": "xy12-35",
+        "name": "",
+        "serial": ""
+      },
+      "predicted_top3": [
+        {
+          "id": "base4-87",
+          "name": "Pikachu",
+          "localId": "87",
+          "score": 0.9003
+        },
+        {
+          "id": "xy12-35",
+          "name": "Pikachu",
+          "localId": "35",
+          "score": 0.8838
+        },
+        {
+          "id": "base1-58",
+          "name": "Pikachu",
+          "localId": "58",
+          "score": 0.8671
+        }
+      ],
+      "score_gap": 0.0165,
+      "ocr_output": {
+        "rawName": "Pikachu 60 HI",
+        "rawSerial": "20",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "tags": [
+        "multi_card",
+        "tilted",
+        "promo_or_reprint"
+      ],
+      "latency_ms": 1393.44,
+      "failure_category": "ocr_miss",
+      "error": null
+    }
+  ]
+}

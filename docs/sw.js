@@ -1,0 +1,99 @@
+/**
+ * PokéVault PWA Service Worker
+ * - Network-first for HTML & data/*.json(.gz)
+ * - Cache-first (with background refresh) for same-origin static assets
+ * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
+ */
+
+const CACHE_NAME = 'pokevault-static-v1';
+const CORE_ASSETS = [
+  './',
+  './index.html',
+  './manifest.json',
+  './assets/icon.svg',
+  './css/styles.css',
+  './css/condition-lab.css',
+  './js/app.js',
+  './js/camera.js',
+  './js/pricing.js',
+  './js/portfolio.js',
+  './js/storage.js',
+  './js/deep-links.js',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await Promise.allSettled(
+        CORE_ASSETS.map((url) =>
+          cache.add(new Request(url, { cache: 'reload' })).catch(() => {})
+        )
+      );
+    })
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME)
+          .map((k) => caches.delete(k))
+      )
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  // Never intercept cross-origin requests (external APIs, card artwork CDN, ONNX CDN)
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  const pathname = url.pathname;
+  const isHtmlOrData =
+    req.mode === 'navigate' ||
+    pathname.endsWith('/') ||
+    pathname.endsWith('.html') ||
+    pathname.includes('/data/');
+
+  if (isHtmlOrData) {
+    // Network-first for HTML & data files
+    event.respondWith(
+      fetch(req)
+        .then((resp) => {
+          if (resp && resp.ok && resp.type === 'basic') {
+            const copy = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
+          return resp;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Cache-first with background revalidation for static JS/CSS/SVG
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      const networkFetch = fetch(req)
+        .then((resp) => {
+          if (resp && resp.ok && resp.type === 'basic') {
+            const copy = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
+          return resp;
+        })
+        .catch(() => cached);
+
+      return cached || networkFetch;
+    })
+  );
+});

@@ -1,0 +1,421 @@
+{
+  "updatedAt": "2026-12-30T21:59:37Z",
+  "rounds": [
+    {
+      "round": 1,
+      "label": "Round 1 \u2014 Baseline",
+      "changes": "Initial DINOv2-small + multi-zone pHash + WinRT OCR fusion",
+      "real_wild": {
+        "total": 75,
+        "top1": 46,
+        "top3": 53,
+        "top5": 53,
+        "serialExact": 46,
+        "medianLatencyMs": 1024.1,
+        "multiCardImages": 4,
+        "multiCardExpectedTotal": 21,
+        "multiCardMatchedTotal": 12,
+        "multiCardRecall": 0.5714,
+        "multiCardPrecision": 0.7059,
+        "byTag": {
+          "binder": {
+            "total": 27,
+            "top1": 17,
+            "top3": 18,
+            "top5": 18,
+            "top1Rate": 0.6296,
+            "top3Rate": 0.6667
+          },
+          "cluttered_bg": {
+            "total": 45,
+            "top1": 27,
+            "top3": 31,
+            "top5": 31,
+            "top1Rate": 0.6,
+            "top3Rate": 0.6889
+          },
+          "dark": {
+            "total": 28,
+            "top1": 17,
+            "top3": 18,
+            "top5": 18,
+            "top1Rate": 0.6071,
+            "top3Rate": 0.6429
+          },
+          "glare": {
+            "total": 49,
+            "top1": 30,
+            "top3": 35,
+            "top5": 35,
+            "top1Rate": 0.6122,
+            "top3Rate": 0.7143
+          },
+          "hand_held": {
+            "total": 7,
+            "top1": 3,
+            "top3": 3,
+            "top5": 3,
+            "top1Rate": 0.4286,
+            "top3Rate": 0.4286
+          },
+          "holo_foil": {
+            "total": 54,
+            "top1": 34,
+            "top3": 40,
+            "top5": 40,
+            "top1Rate": 0.6296,
+            "top3Rate": 0.7407
+          },
+          "promo_or_reprint": {
+            "total": 12,
+            "top1": 8,
+            "top3": 9,
+            "top5": 9,
+            "top1Rate": 0.6667,
+            "top3Rate": 0.75
+          },
+          "sleeved": {
+            "total": 58,
+            "top1": 37,
+            "top3": 42,
+            "top5": 42,
+            "top1Rate": 0.6379,
+            "top3Rate": 0.7241
+          },
+          "tilted": {
+            "total": 12,
+            "top1": 4,
+            "top3": 4,
+            "top5": 4,
+            "top1Rate": 0.3333,
+            "top3Rate": 0.3333
+          }
+        }
+      },
+      "synthetic_stress": {
+        "total": 50,
+        "top1": 43,
+        "top3": 46,
+        "top5": 46,
+        "lookAlikeTotal": 22,
+        "lookAlikeTop1": 19,
+        "lookAlikeWarningRecall": 0.5,
+        "multiCardRecall": 0.9333,
+        "multiCardPrecision": 0.9333
+      }
+    },
+    {
+      "round": 2,
+      "label": "Round 2 \u2014 Quad, Slab, Binder, Pocket Filter & OCR Fixes",
+      "changes": "Added chroma/Otsu/binder-pocket quad segmentation, blank/card-back rejection, PSA/CGC/BGS slab inner-card crop, slash denominator OCR fix, Evolves-from stripping, Pocket filter, visual-gated OCR fusion, and high-recall look-alike warning",
+      "real_wild": {
+        "total": 75,
+        "top1": 68,
+        "top3": 71,
+        "top5": 71,
+        "serialExact": 68,
+        "medianLatencyMs": 962.6,
+        "multiCardImages": 4,
+        "multiCardExpectedTotal": 21,
+        "multiCardMatchedTotal": 14,
+        "multiCardRecall": 0.6667,
+        "multiCardPrecision": 0.6667,
+        "byTag": {
+          "binder": {
+            "total": 27,
+            "top1": 24,
+            "top3": 25,
+            "top5": 25,
+            "top1Rate": 0.8889,
+            "top3Rate": 0.9259
+          },
+          "cluttered_bg": {
+            "total": 45,
+            "top1": 40,
+            "top3": 41,
+            "top5": 41,
+            "top1Rate": 0.8889,
+            "top3Rate": 0.9111
+          },
+          "dark": {
+            "total": 28,
+            "top1": 25,
+            "top3": 28,
+            "top5": 28,
+            "top1Rate": 0.8929,
+            "top3Rate": 1.0
+          },
+          "glare": {
+            "total": 49,
+            "top1": 45,
+            "top3": 46,
+            "top5": 46,
+            "top1Rate": 0.9184,
+            "top3Rate": 0.9388
+          },
+          "hand_held": {
+            "total": 7,
+            "top1": 5,
+            "top3": 5,
+            "top5": 5,
+            "top1Rate": 0.7143,
+            "top3Rate": 0.7143
+          },
+          "holo_foil": {
+            "total": 54,
+            "top1": 49,
+            "top3": 50,
+            "top5": 50,
+            "top1Rate": 0.9074,
+            "top3Rate": 0.9259
+          },
+          "promo_or_reprint": {
+            "total": 12,
+            "top1": 11,
+            "top3": 12,
+            "top5": 12,
+            "top1Rate": 0.9167,
+            "top3Rate": 1.0
+          },
+          "sleeved": {
+            "total": 58,
+            "top1": 53,
+            "top3": 54,
+            "top5": 54,
+            "top1Rate": 0.9138,
+            "top3Rate": 0.931
+          },
+          "tilted": {
+            "total": 12,
+            "top1": 10,
+            "top3": 11,
+            "top5": 11,
+            "top1Rate": 0.8333,
+            "top3Rate": 0.9167
+          }
+        }
+      },
+      "synthetic_stress": {
+        "total": 50,
+        "top1": 47,
+        "top3": 49,
+        "top5": 49,
+        "lookAlikeTotal": 22,
+        "lookAlikeTop1": 20,
+        "lookAlikeWarningRecall": 0.8182,
+        "multiCardRecall": 0.9333,
+        "multiCardPrecision": 0.9333
+      }
+    },
+    {
+      "round": 3,
+      "label": "Round 3 \u2014 Orientation Parity, OCR Name Margin & Reprint-Twin Warnings",
+      "changes": "Weight-independent 180\u00b0 orientation scoring + inverted-text cue, delta-preserving length-penalized OCR name scoring, top-vs-bottom border symmetry tight-scan guard, and top-12 + catalog reprint-twin look-alike warnings",
+      "real_wild": {
+        "total": 75,
+        "top1": 67,
+        "top3": 70,
+        "top5": 70,
+        "serialExact": 67,
+        "medianLatencyMs": 944.91,
+        "multiCardImages": 4,
+        "multiCardExpectedTotal": 21,
+        "multiCardMatchedTotal": 14,
+        "multiCardRecall": 0.6667,
+        "multiCardPrecision": 0.6667,
+        "byTag": {
+          "binder": {
+            "total": 27,
+            "top1": 24,
+            "top3": 25,
+            "top5": 25,
+            "top1Rate": 0.8889,
+            "top3Rate": 0.9259
+          },
+          "cluttered_bg": {
+            "total": 45,
+            "top1": 40,
+            "top3": 41,
+            "top5": 41,
+            "top1Rate": 0.8889,
+            "top3Rate": 0.9111
+          },
+          "dark": {
+            "total": 28,
+            "top1": 25,
+            "top3": 28,
+            "top5": 28,
+            "top1Rate": 0.8929,
+            "top3Rate": 1.0
+          },
+          "glare": {
+            "total": 49,
+            "top1": 44,
+            "top3": 45,
+            "top5": 45,
+            "top1Rate": 0.898,
+            "top3Rate": 0.9184
+          },
+          "hand_held": {
+            "total": 7,
+            "top1": 5,
+            "top3": 5,
+            "top5": 5,
+            "top1Rate": 0.7143,
+            "top3Rate": 0.7143
+          },
+          "holo_foil": {
+            "total": 54,
+            "top1": 48,
+            "top3": 49,
+            "top5": 49,
+            "top1Rate": 0.8889,
+            "top3Rate": 0.9074
+          },
+          "promo_or_reprint": {
+            "total": 12,
+            "top1": 11,
+            "top3": 12,
+            "top5": 12,
+            "top1Rate": 0.9167,
+            "top3Rate": 1.0
+          },
+          "sleeved": {
+            "total": 58,
+            "top1": 52,
+            "top3": 53,
+            "top5": 53,
+            "top1Rate": 0.8966,
+            "top3Rate": 0.9138
+          },
+          "tilted": {
+            "total": 12,
+            "top1": 10,
+            "top3": 11,
+            "top5": 11,
+            "top1Rate": 0.8333,
+            "top3Rate": 0.9167
+          }
+        }
+      },
+      "synthetic_stress": {
+        "total": 50,
+        "top1": 48,
+        "top3": 49,
+        "top5": 49,
+        "lookAlikeTotal": 22,
+        "lookAlikeTop1": 20,
+        "lookAlikeWarningRecall": 0.8636,
+        "multiCardRecall": 0.9333,
+        "multiCardPrecision": 0.9333
+      }
+    },
+    {
+      "round": 4,
+      "label": "Round 4 \u2014 Upright OCR Flip Guard",
+      "changes": "Added upright OCR name/serial guard against false 180\u00b0 flips + inverted STAGE cue (dual-parity Python + JS)",
+      "real_wild": {
+        "total": 75,
+        "top1": 68,
+        "top3": 71,
+        "top5": 71,
+        "serialExact": 68,
+        "medianLatencyMs": 860.11,
+        "multiCardImages": 4,
+        "multiCardExpectedTotal": 21,
+        "multiCardMatchedTotal": 14,
+        "multiCardRecall": 0.6667,
+        "multiCardPrecision": 0.6667,
+        "byTag": {
+          "binder": {
+            "total": 27,
+            "top1": 24,
+            "top3": 25,
+            "top5": 25,
+            "top1Rate": 0.8889,
+            "top3Rate": 0.9259
+          },
+          "cluttered_bg": {
+            "total": 45,
+            "top1": 40,
+            "top3": 41,
+            "top5": 41,
+            "top1Rate": 0.8889,
+            "top3Rate": 0.9111
+          },
+          "dark": {
+            "total": 28,
+            "top1": 25,
+            "top3": 28,
+            "top5": 28,
+            "top1Rate": 0.8929,
+            "top3Rate": 1.0
+          },
+          "glare": {
+            "total": 49,
+            "top1": 45,
+            "top3": 46,
+            "top5": 46,
+            "top1Rate": 0.9184,
+            "top3Rate": 0.9388
+          },
+          "hand_held": {
+            "total": 7,
+            "top1": 5,
+            "top3": 5,
+            "top5": 5,
+            "top1Rate": 0.7143,
+            "top3Rate": 0.7143
+          },
+          "holo_foil": {
+            "total": 54,
+            "top1": 49,
+            "top3": 50,
+            "top5": 50,
+            "top1Rate": 0.9074,
+            "top3Rate": 0.9259
+          },
+          "promo_or_reprint": {
+            "total": 12,
+            "top1": 11,
+            "top3": 12,
+            "top5": 12,
+            "top1Rate": 0.9167,
+            "top3Rate": 1.0
+          },
+          "sleeved": {
+            "total": 58,
+            "top1": 53,
+            "top3": 54,
+            "top5": 54,
+            "top1Rate": 0.9138,
+            "top3Rate": 0.931
+          },
+          "tilted": {
+            "total": 12,
+            "top1": 10,
+            "top3": 11,
+            "top5": 11,
+            "top1Rate": 0.8333,
+            "top3Rate": 0.9167
+          }
+        }
+      },
+      "synthetic_stress": {
+        "total": 50,
+        "top1": 48,
+        "top3": 49,
+        "top5": 49,
+        "lookAlikeTotal": 22,
+        "lookAlikeTop1": 20,
+        "lookAlikeWarningRecall": 0.8636,
+        "multiCardRecall": 0.9333,
+        "multiCardPrecision": 0.9333
+      }
+    }
+  ],
+  "notes": [
+    "real_wild and synthetic_stress buckets are strictly separated; synthetic distortions are never mixed into real-world metrics.",
+    "All denominators are raw and unfiltered; multi-card recall counts matched expected cards divided by total labeled cards across multi-card photos."
+  ]
+}

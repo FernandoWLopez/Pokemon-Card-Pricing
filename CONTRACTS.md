@@ -1,0 +1,250 @@
+# Project Contracts — Pokémon Card Scanner & Portfolio PWA
+
+Root workspace: `C:\Users\ferna\.gemini\antigravity\scratch\pokemon-card-scanner`
+
+This document defines the exact binary formats, JSON schemas, JS module exports, and file ownership boundaries shared across all parallel lanes. **Do not break these contracts without coordinating with the Orchestrator.**
+
+## Hard Project Guardrails
+- **Zero-cost ($0):** No paid APIs, no required API keys, no server hosting required.
+- **Zero-build browser PWA:** No `node_modules` / bundler. Pure HTML5 + modern CSS + ES6 modules in `docs/` with native `DecompressionStream('gzip')` and CDN imports only where needed.
+- **Lean disk usage:** Never install PyTorch, never download multi-GB datasets. Keep `docs/data/` < 15 MB, git-tracked repo < 25 MB, and total workspace (including temp caches/raw photos) < 250 MB.
+- **Never use `pokemontcg.io`** (sunsetting March 2027). Use **TCGdex** (`https://api.tcgdex.net/v2/en/...`, `CORS: *`) as primary, and **TCGCSV** (`https://tcgcsv.com/tcgplayer/3/...`, fetched in Python only since `CORS: None`) as compact static fallback.
+- **No CAPTCHA / Cloudflare / 403 bypassing** when sourcing wild benchmark photos. Log blocked sources transparently.
+
+---
+
+## File Ownership Boundaries
+
+| Lane | Role | Owns |
+|---|---|---|
+| Subagent 1 | Vision & Index Architect | `ml/*`, `docs/js/quad-detector.js`, `docs/js/ocr-parser.js`, `docs/js/scanner-engine.js`, `docs/data/index-manifest.json`, `docs/data/cards-meta.json.gz`, `docs/data/embeddings-int8.bin.gz`, `docs/data/phash-index.bin.gz` |
+| Subagent 2 | Wild Photo Benchmark Engineer | `benchmarks/*` (`METHODOLOGY.md`, `fetch_wild_photos.py`, `generate_stress_suite.py`, `evaluate.py`, `ground_truth.json`, `reports/*`) |
+| Subagent 3 | Mobile PWA & Portfolio Engineer | `docs/index.html`, `docs/manifest.json`, `docs/sw.js`, `docs/css/styles.css`, `docs/js/app.js`, `docs/js/camera.js`, `docs/js/pricing.js`, `docs/js/portfolio.js`, `docs/js/storage.js`, `docs/js/deep-links.js`, `scripts/sync_fallback_prices.py`, `.github/workflows/refresh-data.yml`, `docs/data/tcgcsv-fallback.json.gz` |
+| Subagent 4 | Condition Lab & QA Auditor | `docs/js/condition-guide.js`, `docs/css/condition-lab.css`, `tests/*`, `AUDIT_REPORT.md` |
+
+---
+
+## Shared Data Formats (`docs/data/`)
+
+### 1. `docs/data/index-manifest.json`
+```json
+{
+  "version": "1.0.0",
+  "modelId": "onnx-community/dinov2-small",
+  "onnxVariant": "onnx/model_quantized.onnx",
+  "dim": 384,
+  "count": 22131,
+  "createdAt": "2026-12-30T00:00:00Z",
+  "quantization": "int8_unit_norm_127",
+  "quantScale": 127.0,
+  "phashBytesPerCard": 28,
+  "files": {
+    "meta": "data/cards-meta.json.gz",
+    "embeddings": "data/embeddings-int8.bin.gz",
+    "phash": "data/phash-index.bin.gz"
+  },
+  "sizesBytes": {
+    "meta": 0,
+    "embeddings": 0,
+    "phash": 0
+  }
+}
+```
+
+### 2. `docs/data/cards-meta.json.gz`
+Gzipped JSON array of length `count`, aligned 1:1 by row index with embeddings and phash arrays. Each row is a compact 7-element tuple:
+```json
+[id, name, localId, setId, setName, setOfficial, imageBase]
+```
+Example:
+```json
+["bw4-51", "Zekrom-EX", "51", "bw4", "Next Destinies", 99, "https://assets.tcgdex.net/en/bw/bw4/51"]
+```
+- `setOfficial`: integer official card count of the set (or `null` if unknown).
+- `imageBase`: base URL without `/low.webp` or `/high.webp` suffix. Append `/low.webp` for thumbnails, `/high.webp` for full previews.
+
+### 3. `docs/data/embeddings-int8.bin.gz`
+Gzipped raw binary `Int8Array` of length `count * 384` bytes (row-major).
+Encoding: given L2-normalized `float32` vector `v` (`||v||_2 == 1`), `q = round(clamp(v * 127, -127, 127)).astype(int8)`.
+Decoding: `v_hat = q.astype(float32) / 127.0` (optionally re-normalized, or directly dot-producted against query unit vector divided by `127.0 * ||q_norm||`).
+
+### 4. `docs/data/phash-index.bin.gz`
+Gzipped raw binary `Uint8Array` of length `count * 28` bytes (row-major):
+- Bytes `0..7` (8 bytes = 64 bits): Full-card dHash (9×8 grayscale luminance horizontal gradient comparison, row-major MSB first).
+- Bytes `8..15` (8 bytes = 64 bits): Artwork-box dHash (`x: 0.08..0.92`, `y: 0.12..0.52`, resized 9×8 grayscale horizontal gradient comparison, MSB first).
+- Bytes `16..27` (12 bytes): 2×2 grid mean RGB signature (`TL[R,G,B], TR[R,G,B], BL[R,G,B], BR[R,G,B]`, uint8 `0..255`).
+
+### 5. `docs/data/tcgcsv-fallback.json.gz`
+Gzipped JSON object keyed by normalized `"<lowercase_alnum_name>|<lowercase_alnum_localId>"` (also supporting stripped leading zeros, e.g. `"zekromex|bw38"`, `"zekromex|51"`).
+Value:
+```json
+{
+  "productId": 90740,
+  "groupId": 1412,
+  "name": "Zekrom EX",
+  "number": "BW38",
+  "setName": "BW Black Star Promos",
+  "prices": {
+    "holofoil": {
+      "lowPrice": 12.0,
+      "midPrice": 20.0,
+      "highPrice": 40.0,
+      "marketPrice": 18.5,
+      "directLowPrice": null
+    }
+  },
+  "updated": "2026-12-30"
+}
+```
+
+### 6. `docs/data/benchmark-summary.json`
+Displayed inside the PWA's "Benchmarks & Settings" tab. Strictly separates `real_wild` and `synthetic_stress`:
+```json
+{
+  "updatedAt": "2026-12-30T00:00:00Z",
+  "rounds": [
+    {
+      "round": 1,
+      "label": "Round 1 — Baseline",
+      "changes": "Initial DINOv2-small + pHash + OCR fusion",
+      "real_wild": {
+        "total": 0,
+        "top1": 0,
+        "top3": 0,
+        "top5": 0,
+        "serialExact": 0,
+        "medianLatencyMs": 0,
+        "byTag": {}
+      },
+      "synthetic_stress": {
+        "total": 0,
+        "top1": 0,
+        "top3": 0,
+        "lookAlikeTotal": 0,
+        "lookAlikeTop1": 0,
+        "multiCardRecall": 0,
+        "multiCardPrecision": 0
+      }
+    }
+  ],
+  "notes": []
+}
+```
+
+---
+
+## Shared JavaScript Module Interfaces
+
+### `docs/js/scanner-engine.js`
+```js
+/**
+ * Initializes the card index (from IndexedDB cache or docs/data/*.gz) and lazily
+ * loads DINOv2-small ONNX via @huggingface/transformers (WASM/WebGPU).
+ * Falls back immediately to pHash+color index while ONNX model downloads.
+ * @param {(info: { stage: string, message: string, progress: number, mode: 'loading'|'phash-ready'|'full-ready'|'error' }) => void} [onProgress]
+ * @returns {Promise<{ count: number, modelReady: boolean, mode: string }>}
+ */
+export async function initScanner(onProgress) {}
+
+/**
+ * Returns readiness and index stats.
+ */
+export function getScannerStatus() {}
+
+/**
+ * Searches the loaded 22k+ card index by name / serial / set (for manual override).
+ * @param {string} query
+ * @param {number} [limit=20]
+ * @returns {Array<{ id, name, localId, setId, setName, setOfficial, imageBase }>}
+ */
+export function searchCatalog(query, limit = 20) {}
+
+/**
+ * Detects 1 or more Pokémon cards in a photo canvas and warps each to 245x342.
+ * @param {HTMLCanvasElement|HTMLImageElement|ImageBitmap} source
+ * @param {{ maxCards?: number, assumeSingleCard?: boolean }} [options]
+ * @returns {Promise<Array<{ quad: Array<[number, number]>, cropCanvas: HTMLCanvasElement, previewDataUrl: string, confidence: number }>>}
+ */
+export async function detectCardsInImage(source, options = {}) {}
+
+/**
+ * Identifies a single straightened card crop (canonical ~245x342 canvas).
+ * @param {HTMLCanvasElement} cropCanvas
+ * @param {{ topK?: number, useOcr?: boolean, forcePhashOnly?: boolean }} [options]
+ * @returns {Promise<{
+ *   candidates: Array<{
+ *     id: string, name: string, localId: string, setId: string,
+ *     setName: string, setOfficial: number|null, imageBase: string,
+ *     score: number,
+ *     signals: { visual: number, phash: number, color: number, ocrName: number, ocrSerial: number }
+ *   }>,
+ *   lookAlikeWarning: boolean,
+ *   lookAlikeReason: string|null,
+ *   ocr: { rawName: string, rawSerial: string, normalizedSerial: string, setTotal: number|null },
+ *   mode: 'dinov2+phash+ocr'|'dinov2+phash'|'phash-only',
+ *   timingsMs: { total: number, embed: number, ocr: number, rank: number }
+ * }>}
+ */
+export async function identifyCard(cropCanvas, options = {}) {}
+```
+
+### `docs/js/condition-guide.js`
+```js
+/**
+ * Ordered ungraded condition definitions (NM -> DMG).
+ */
+export const CONDITIONS = [
+  {
+    code: 'NM',
+    label: 'Near Mint',
+    shortLabel: 'Near Mint',
+    defaultMultiplier: 1.00,
+    color: '#10b981',
+    summary: '...',
+    defects: ['...'],
+    hotspots: [/* front & back annotated defect hotspots */]
+  },
+  // LP (0.85), MP (0.68), HP (0.48), DMG (0.28)
+];
+
+export function getConditionByCode(code) {}
+
+/**
+ * Mounts the full interactive Condition Lab inside containerEl.
+ * @param {HTMLElement} containerEl
+ * @param {{ initialTier?: string, userPhotoDataUrl?: string|null, onApplyTier?: (tierCode: string) => void }} [opts]
+ */
+export function renderConditionLab(containerEl, opts = {}) {}
+
+/**
+ * Opens a modal comparing the user's card photo side-by-side with the interactive
+ * front/back defect guide, loupe zoom, and defect checklist wizard.
+ * @param {{ userPhotoDataUrl?: string|null, cardName?: string, currentTier?: string, onSelect?: (tierCode: string) => void }} opts
+ */
+export function openConditionComparator(opts = {}) {}
+```
+
+### CSS / Theme Tokens (`docs/css/styles.css` defines on `:root`, `docs/css/condition-lab.css` reuses them)
+- `--bg-base: #090d16`
+- `--bg-surface: #111827`
+- `--bg-elevated: #1a2335`
+- `--border-subtle: rgba(148, 163, 184, 0.16)`
+- `--text-primary: #f8fafc`
+- `--text-secondary: #94a3b8`
+- `--accent: #10b981` (emerald green)
+- `--accent-hover: #059669`
+- `--amber: #f59e0b`
+- `--danger: #ef4444`
+- `--radius: 14px`
+
+### Canonical Card Crop Geometry
+Both Python (`ml/recognizer.py`) and browser (`docs/js/quad-detector.js` & `docs/js/scanner-engine.js`) warp detected cards to **`245 × 342`** (`width × height`, matching Pokémon card `2.5 : 3.5` ratio) before computing:
+- Full-card dHash (`9×8` grayscale)
+- Artwork-box dHash (`x: 0.08..0.92`, `y: 0.12..0.52`, `9×8` grayscale)
+- 2×2 RGB mean color signature
+- DINOv2-small input (standard `224×224` bicubic resize + ImageNet normalize `mean=[0.485,0.456,0.406]`, `std=[0.229,0.224,0.225]`)
+- OCR Name Strip (`x: 0.04..0.80`, `y: 0.02..0.15`)
+- OCR Serial Strip (`x: 0.02..0.98`, `y: 0.86..0.99`, plus left-corner and right-corner crops for SV/SWSH vs BW/XY/WOTC layouts)
+
+### Shared Fusion Config (`ml/fusion_config.json`)
+Python and JS both mirror the same weights & thresholds stored in `ml/fusion_config.json`.

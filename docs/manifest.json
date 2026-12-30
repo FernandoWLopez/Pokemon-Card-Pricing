@@ -1,0 +1,20 @@
+{
+  "name": "PokéVault — Pokémon Card Scanner & Portfolio",
+  "short_name": "PokéVault",
+  "description": "Zero-cost mobile Pokémon card scanner, condition lab, and portfolio valuation PWA.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "categories": ["utilities", "finance", "games"],
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

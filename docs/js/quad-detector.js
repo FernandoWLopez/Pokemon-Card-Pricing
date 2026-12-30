@@ -1,0 +1,1384 @@
+/**
+ * Pure zero-build Canvas/JS multi-card quadrilateral detector & perspective warper.
+ *
+ * Round 2 dual-parity mirror of ml/quad_detector.py:
+ * - Multi-pathway segmentation: edge-enclosed flood-fill, border-color deviation,
+ *   Otsu adaptive luminance, chroma/saturation foreground (separates cards from dark desks,
+ *   blank white paper & diagonal glare beams), and local-mean binder-pocket splitter
+ * - Interior texture validation (hard-rejects blank paper / flat mats)
+ * - Card-back blue-oval penalty + center-proximity & non-clipped prior in single-card mode
+ * - Automatic PSA / CGC / BGS graded slab header detection & inner-card re-projection warp
+ * - Multi-card merged-blob splitting + content-verified tight-scan guard
+ */
+
+export const CANONICAL_W = 245;
+export const CANONICAL_H = 342;
+const CARD_ASPECT = CANONICAL_W / CANONICAL_H;
+
+/**
+ * Normalize HTMLCanvasElement | HTMLImageElement | ImageBitmap | HTMLVideoElement into a canvas.
+ * @param {HTMLCanvasElement|HTMLImageElement|ImageBitmap|HTMLVideoElement} source
+ * @returns {HTMLCanvasElement}
+ */
+export function sourceToCanvas(source) {
+  if (source instanceof HTMLCanvasElement) {
+    return source;
+  }
+  const w = source.naturalWidth || source.videoWidth || source.width || 0;
+  const h = source.naturalHeight || source.videoHeight || source.height || 0;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, w);
+  canvas.height = Math.max(1, h);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function boxBlur3(arr, w, h) {
+  const tmp = new Float32Array(w * h);
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const xm = x > 0 ? x - 1 : 0;
+      const xp = x + 1 < w ? x + 1 : w - 1;
+      tmp[row + x] = 0.25 * arr[row + xm] + 0.5 * arr[row + x] + 0.25 * arr[row + xp];
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const ym = (y > 0 ? y - 1 : 0) * w;
+    const yc = y * w;
+    const yp = (y + 1 < h ? y + 1 : h - 1) * w;
+    for (let x = 0; x < w; x++) {
+      out[yc + x] = 0.25 * tmp[ym + x] + 0.5 * tmp[yc + x] + 0.25 * tmp[yp + x];
+    }
+  }
+  return out;
+}
+
+function boxMean2D(arr, w, h, radius) {
+  const r = Math.max(1, Math.min(radius, Math.floor(Math.min(w, h) / 2)));
+  const tmp = new Float32Array(w * h);
+  const out = new Float32Array(w * h);
+  const pref = new Float64Array(Math.max(w, h) + 1);
+
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    pref[0] = 0;
+    for (let x = 0; x < w; x++) pref[x + 1] = pref[x] + arr[row + x];
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r);
+      const x1 = Math.min(w, x + r + 1);
+      tmp[row + x] = (pref[x1] - pref[x0]) / (x1 - x0);
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    pref[0] = 0;
+    for (let y = 0; y < h; y++) pref[y + 1] = pref[y] + tmp[y * w + x];
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - r);
+      const y1 = Math.min(h, y + r + 1);
+      out[y * w + x] = (pref[y1] - pref[y0]) / (y1 - y0);
+    }
+  }
+  return out;
+}
+
+function otsuThreshold(luma) {
+  const hist = new Float64Array(256);
+  const n = luma.length;
+  for (let i = 0; i < n; i++) {
+    const v = luma[i] < 0 ? 0 : (luma[i] > 255 ? 255 : luma[i] | 0);
+    hist[v]++;
+  }
+  let sumTotal = 0;
+  for (let t = 0; t < 256; t++) sumTotal += t * hist[t];
+  let wBg = 0;
+  let sumBg = 0;
+  let bestVar = -1;
+  let bestT = 128;
+  for (let t = 0; t < 256; t++) {
+    wBg += hist[t];
+    if (wBg <= 0) continue;
+    const wFg = n - wBg;
+    if (wFg <= 0) break;
+    sumBg += t * hist[t];
+    const mBg = sumBg / wBg;
+    const mFg = (sumTotal - sumBg) / wFg;
+    const v = wBg * wFg * (mBg - mFg) * (mBg - mFg);
+    if (v > bestVar) {
+      bestVar = v;
+      bestT = t;
+    }
+  }
+  return bestT;
+}
+
+function sobelMag(ch, w, h) {
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const ym = (y > 0 ? y - 1 : 0) * w;
+    const yc = y * w;
+    const yp = (y + 1 < h ? y + 1 : h - 1) * w;
+    for (let x = 0; x < w; x++) {
+      const xm = x > 0 ? x - 1 : 0;
+      const xp = x + 1 < w ? x + 1 : w - 1;
+      const gx =
+        -ch[ym + xm] + ch[ym + xp] -
+        2 * ch[yc + xm] + 2 * ch[yc + xp] -
+        ch[yp + xm] + ch[yp + xp];
+      const gy =
+        -ch[ym + xm] - 2 * ch[ym + x] - ch[ym + xp] +
+        ch[yp + xm] + 2 * ch[yp + x] + ch[yp + xp];
+      out[yc + x] = Math.hypot(gx, gy) * 0.25;
+    }
+  }
+  return out;
+}
+
+function computeGradients(rgba, w, h) {
+  const n = w * h;
+  const r = new Float32Array(n);
+  const g = new Float32Array(n);
+  const b = new Float32Array(n);
+  const luma = new Float32Array(n);
+  const chroma = new Float32Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const rv = rgba[p];
+    const gv = rgba[p + 1];
+    const bv = rgba[p + 2];
+    r[i] = rv;
+    g[i] = gv;
+    b[i] = bv;
+    luma[i] = 0.299 * rv + 0.587 * gv + 0.114 * bv;
+    const mx = rv > gv ? (rv > bv ? rv : bv) : (gv > bv ? gv : bv);
+    const mn = rv < gv ? (rv < bv ? rv : bv) : (gv < bv ? gv : bv);
+    chroma[i] = mx - mn;
+  }
+  const rb = boxBlur3(r, w, h);
+  const gb = boxBlur3(g, w, h);
+  const bb = boxBlur3(b, w, h);
+  const lumaBlur = new Float32Array(n);
+  for (let i = 0; i < n; i++) lumaBlur[i] = 0.299 * rb[i] + 0.587 * gb[i] + 0.114 * bb[i];
+  const gl = sobelMag(lumaBlur, w, h);
+  const gr = sobelMag(rb, w, h);
+  const gg = sobelMag(gb, w, h);
+  const gbb = sobelMag(bb, w, h);
+  const grad = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const gc = Math.max(gr[i], gg[i], gbb[i]);
+    grad[i] = Math.max(gl[i], 0.85 * gc);
+  }
+  return { grad, luma, chroma };
+}
+
+function percentile(arr, pct) {
+  const n = arr.length;
+  const step = Math.max(1, Math.floor(n / 8192));
+  const sample = [];
+  for (let i = 0; i < n; i += step) sample.push(arr[i]);
+  sample.sort((a, b) => a - b);
+  const idx = Math.min(sample.length - 1, Math.max(0, Math.floor((pct / 100) * sample.length)));
+  return sample[idx];
+}
+
+function dilate3(mask, w, h) {
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - 1);
+    const y1 = Math.min(h - 1, y + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - 1);
+      const x1 = Math.min(w - 1, x + 1);
+      let hit = 0;
+      outer: for (let yy = y0; yy <= y1; yy++) {
+        const row = yy * w;
+        for (let xx = x0; xx <= x1; xx++) {
+          if (mask[row + xx]) {
+            hit = 1;
+            break outer;
+          }
+        }
+      }
+      out[y * w + x] = hit;
+    }
+  }
+  return out;
+}
+
+function erode3(mask, w, h) {
+  const out = new Uint8Array(w * h);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      if (
+        mask[idx] &&
+        mask[idx - 1] && mask[idx + 1] &&
+        mask[idx - w] && mask[idx - w - 1] && mask[idx - w + 1] &&
+        mask[idx + w] && mask[idx + w - 1] && mask[idx + w + 1]
+      ) {
+        out[idx] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+function floodBackgroundFromEdges(blocked, w, h) {
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0;
+  let tail = 0;
+
+  const push = (idx) => {
+    if (!visited[idx] && !blocked[idx]) {
+      visited[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < w; x++) {
+    push(x);
+    push((h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    push(y * w);
+    push(y * w + (w - 1));
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % w;
+    const y = (idx - x) / w;
+    if (y > 0) push(idx - w);
+    if (y + 1 < h) push(idx + w);
+    if (x > 0) push(idx - 1);
+    if (x + 1 < w) push(idx + 1);
+  }
+  return visited;
+}
+
+function connectedComponents(mask, w, h, minArea) {
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  const comps = [];
+
+  for (let start = 0; start < w * h; start++) {
+    if (!mask[start] || visited[start]) continue;
+    visited[start] = 1;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = start;
+    const boundary = [];
+
+    while (head < tail) {
+      const idx = queue[head++];
+      const x = idx % w;
+      const y = (idx - x) / w;
+      const isEdge =
+        x === 0 || x === w - 1 || y === 0 || y === h - 1 ||
+        !mask[idx - 1] || !mask[idx + 1] || !mask[idx - w] || !mask[idx + w];
+      if (isEdge) boundary.push([x, y]);
+      if (y > 0) {
+        const ni = idx - w;
+        if (mask[ni] && !visited[ni]) {
+          visited[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+      if (y + 1 < h) {
+        const ni = idx + w;
+        if (mask[ni] && !visited[ni]) {
+          visited[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+      if (x > 0) {
+        const ni = idx - 1;
+        if (mask[ni] && !visited[ni]) {
+          visited[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+      if (x + 1 < w) {
+        const ni = idx + 1;
+        if (mask[ni] && !visited[ni]) {
+          visited[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+    }
+
+    if (tail >= minArea && boundary.length >= 12) {
+      comps.push({ area: tail, boundary });
+    }
+  }
+  return comps;
+}
+
+function convexHull(points) {
+  if (points.length <= 3) return points.slice();
+  const pts = points.slice().sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+  const lower = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+function polygonArea(pts) {
+  let sum = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    sum += a[0] * b[1] - a[1] * b[0];
+  }
+  return 0.5 * Math.abs(sum);
+}
+
+function minAreaRect(hull) {
+  const n = hull.length;
+  if (n < 3) return { quad: null, area: 0 };
+  let bestArea = Infinity;
+  let bestQuad = null;
+
+  for (let i = 0; i < n; i++) {
+    const p1 = hull[i];
+    const p2 = hull[(i + 1) % n];
+    const dx = p2[0] - p1[0];
+    const dy = p2[1] - p1[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-9) continue;
+    const ux = dx / len;
+    const uy = dy / len;
+    const vx = -uy;
+    const vy = ux;
+
+    let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+    for (let j = 0; j < n; j++) {
+      const pu = hull[j][0] * ux + hull[j][1] * uy;
+      const pv = hull[j][0] * vx + hull[j][1] * vy;
+      if (pu < minU) minU = pu;
+      if (pu > maxU) maxU = pu;
+      if (pv < minV) minV = pv;
+      if (pv > maxV) maxV = pv;
+    }
+    const area = (maxU - minU) * (maxV - minV);
+    if (area < bestArea) {
+      bestArea = area;
+      bestQuad = [
+        [minU * ux + minV * vx, minU * uy + minV * vy],
+        [maxU * ux + minV * vx, maxU * uy + minV * vy],
+        [maxU * ux + maxV * vx, maxU * uy + maxV * vy],
+        [minU * ux + maxV * vx, minU * uy + maxV * vy],
+      ];
+    }
+  }
+  return { quad: bestQuad, area: bestArea };
+}
+
+function simplifyHullToQuad(hull) {
+  if (hull.length < 4) return null;
+  const pts = hull.map((p) => [p[0], p[1]]);
+
+  let changed = true;
+  while (changed && pts.length > 4) {
+    changed = false;
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const prev = pts[(i - 1 + n) % n];
+      const curr = pts[i];
+      const next = pts[(i + 1) % n];
+      const v1x = curr[0] - prev[0], v1y = curr[1] - prev[1];
+      const v2x = next[0] - curr[0], v2y = next[1] - curr[1];
+      const n1 = Math.hypot(v1x, v1y);
+      const n2 = Math.hypot(v2x, v2y);
+      if (n1 < 1e-6 || n2 < 1e-6) {
+        pts.splice(i, 1);
+        changed = true;
+        break;
+      }
+      if ((v1x * v2x + v1y * v2y) / (n1 * n2) > 0.992) {
+        pts.splice(i, 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+
+  while (pts.length > 4) {
+    const n = pts.length;
+    let bestIdx = 0;
+    let bestLoss = Infinity;
+    for (let i = 0; i < n; i++) {
+      const a = pts[(i - 1 + n) % n];
+      const b = pts[i];
+      const c = pts[(i + 1) % n];
+      const loss = 0.5 * Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+      if (loss < bestLoss) {
+        bestLoss = loss;
+        bestIdx = i;
+      }
+    }
+    pts.splice(bestIdx, 1);
+  }
+
+  for (let i = 0; i < 4; i++) {
+    const prev = pts[(i + 3) % 4];
+    const curr = pts[i];
+    const next = pts[(i + 1) % 4];
+    const ax = prev[0] - curr[0], ay = prev[1] - curr[1];
+    const bx = next[0] - curr[0], by = next[1] - curr[1];
+    const na = Math.hypot(ax, ay);
+    const nb = Math.hypot(bx, by);
+    if (na < 5 || nb < 5) return null;
+    const cosT = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (na * nb)));
+    const deg = (Math.acos(cosT) * 180) / Math.PI;
+    if (deg < 50 || deg > 130) return null;
+  }
+  return pts;
+}
+
+function dist(a, b) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}
+
+export function orderQuadPortrait(quad) {
+  const cx = (quad[0][0] + quad[1][0] + quad[2][0] + quad[3][0]) * 0.25;
+  const cy = (quad[0][1] + quad[1][1] + quad[2][1] + quad[3][1]) * 0.25;
+  const sorted = quad
+    .map((p) => [p[0], p[1]])
+    .sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+
+  let tlIdx = 0;
+  let minSum = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const s = sorted[i][0] + sorted[i][1];
+    if (s < minSum) {
+      minSum = s;
+      tlIdx = i;
+    }
+  }
+  let pts = [0, 1, 2, 3].map((k) => sorted[(tlIdx + k) % 4]);
+
+  const vTopX = pts[1][0] - pts[0][0], vTopY = pts[1][1] - pts[0][1];
+  const vLeftX = pts[3][0] - pts[0][0], vLeftY = pts[3][1] - pts[0][1];
+  if (vTopX * vLeftY - vTopY * vLeftX < 0) {
+    pts = [pts[0], pts[3], pts[2], pts[1]];
+  }
+
+  const wEst = 0.5 * (dist(pts[0], pts[1]) + dist(pts[3], pts[2]));
+  const hEst = 0.5 * (dist(pts[0], pts[3]) + dist(pts[1], pts[2]));
+  let wasRotated = false;
+  if (wEst > hEst * 1.15) {
+    pts = [pts[1], pts[2], pts[3], pts[0]];
+    wasRotated = true;
+  }
+  pts._wasRotated = wasRotated;
+  return pts;
+}
+
+function quadEdgeSupport(quad, grad, w, h, thresh) {
+  let hits = 0;
+  let total = 0;
+  const steps = 18;
+  for (let i = 0; i < 4; i++) {
+    const p1 = quad[i];
+    const p2 = quad[(i + 1) % 4];
+    for (let s = 0; s < steps; s++) {
+      const t = 0.08 + (0.84 * s) / (steps - 1);
+      const x = Math.round(p1[0] + t * (p2[0] - p1[0]));
+      const y = Math.round(p1[1] + t * (p2[1] - p1[1]));
+      total++;
+      if (x < 2 || x >= w - 2 || y < 2 || y >= h - 2) continue;
+      let maxG = 0;
+      const y0 = Math.max(1, y - 2), y1 = Math.min(h - 2, y + 2);
+      const x0 = Math.max(1, x - 2), x1 = Math.min(w - 2, x + 2);
+      for (let yy = y0; yy <= y1; yy++) {
+        const row = yy * w;
+        for (let xx = x0; xx <= x1; xx++) {
+          if (grad[row + xx] > maxG) maxG = grad[row + xx];
+        }
+      }
+      if (maxG >= thresh) hits++;
+    }
+  }
+  return hits / Math.max(1, total);
+}
+
+function quadBBox(q) {
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  for (const p of q) {
+    if (p[0] < x1) x1 = p[0];
+    if (p[1] < y1) y1 = p[1];
+    if (p[0] > x2) x2 = p[0];
+    if (p[1] > y2) y2 = p[1];
+  }
+  return [x1, y1, x2, y2];
+}
+
+function quadEdgesTouchingFrame(quad, w, h, frac = 0.025) {
+  const [x1, y1, x2, y2] = quadBBox(quad);
+  const mx = Math.max(3, w * frac);
+  const my = Math.max(3, h * frac);
+  let touches = 0;
+  if (x1 <= mx) touches++;
+  if (x2 >= w - 1 - mx) touches++;
+  if (y1 <= my) touches++;
+  if (y2 >= h - 1 - my) touches++;
+  return touches;
+}
+
+function quadInteriorStats(quad, rgba, grad, w, h) {
+  const [tl, tr, br, bl] = quad;
+  const cols = 12, rows = 16;
+  const n = cols * rows;
+  let sumG = 0, sumR = 0, sumGr = 0, sumB = 0, sumChroma = 0;
+  let sumR2 = 0, sumGr2 = 0, sumB2 = 0;
+  let blueCnt = 0;
+
+  for (let r = 0; r < rows; r++) {
+    const v = 0.12 + (0.76 * r) / (rows - 1);
+    const iv = 1 - v;
+    for (let c = 0; c < cols; c++) {
+      const u = 0.12 + (0.76 * c) / (cols - 1);
+      const iu = 1 - u;
+      const x = Math.max(0, Math.min(w - 1, Math.round(iu * iv * tl[0] + u * iv * tr[0] + u * v * br[0] + iu * v * bl[0])));
+      const y = Math.max(0, Math.min(h - 1, Math.round(iu * iv * tl[1] + u * iv * tr[1] + u * v * br[1] + iu * v * bl[1])));
+      const idx = y * w + x;
+      const p = idx * 4;
+      const rv = rgba[p], gv = rgba[p + 1], bv = rgba[p + 2];
+      sumG += grad[idx];
+      sumR += rv; sumGr += gv; sumB += bv;
+      sumR2 += rv * rv; sumGr2 += gv * gv; sumB2 += bv * bv;
+      const mx = Math.max(rv, gv, bv);
+      const mn = Math.min(rv, gv, bv);
+      sumChroma += mx - mn;
+      if (bv > rv + 22 && bv > gv + 8 && bv > 70 && rv < 135) blueCnt++;
+    }
+  }
+
+  const meanGrad = sumG / n;
+  const stdR = Math.sqrt(Math.max(0, sumR2 / n - (sumR / n) ** 2));
+  const stdG = Math.sqrt(Math.max(0, sumGr2 / n - (sumGr / n) ** 2));
+  const stdB = Math.sqrt(Math.max(0, sumB2 / n - (sumB / n) ** 2));
+  const meanRgbStd = (stdR + stdG + stdB) / 3;
+  const meanChroma = sumChroma / n;
+  const blueFrac = blueCnt / n;
+
+  // Sample outer rim (4% inset) for navy-blue Pokémon card-back border check
+  let rimBlue = 0;
+  const rimN = 40;
+  const sampleRim = (u, v) => {
+    const iu = 1 - u, iv = 1 - v;
+    const x = Math.max(0, Math.min(w - 1, Math.round(iu * iv * tl[0] + u * iv * tr[0] + u * v * br[0] + iu * v * bl[0])));
+    const y = Math.max(0, Math.min(h - 1, Math.round(iu * iv * tl[1] + u * iv * tr[1] + u * v * br[1] + iu * v * bl[1])));
+    const p = (y * w + x) * 4;
+    if (rgba[p + 2] > rgba[p] + 18 && rgba[p + 2] > rgba[p + 1] + 5) rimBlue++;
+  };
+  for (let i = 0; i < 10; i++) {
+    const t = 0.1 + (0.8 * i) / 9;
+    sampleRim(t, 0.04);
+    sampleRim(t, 0.96);
+    sampleRim(0.04, t);
+    sampleRim(0.96, t);
+  }
+  const looksLikeBack = (blueFrac >= 0.42 && rimBlue / rimN >= 0.55) || blueFrac >= 0.58;
+  return { meanGrad, meanRgbStd, meanChroma, looksLikeBack };
+}
+
+function quadBBoxIoU(q1, q2) {
+  const [x1a, y1a, x2a, y2a] = quadBBox(q1);
+  const [x1b, y1b, x2b, y2b] = quadBBox(q2);
+  const iw = Math.max(0, Math.min(x2a, x2b) - Math.max(x1a, x1b));
+  const ih = Math.max(0, Math.min(y2a, y2b) - Math.max(y1a, y1b));
+  const inter = iw * ih;
+  if (inter <= 0) return 0;
+  const aa = Math.max(1e-6, (x2a - x1a) * (y2a - y1a));
+  const ab = Math.max(1e-6, (x2b - x1b) * (y2b - y1b));
+  return inter / (aa + ab - inter);
+}
+
+function quadCenterInside(qInner, qOuter) {
+  const cx = (qInner[0][0] + qInner[1][0] + qInner[2][0] + qInner[3][0]) * 0.25;
+  const cy = (qInner[0][1] + qInner[1][1] + qInner[2][1] + qInner[3][1]) * 0.25;
+  const [x1, y1, x2, y2] = quadBBox(qOuter);
+  return cx >= x1 && cx <= x2 && cy >= y1 && cy <= y2;
+}
+
+function solveLinear8(A, b) {
+  const n = 8;
+  const M = A.map((row, i) => [...row, b[i]]);
+  for (let col = 0; col < n; col++) {
+    let pivotRow = col;
+    let maxVal = Math.abs(M[col][col]);
+    for (let r = col + 1; r < n; r++) {
+      const v = Math.abs(M[r][col]);
+      if (v > maxVal) {
+        maxVal = v;
+        pivotRow = r;
+      }
+    }
+    if (pivotRow !== col) {
+      const tmp = M[col];
+      M[col] = M[pivotRow];
+      M[pivotRow] = tmp;
+    }
+    const pivot = M[col][col];
+    if (Math.abs(pivot) < 1e-12) return null;
+    for (let r = col + 1; r < n; r++) {
+      const factor = M[r][col] / pivot;
+      for (let c = col; c <= n; c++) M[r][c] -= factor * M[col][c];
+    }
+  }
+  const x = new Float64Array(n);
+  for (let r = n - 1; r >= 0; r--) {
+    let sum = M[r][n];
+    for (let c = r + 1; c < n; c++) sum -= M[r][c] * x[c];
+    x[r] = sum / M[r][r];
+  }
+  return x;
+}
+
+function solvePerspectiveCoeffs(quad, outW, outH) {
+  const dst = [[0, 0], [outW, 0], [outW, outH], [0, outH]];
+  const A = [];
+  const b = [];
+  for (let i = 0; i < 4; i++) {
+    const [u, v] = dst[i];
+    const [x, y] = quad[i];
+    A.push([u, v, 1, 0, 0, 0, -u * x, -v * x]);
+    b.push(x);
+    A.push([0, 0, 0, u, v, 1, -u * y, -v * y]);
+    b.push(y);
+  }
+  return solveLinear8(A, b);
+}
+
+function mapDstPointToSrc(h, u, v) {
+  const denom = h[6] * u + h[7] * v + 1;
+  return [(h[0] * u + h[1] * v + h[2]) / denom, (h[3] * u + h[4] * v + h[5]) / denom];
+}
+
+/**
+ * Perspective-warp an ordered [TL, TR, BR, BL] quad from sourceCanvas to outW x outH canvas.
+ */
+export function warpCardQuad(sourceCanvas, quad, outW = CANONICAL_W, outH = CANONICAL_H) {
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outW;
+  outCanvas.height = outH;
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+
+  const h = solvePerspectiveCoeffs(quad, outW, outH);
+  if (!h) {
+    outCtx.imageSmoothingEnabled = true;
+    outCtx.imageSmoothingQuality = 'high';
+    outCtx.drawImage(sourceCanvas, 0, 0, outW, outH);
+    return outCanvas;
+  }
+
+  const srcW = sourceCanvas.width;
+  const srcH = sourceCanvas.height;
+  const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+  const srcData = srcCtx.getImageData(0, 0, srcW, srcH).data;
+  const outImg = outCtx.createImageData(outW, outH);
+  const outData = outImg.data;
+
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = h;
+  const maxX = srcW - 1;
+  const maxY = srcH - 1;
+
+  for (let v = 0; v < outH; v++) {
+    const rowOff = v * outW * 4;
+    const h1v_h2 = h1 * v + h2;
+    const h4v_h5 = h4 * v + h5;
+    const h7v_1 = h7 * v + 1;
+    for (let u = 0; u < outW; u++) {
+      const denom = h6 * u + h7v_1;
+      const sx = (h0 * u + h1v_h2) / denom;
+      const sy = (h3 * u + h4v_h5) / denom;
+      const oi = rowOff + u * 4;
+
+      if (sx < 0 || sy < 0 || sx > maxX || sy > maxY) {
+        const cx = Math.max(0, Math.min(maxX, Math.round(sx)));
+        const cy = Math.max(0, Math.min(maxY, Math.round(sy)));
+        const si = (cy * srcW + cx) * 4;
+        outData[oi] = srcData[si];
+        outData[oi + 1] = srcData[si + 1];
+        outData[oi + 2] = srcData[si + 2];
+        outData[oi + 3] = 255;
+        continue;
+      }
+
+      const x0 = sx | 0;
+      const y0 = sy | 0;
+      const x1 = x0 < maxX ? x0 + 1 : maxX;
+      const y1 = y0 < maxY ? y0 + 1 : maxY;
+      const fx = sx - x0;
+      const fy = sy - y0;
+      const w00 = (1 - fx) * (1 - fy);
+      const w10 = fx * (1 - fy);
+      const w01 = (1 - fx) * fy;
+      const w11 = fx * fy;
+
+      const i00 = (y0 * srcW + x0) * 4;
+      const i10 = (y0 * srcW + x1) * 4;
+      const i01 = (y1 * srcW + x0) * 4;
+      const i11 = (y1 * srcW + x1) * 4;
+
+      outData[oi] = (w00 * srcData[i00] + w10 * srcData[i10] + w01 * srcData[i01] + w11 * srcData[i11] + 0.5) | 0;
+      outData[oi + 1] = (w00 * srcData[i00 + 1] + w10 * srcData[i10 + 1] + w01 * srcData[i01 + 1] + w11 * srcData[i11 + 1] + 0.5) | 0;
+      outData[oi + 2] = (w00 * srcData[i00 + 2] + w10 * srcData[i10 + 2] + w01 * srcData[i01 + 2] + w11 * srcData[i11 + 2] + 0.5) | 0;
+      outData[oi + 3] = 255;
+    }
+  }
+
+  outCtx.putImageData(outImg, 0, 0);
+  return outCanvas;
+}
+
+/**
+ * Detect PSA/CGC/BGS graded slab header labels and re-project directly onto the inner card.
+ * Mirrors ml/quad_detector.py _maybe_extract_slab_inner_quad().
+ */
+function maybeExtractSlabInnerQuad(srcCanvas, quadOrig, warpedCanvas) {
+  const wEst = 0.5 * (dist(quadOrig[0], quadOrig[1]) + dist(quadOrig[3], quadOrig[2]));
+  const hEst = 0.5 * (dist(quadOrig[0], quadOrig[3]) + dist(quadOrig[1], quadOrig[2]));
+  if (hEst < 40) return { quad: quadOrig, canvas: warpedCanvas };
+  const aspect = wEst / hEst;
+  if (aspect < 0.50 || aspect > 0.71) return { quad: quadOrig, canvas: warpedCanvas };
+
+  const W = warpedCanvas.width;
+  const H = warpedCanvas.height;
+  const data = warpedCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+  const luma = new Float32Array(W * H);
+  const chroma = new Float32Array(W * H);
+  for (let i = 0, p = 0; i < W * H; i++, p += 4) {
+    const r = data[p], g = data[p + 1], b = data[p + 2];
+    luma[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    chroma[i] = Math.max(r, g, b) - Math.min(r, g, b);
+  }
+
+  const whiteLumaThr = Math.max(100, Math.min(145, percentile(luma, 60)));
+  const hdrX0 = Math.floor(0.14 * W), hdrX1 = Math.floor(0.86 * W);
+  const hdrY0 = Math.floor(0.05 * H), hdrY1 = Math.floor(0.20 * H);
+  const bodyY0 = Math.floor(0.32 * H), bodyY1 = Math.floor(0.86 * H);
+
+  let hdrWhite = 0, hdrSumL = 0, hdrCnt = 0;
+  const hdrChromas = [];
+  for (let y = hdrY0; y < hdrY1; y++) {
+    for (let x = hdrX0; x < hdrX1; x++) {
+      const idx = y * W + x;
+      hdrSumL += luma[idx];
+      hdrChromas.push(chroma[idx]);
+      if (luma[idx] >= whiteLumaThr && chroma[idx] <= 48) hdrWhite++;
+      hdrCnt++;
+    }
+  }
+  hdrChromas.sort((a, b) => a - b);
+  const hdrWhiteFrac = hdrWhite / Math.max(1, hdrCnt);
+  const hdrMeanLuma = hdrSumL / Math.max(1, hdrCnt);
+  const hdrMedChroma = hdrChromas[hdrChromas.length >> 1] || 0;
+
+  let bodyWhite = 0, bodySumL = 0, bodyCnt = 0;
+  for (let y = bodyY0; y < bodyY1; y++) {
+    for (let x = hdrX0; x < hdrX1; x++) {
+      const idx = y * W + x;
+      bodySumL += luma[idx];
+      if (luma[idx] >= whiteLumaThr && chroma[idx] <= 48) bodyWhite++;
+      bodyCnt++;
+    }
+  }
+  const bodyWhiteFrac = bodyWhite / Math.max(1, bodyCnt);
+  const bodyMeanLuma = bodySumL / Math.max(1, bodyCnt);
+
+  // White-balance-invariant B-G std in inner header
+  let bgSum = 0, bgSum2 = 0, bgCnt = 0;
+  for (let y = Math.floor(0.08 * H); y < Math.floor(0.18 * H); y++) {
+    for (let x = Math.floor(0.16 * W); x < Math.floor(0.84 * W); x++) {
+      const p = (y * W + x) * 4;
+      const d = data[p + 2] - data[p + 1];
+      bgSum += d;
+      bgSum2 += d * d;
+      bgCnt++;
+    }
+  }
+  const hdrBgStd = Math.sqrt(Math.max(0, bgSum2 / Math.max(1, bgCnt) - (bgSum / Math.max(1, bgCnt)) ** 2));
+
+  const isNeutral =
+    hdrWhiteFrac >= 0.38 &&
+    hdrMeanLuma >= 95 &&
+    hdrMedChroma <= 40 &&
+    (hdrWhiteFrac >= bodyWhiteFrac + 0.12 || hdrMeanLuma >= bodyMeanLuma + 14);
+  const isWb = hdrMeanLuma >= 95 && hdrMeanLuma >= bodyMeanLuma + 12 && hdrBgStd <= 12;
+  if (!isNeutral && !isWb) return { quad: quadOrig, canvas: warpedCanvas };
+
+  const gy = new Float32Array(H - 2);
+  for (let y = 0; y < H - 2; y++) {
+    let s = 0;
+    for (let x = hdrX0; x < hdrX1; x++) s += Math.abs(luma[(y + 2) * W + x] - luma[y * W + x]);
+    gy[y] = s / Math.max(1, hdrX1 - hdrX0);
+  }
+  const divY0 = Math.floor(0.19 * H), divY1 = Math.floor(0.30 * H);
+  let divMax = 0, yLabelEnd = divY0;
+  for (let y = divY0; y < divY1; y++) {
+    if (gy[y] > divMax) {
+      divMax = gy[y];
+      yLabelEnd = y;
+    }
+  }
+  if (divMax < (isNeutral ? 10 : 16)) return { quad: quadOrig, canvas: warpedCanvas };
+
+  const gx = new Float32Array(W - 2);
+  const gxY0 = Math.floor(0.30 * H), gxY1 = Math.floor(0.88 * H);
+  for (let x = 0; x < W - 2; x++) {
+    let s = 0;
+    for (let y = gxY0; y < gxY1; y++) s += Math.abs(luma[y * W + x + 2] - luma[y * W + x]);
+    gx[x] = s / Math.max(1, gxY1 - gxY0);
+  }
+  const argmaxRange = (arr, a, b, minVal, fallback) => {
+    let bestV = -1, bestI = -1;
+    for (let i = a; i < b && i < arr.length; i++) {
+      if (arr[i] > bestV) {
+        bestV = arr[i];
+        bestI = i;
+      }
+    }
+    return bestV > minVal ? bestI : fallback;
+  };
+
+  let u0 = argmaxRange(gx, Math.floor(0.05 * W), Math.floor(0.16 * W), 8, 0.095 * W);
+  let u1 = argmaxRange(gx, Math.floor(0.84 * W), Math.floor(0.95 * W), 8, 0.905 * W);
+
+  const topS0 = Math.min(Math.floor(0.31 * H), Math.max(Math.floor(0.24 * H), yLabelEnd + Math.floor(0.025 * H)));
+  const topS1 = Math.min(Math.floor(0.34 * H), topS0 + Math.floor(0.06 * H));
+  let v0 = argmaxRange(gy, topS0, topS1, 10, Math.max(0.26 * H, yLabelEnd + 0.04 * H));
+
+  const cardWOrig = (u1 - u0) * (wEst / W);
+  const expectedVSpan = (cardWOrig / CARD_ASPECT) * (H / hEst);
+  const v1Est = Math.min(0.955 * H, v0 + expectedVSpan);
+  const botS0 = Math.max(Math.floor(0.86 * H), Math.floor(v1Est - 0.04 * H));
+  const botS1 = Math.min(Math.floor(0.97 * H), Math.floor(v1Est + 0.04 * H));
+  let v1 = argmaxRange(gy, botS0, botS1, 10, v1Est);
+
+  if (u1 - u0 < 0.65 * W || v1 - v0 < 0.52 * H) {
+    u0 = 0.095 * W; u1 = 0.905 * W;
+    v0 = 0.26 * H; v1 = 0.925 * H;
+  }
+
+  const coeffs = solvePerspectiveCoeffs(quadOrig, W, H);
+  if (!coeffs) return { quad: quadOrig, canvas: warpedCanvas };
+  const innerQuad = [
+    mapDstPointToSrc(coeffs, u0, v0),
+    mapDstPointToSrc(coeffs, u1, v0),
+    mapDstPointToSrc(coeffs, u1, v1),
+    mapDstPointToSrc(coeffs, u0, v1),
+  ];
+  const innerCanvas = warpCardQuad(srcCanvas, innerQuad, CANONICAL_W, CANONICAL_H);
+  return { quad: innerQuad, canvas: innerCanvas };
+}
+
+function isTightCardScan(rgba, grad, w, h, origRatio, medR, medG, medB) {
+  if (origRatio < 0.66 || origRatio > 0.78) return false;
+  // Require all 4 outer edges to have consistent card-border color (rejects cluttered shelves/hands)
+  const edgeMed = (x0, y0, x1, y1) => {
+    const rs = [], gs = [], bs = [];
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const p = (y * w + x) * 4;
+        rs.push(rgba[p]); gs.push(rgba[p + 1]); bs.push(rgba[p + 2]);
+      }
+    }
+    const m = (a) => { a.sort((u, v) => u - v); return a[a.length >> 1] || 0; };
+    return [m(rs), m(gs), m(bs)];
+  };
+  const topMed = edgeMed(0, 0, w, 4);
+  const botMed = edgeMed(0, Math.max(0, h - 4), w, h);
+  if (Math.hypot(topMed[0] - botMed[0], topMed[1] - botMed[1], topMed[2] - botMed[2]) > 58) {
+    return false;
+  }
+  const yOut0 = Math.max(2, Math.floor(0.07 * h)), yOut1 = Math.min(h - 2, Math.floor(0.93 * h));
+  const yIn0 = Math.max(yOut0 + 2, Math.floor(0.16 * h)), yIn1 = Math.min(yOut1 - 2, Math.floor(0.84 * h));
+  const xOut0 = Math.max(2, Math.floor(0.07 * w)), xOut1 = Math.min(w - 2, Math.floor(0.93 * w));
+  const xIn0 = Math.max(xOut0 + 2, Math.floor(0.16 * w)), xIn1 = Math.min(xOut1 - 2, Math.floor(0.84 * w));
+
+  let sumDist = 0, sumGrad = 0, sumR = 0, sumG = 0, sumB = 0, sumR2 = 0, sumG2 = 0, sumB2 = 0, cnt = 0;
+  for (let y = yOut0; y < yOut1; y++) {
+    for (let x = xOut0; x < xOut1; x++) {
+      if (y >= yIn0 && y < yIn1 && x >= xIn0 && x < xIn1) continue;
+      const idx = y * w + x;
+      const p = idx * 4;
+      const r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
+      sumDist += Math.hypot(r - medR, g - medG, b - medB);
+      sumGrad += grad[idx];
+      sumR += r; sumG += g; sumB += b;
+      sumR2 += r * r; sumG2 += g * g; sumB2 += b * b;
+      cnt++;
+    }
+  }
+  if (cnt === 0) return false;
+  const ringDist = sumDist / cnt;
+  const ringGrad = sumGrad / cnt;
+  const stdR = Math.sqrt(Math.max(0, sumR2 / cnt - (sumR / cnt) ** 2));
+  const stdG = Math.sqrt(Math.max(0, sumG2 / cnt - (sumG / cnt) ** 2));
+  const stdB = Math.sqrt(Math.max(0, sumB2 / cnt - (sumB / cnt) ** 2));
+  const ringStd = (stdR + stdG + stdB) / 3;
+  return ringGrad >= 11 && ringDist >= 32 && ringStd >= 28;
+}
+
+function smartFallbackQuad(origW, origH, grad, chroma, gw, gh) {
+  const p55 = percentile(grad, 55);
+  let wSum = 0, xSum = 0, ySum = 0;
+  for (let y = 0; y < gh; y++) {
+    const ny = (y / Math.max(1, gh) - 0.5) / 0.32;
+    const py = Math.exp(-0.5 * ny * ny);
+    const row = y * gw;
+    for (let x = 0; x < gw; x++) {
+      const idx = row + x;
+      const sal = Math.max(0, grad[idx] - p55) + 0.35 * Math.max(0, chroma[idx] - 25);
+      if (sal <= 0) continue;
+      const nx = (x / Math.max(1, gw) - 0.5) / 0.32;
+      const wgt = sal * py * Math.exp(-0.5 * nx * nx);
+      wSum += wgt;
+      xSum += wgt * x;
+      ySum += wgt * y;
+    }
+  }
+
+  let cxNorm = wSum > 1e-6 ? (xSum / wSum) / gw : 0.5;
+  let cyNorm = wSum > 1e-6 ? (ySum / wSum) / gh : 0.5;
+  cxNorm = Math.max(0.32, Math.min(0.68, cxNorm));
+  cyNorm = Math.max(0.32, Math.min(0.68, cyNorm));
+
+  const ratio = origW / Math.max(1, origH);
+  let cropW, cropH;
+  if (ratio > CARD_ASPECT) {
+    cropH = origH * 0.84;
+    cropW = cropH * CARD_ASPECT;
+  } else {
+    cropW = origW * 0.84;
+    cropH = cropW / CARD_ASPECT;
+  }
+  const x0 = Math.max(0, Math.min(origW - cropW, cxNorm * origW - cropW * 0.5));
+  const y0 = Math.max(0, Math.min(origH - cropH, cyNorm * origH - cropH * 0.5));
+
+  return {
+    quad: [[x0, y0], [x0 + cropW, y0], [x0 + cropW, y0 + cropH], [x0, y0 + cropH]],
+    confidence: 0.35,
+  };
+}
+
+/**
+ * Detect 1 or more Pokémon cards in a photo and warp each to canonical 245x342.
+ * @param {HTMLCanvasElement|HTMLImageElement|ImageBitmap|HTMLVideoElement} source
+ * @param {{ maxCards?: number, assumeSingleCard?: boolean }} [options]
+ * @returns {Promise<Array<{ quad: Array<[number, number]>, cropCanvas: HTMLCanvasElement, previewDataUrl: string, confidence: number }>>}
+ */
+export async function detectCardsInCanvas(source, options = {}) {
+  const maxCards = options.maxCards ?? 16;
+  const assumeSingleCard = Boolean(options.assumeSingleCard);
+
+  const srcCanvas = sourceToCanvas(source);
+  const origW = srcCanvas.width;
+  const origH = srcCanvas.height;
+  if (origW < 20 || origH < 20) return [];
+
+  const origRatio = origW / origH;
+  const maxDim = 320;
+  const scale = Math.min(1, maxDim / Math.max(origW, origH));
+  const workW = Math.max(32, Math.round(origW * scale));
+  const workH = Math.max(32, Math.round(origH * scale));
+  const workArea = workW * workH;
+
+  const workCanvas = document.createElement('canvas');
+  workCanvas.width = workW;
+  workCanvas.height = workH;
+  const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+  workCtx.drawImage(srcCanvas, 0, 0, workW, workH);
+  const rgba = workCtx.getImageData(0, 0, workW, workH).data;
+
+  const { grad, luma, chroma } = computeGradients(rgba, workW, workH);
+  const gP75 = percentile(grad, 75);
+  const gP85 = percentile(grad, 85);
+  const gThresh = Math.max(12, gP85 * 0.68);
+
+  const bR = [], bG = [], bB = [];
+  for (let y = 0; y < workH; y++) {
+    for (let x = 0; x < workW; x++) {
+      if (y < 4 || y >= workH - 4 || x < 4 || x >= workW - 4) {
+        const p = (y * workW + x) * 4;
+        bR.push(rgba[p]);
+        bG.push(rgba[p + 1]);
+        bB.push(rgba[p + 2]);
+      }
+    }
+  }
+  const med = (arr) => {
+    const s = arr.slice().sort((a, b) => a - b);
+    return s[s.length >> 1] || 0;
+  };
+  const stdOf = (arr, m) => {
+    let acc = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const d = arr[i] - m;
+      acc += d * d;
+    }
+    return Math.sqrt(acc / Math.max(1, arr.length));
+  };
+  const medR = med(bR), medG = med(bG), medB = med(bB);
+  const borderStd = (stdOf(bR, medR) + stdOf(bG, medG) + stdOf(bB, medB)) / 3;
+  const borderLuma = 0.299 * medR + 0.587 * medG + 0.114 * medB;
+  const tightScan = isTightCardScan(rgba, grad, workW, workH, origRatio, medR, medG, medB);
+
+  const masks = [];
+
+  // Pathway 1: Edge-enclosed regions
+  const buildEnclosed = (thresh, doDilate) => {
+    const em = new Uint8Array(workArea);
+    for (let i = 0; i < workArea; i++) em[i] = grad[i] > thresh ? 1 : 0;
+    const blocked = doDilate ? dilate3(em, workW, workH) : em;
+    const bg = floodBackgroundFromEdges(blocked, workW, workH);
+    let bgCount = 0;
+    for (let i = 0; i < workArea; i++) bgCount += bg[i];
+    if (bgCount / workArea < 0.05) return null;
+    const enc = new Uint8Array(workArea);
+    for (let i = 0; i < workArea; i++) enc[i] = bg[i] ? 0 : 1;
+    return dilate3(erode3(enc, workW, workH), workW, workH);
+  };
+  for (const [thr, dil] of [[Math.max(16, gP85), true], [Math.max(11, gP75 * 1.05), true], [Math.max(15, gP85 * 0.95), false]]) {
+    const enc = buildEnclosed(thr, dil);
+    if (enc) masks.push(enc);
+  }
+
+  // Pathway 2: Border-color deviation
+  if (borderStd < 62) {
+    const cdist = new Float32Array(workArea);
+    for (let i = 0, p = 0; i < workArea; i++, p += 4) {
+      cdist[i] = Math.hypot(rgba[p] - medR, rgba[p + 1] - medG, rgba[p + 2] - medB);
+    }
+    for (const thr of [Math.max(24, borderStd * 1.6), Math.max(40, borderStd * 2.4)]) {
+      const fg = new Uint8Array(workArea);
+      for (let i = 0; i < workArea; i++) fg[i] = cdist[i] > thr ? 1 : 0;
+      masks.push(dilate3(erode3(fg, workW, workH), workW, workH));
+    }
+  }
+
+  // Pathway 3: Otsu global luminance
+  const otsuT = otsuThreshold(luma);
+  const hiThr = borderLuma < 130 ? Math.max(otsuT, borderLuma + 18) : otsuT;
+  const fgHi = new Uint8Array(workArea);
+  for (let i = 0; i < workArea; i++) fgHi[i] = luma[i] > hiThr ? 1 : 0;
+  masks.push(dilate3(erode3(fgHi, workW, workH), workW, workH));
+  if (!assumeSingleCard) {
+    masks.push(erode3(fgHi, workW, workH));
+  }
+  if (borderLuma > 140) {
+    const loThr = Math.min(otsuT, borderLuma - 22);
+    const fgLo = new Uint8Array(workArea);
+    for (let i = 0; i < workArea; i++) fgLo[i] = luma[i] < loThr ? 1 : 0;
+    masks.push(dilate3(erode3(fgLo, workW, workH), workW, workH));
+  }
+
+  // Pathway 4: Chroma / color-saturation foreground
+  for (const cthr of [26, 40]) {
+    const cfg = new Uint8Array(workArea);
+    for (let i = 0; i < workArea; i++) cfg[i] = chroma[i] > cthr ? 1 : 0;
+    const closed = erode3(dilate3(cfg, workW, workH), workW, workH);
+    masks.push(closed);
+    if (cthr === 26) {
+      const bgC = floodBackgroundFromEdges(closed, workW, workH);
+      let bgCnt = 0;
+      for (let i = 0; i < workArea; i++) bgCnt += bgC[i];
+      if (bgCnt / workArea >= 0.08) {
+        const filled = new Uint8Array(workArea);
+        for (let i = 0; i < workArea; i++) filled[i] = bgC[i] ? 0 : 1;
+        masks.push(dilate3(erode3(filled, workW, workH), workW, workH));
+      }
+    }
+  }
+
+  // Pathway 5: Local-mean adaptive binder-pocket separator
+  const locRad = Math.max(12, Math.floor(Math.min(workW, workH) / 10));
+  const locMean = boxMean2D(luma, workW, workH, locRad);
+  const locPure = new Uint8Array(workArea);
+  const locCombo = new Uint8Array(workArea);
+  for (let i = 0; i < workArea; i++) {
+    const isBright = luma[i] > locMean[i] + 8 ? 1 : 0;
+    locPure[i] = isBright;
+    locCombo[i] = isBright || chroma[i] > 46 ? 1 : 0;
+  }
+  masks.push(erode3(locPure, workW, workH));
+  masks.push(erode3(locCombo, workW, workH));
+
+  const minAreaFrac = assumeSingleCard ? 0.020 : 0.018;
+  const minAreaPx = Math.max(180, Math.floor(workArea * minAreaFrac));
+  const candidates = [];
+
+  for (const m of masks) {
+    let onCount = 0;
+    for (let i = 0; i < workArea; i++) onCount += m[i];
+    const fracOn = onCount / workArea;
+    if (fracOn < minAreaFrac || fracOn > 0.94) continue;
+
+    const comps = connectedComponents(m, workW, workH, minAreaPx);
+    for (const comp of comps) {
+      const areaFrac = comp.area / workArea;
+      if (areaFrac > 0.90) continue;
+      const hull = convexHull(comp.boundary);
+      if (hull.length < 4) continue;
+      const { quad: rectQuad, area: rectArea } = minAreaRect(hull);
+      if (!rectQuad || rectArea < minAreaPx) continue;
+
+      let quad = rectQuad;
+      let quadArea = rectArea;
+      const simpQuad = simplifyHullToQuad(hull);
+      if (simpQuad) {
+        const sa = polygonArea(simpQuad);
+        if (sa > 0 && sa / rectArea >= 0.80 && sa / rectArea <= 1.15) {
+          quad = simpQuad;
+          quadArea = sa;
+        }
+      }
+
+      const fillRatio = comp.area / Math.max(1, quadArea);
+      if (fillRatio < 0.60) continue;
+
+      const ordered = orderQuadPortrait(quad);
+      const wasRotated = Boolean(ordered._wasRotated);
+      const edgesHit = quadEdgesTouchingFrame(ordered, workW, workH);
+      if (edgesHit >= 3) continue;
+      if (tightScan && areaFrac > 0.25 && quadEdgesTouchingFrame(ordered, workW, workH, 0.05) >= 2) continue;
+
+      const wEst = 0.5 * (dist(ordered[0], ordered[1]) + dist(ordered[3], ordered[2]));
+      const hEst = 0.5 * (dist(ordered[0], ordered[3]) + dist(ordered[1], ordered[2]));
+      if (wEst < 14 || hEst < 20) continue;
+
+      const aspect = wEst / hEst;
+      if (aspect < 0.48 || aspect > 0.92) continue;
+
+      let aspectScore;
+      if (aspect >= 0.56 && aspect <= 0.66) {
+        aspectScore = Math.max(0.55, 0.92 - (Math.abs(aspect - 0.61) / 0.61) * 1.4);
+      } else {
+        aspectScore = Math.max(0, 1 - (Math.abs(aspect - CARD_ASPECT) / CARD_ASPECT) * 2.2);
+      }
+
+      const edgeSup = quadEdgeSupport(ordered, grad, workW, workH, gThresh);
+      if (edgeSup < 0.28) continue;
+
+      const { meanGrad, meanRgbStd, meanChroma, looksLikeBack } = quadInteriorStats(ordered, rgba, grad, workW, workH);
+      if (meanGrad < 5.0 && meanRgbStd < 18.0) continue;
+      if (meanRgbStd < 14.0) continue;
+
+      const texScore = Math.min(1, (meanGrad / 16) * 0.6 + (meanRgbStd / 42) * 0.4);
+      const chromaBonus = Math.min(0.06, (meanChroma / 60) * 0.06);
+      const sizeBonus = Math.min(1, Math.sqrt(areaFrac / 0.16));
+
+      let score =
+        0.28 * aspectScore +
+        0.28 * Math.min(1, edgeSup / 0.85) +
+        0.18 * Math.min(1, fillRatio / 0.92) +
+        0.18 * texScore +
+        0.08 * sizeBonus +
+        chromaBonus;
+
+      if (looksLikeBack) score -= 0.42;
+
+      if (assumeSingleCard) {
+        const cxN = (ordered[0][0] + ordered[1][0] + ordered[2][0] + ordered[3][0]) * 0.25 / workW;
+        const cyN = (ordered[0][1] + ordered[1][1] + ordered[2][1] + ordered[3][1]) * 0.25 / workH;
+        const distC = Math.hypot(cxN - 0.5, cyN - 0.5);
+        score += 0.16 * Math.max(0, 1 - distC / 0.52);
+        if (edgesHit >= 1) score -= 0.14 * edgesHit;
+        if (wasRotated && edgesHit >= 1) score -= 0.18;
+      }
+
+      if (score >= 0.46) {
+        candidates.push({ score, quad: ordered, areaFrac });
+      }
+    }
+  }
+
+  // NMS + merged-blob guard
+  candidates.sort((a, b) => b.score - a.score);
+  let kept = [];
+  for (const cand of candidates) {
+    if (!assumeSingleCard) {
+      let enclosedCnt = 0;
+      for (const k of kept) {
+        if (quadCenterInside(k.quad, cand.quad) && k.areaFrac <= cand.areaFrac * 0.65) enclosedCnt++;
+      }
+      if (enclosedCnt >= 2) continue;
+    }
+
+    let dup = false;
+    for (let k = 0; k < kept.length; k++) {
+      const existing = kept[k];
+      const iou = quadBBoxIoU(cand.quad, existing.quad);
+      const countOtherOverlaps = () => {
+        let c = 0;
+        for (let j = 0; j < kept.length; j++) {
+          if (j !== k && (quadBBoxIoU(cand.quad, kept[j].quad) > 0.18 || quadCenterInside(kept[j].quad, cand.quad))) c++;
+        }
+        return c;
+      };
+      if (iou > 0.40) {
+        if (cand.areaFrac > existing.areaFrac * 1.55 && cand.score >= existing.score - 0.12 && countOtherOverlaps() === 0) {
+          kept[k] = cand;
+        }
+        dup = true;
+        break;
+      }
+      if (quadCenterInside(cand.quad, existing.quad) && cand.areaFrac < existing.areaFrac * 0.65) {
+        dup = true;
+        break;
+      }
+      if (quadCenterInside(existing.quad, cand.quad) && existing.areaFrac < cand.areaFrac * 0.65 && cand.score >= existing.score - 0.12) {
+        if (countOtherOverlaps() === 0) kept[k] = cand;
+        dup = true;
+        break;
+      }
+    }
+    if (!dup) kept.push(cand);
+  }
+
+  // Split any oversized (>1.65x median) merged multi-card container back into separate cards if present
+  if (!assumeSingleCard && kept.length >= 3) {
+    const areas = kept.map((item) => item.areaFrac).sort((a, b) => a - b);
+    const medArea = areas[areas.length >> 1];
+    const replacements = new Map();
+    for (let k = 0; k < kept.length; k++) {
+      if (kept[k].areaFrac < medArea * 1.65) continue;
+      const subCands = [];
+      for (const c of candidates) {
+        if (c.areaFrac < medArea * 0.55 || c.areaFrac > medArea * 1.45) continue;
+        if (!quadCenterInside(c.quad, kept[k].quad)) continue;
+        if (subCands.every((s) => quadBBoxIoU(c.quad, s.quad) < 0.25)) subCands.push(c);
+      }
+      if (subCands.length >= 2) replacements.set(k, subCands);
+    }
+    if (replacements.size > 0) {
+      const next = [];
+      for (let k = 0; k < kept.length; k++) {
+        if (replacements.has(k)) next.push(...replacements.get(k));
+        else next.push(kept[k]);
+      }
+      kept = next;
+    }
+  }
+
+  if (kept.length > 1 && !assumeSingleCard) {
+    let maxA = 0;
+    for (const item of kept) if (item.areaFrac > maxA) maxA = item.areaFrac;
+    kept = kept.filter((item) => item.areaFrac >= maxA * 0.30);
+  }
+
+  const makeFullFrameResult = (conf) => {
+    const fullQuad = [[0, 0], [origW, 0], [origW, origH], [0, origH]];
+    const cropCanvas = document.createElement('canvas');
+    cropCanvas.width = CANONICAL_W;
+    cropCanvas.height = CANONICAL_H;
+    const cctx = cropCanvas.getContext('2d', { willReadFrequently: true });
+    cctx.imageSmoothingEnabled = true;
+    cctx.imageSmoothingQuality = 'high';
+    cctx.drawImage(srcCanvas, 0, 0, CANONICAL_W, CANONICAL_H);
+    if (origW >= 320) {
+      const hiCanvas = document.createElement('canvas');
+      hiCanvas.width = CANONICAL_W * 2;
+      hiCanvas.height = CANONICAL_H * 2;
+      const hctx = hiCanvas.getContext('2d', { willReadFrequently: true });
+      hctx.imageSmoothingEnabled = true;
+      hctx.imageSmoothingQuality = 'high';
+      hctx.drawImage(srcCanvas, 0, 0, hiCanvas.width, hiCanvas.height);
+      cropCanvas._ocrCanvas = hiCanvas;
+    }
+    return [{
+      quad: fullQuad,
+      cropCanvas,
+      previewDataUrl: cropCanvas.toDataURL('image/jpeg', 0.85),
+      confidence: conf,
+    }];
+  };
+
+  if (tightScan) {
+    if (kept.length === 0 || kept[0].areaFrac > 0.76) {
+      return makeFullFrameResult(0.92);
+    }
+    const [bx1, by1, bx2, by2] = quadBBox(kept[0].quad);
+    const a0 = kept[0].areaFrac;
+    const w0 = (bx2 - bx1) / workW;
+    const h0 = (by2 - by1) / workH;
+    const cx0 = (bx1 + bx2) * 0.5 / workW;
+    const cy0 = (by1 + by2) * 0.5 / workH;
+    if (a0 < 0.55 && cx0 >= 0.34 && cx0 <= 0.66 && cy0 <= 0.45 && w0 >= 0.64) {
+      return makeFullFrameResult(0.90);
+    }
+    if (kept.length === 1 && (a0 < 0.22 || (a0 < 0.45 && cx0 >= 0.34 && cx0 <= 0.66 && cy0 >= 0.16 && cy0 <= 0.58 && w0 > h0))) {
+      return makeFullFrameResult(0.88);
+    }
+  }
+
+  const limit = assumeSingleCard ? 1 : Math.max(1, maxCards);
+  if (kept.length > 0) {
+    const top = kept.slice(0, limit);
+    if (top.length > 1) {
+      const rowUnit = Math.max(workH * 0.20, 1);
+      top.sort((a, b) => {
+        const ay = (a.quad[0][1] + a.quad[1][1] + a.quad[2][1] + a.quad[3][1]) * 0.25;
+        const by = (b.quad[0][1] + b.quad[1][1] + b.quad[2][1] + b.quad[3][1]) * 0.25;
+        const ra = Math.round(ay / rowUnit);
+        const rb = Math.round(by / rowUnit);
+        if (ra !== rb) return ra - rb;
+        const ax = (a.quad[0][0] + a.quad[1][0] + a.quad[2][0] + a.quad[3][0]) * 0.25;
+        const bx = (b.quad[0][0] + b.quad[1][0] + b.quad[2][0] + b.quad[3][0]) * 0.25;
+        return ax - bx;
+      });
+    }
+
+    const sx = origW / workW;
+    const sy = origH / workH;
+    return top.map((item) => {
+      const qOrig = item.quad.map(([x, y]) => [
+        Math.max(0, Math.min(origW, x * sx)),
+        Math.max(0, Math.min(origH, y * sy)),
+      ]);
+      const rawCrop = warpCardQuad(srcCanvas, qOrig, CANONICAL_W, CANONICAL_H);
+      const { quad: qFinal, canvas: cropCanvas } = maybeExtractSlabInnerQuad(srcCanvas, qOrig, rawCrop);
+      const qRounded = qFinal.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+      if (dist(qFinal[0], qFinal[1]) >= 300) {
+        cropCanvas._ocrCanvas = warpCardQuad(srcCanvas, qFinal, CANONICAL_W * 2, CANONICAL_H * 2);
+      }
+      return {
+        quad: qRounded,
+        cropCanvas,
+        previewDataUrl: cropCanvas.toDataURL('image/jpeg', 0.85),
+        confidence: Math.round(Math.min(0.99, item.score) * 1000) / 1000,
+      };
+    });
+  }
+
+  // Fallback crop
+  const fb = smartFallbackQuad(origW, origH, grad, chroma, workW, workH);
+  const fbQuad = fb.quad.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+  const fbCanvas = warpCardQuad(srcCanvas, fbQuad, CANONICAL_W, CANONICAL_H);
+  if (dist(fbQuad[0], fbQuad[1]) >= 300) {
+    fbCanvas._ocrCanvas = warpCardQuad(srcCanvas, fbQuad, CANONICAL_W * 2, CANONICAL_H * 2);
+  }
+  return [{
+    quad: fbQuad,
+    cropCanvas: fbCanvas,
+    previewDataUrl: fbCanvas.toDataURL('image/jpeg', 0.85),
+    confidence: fb.confidence,
+  }];
+}

@@ -1,0 +1,37 @@
+name: Refresh TCGCSV Fallback Prices
+
+on:
+  schedule:
+    # Run daily at 06:30 UTC (after TCGCSV's daily refresh)
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-prices:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run TCGCSV fallback price sync
+        run: python scripts/sync_fallback_prices.py --workers 6
+
+      - name: Commit updated fallback prices if changed
+        run: |
+          if git diff --quiet docs/data/tcgcsv-fallback.json.gz; then
+            echo "No changes to docs/data/tcgcsv-fallback.json.gz"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data/tcgcsv-fallback.json.gz
+          git commit -m "chore(data): daily TCGCSV fallback price refresh [skip ci]"
+          git push

@@ -1,0 +1,1462 @@
+[
+  {
+    "id": "syn_la_01",
+    "path": "benchmarks/stress_images/syn_la_01.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw4-51",
+    "card_ids": [
+      "bw4-51"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "51/99"
+    ],
+    "tags": [
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX 51/99 Next Destinies look-alike trap"
+  },
+  {
+    "id": "syn_la_02",
+    "path": "benchmarks/stress_images/syn_la_02.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw4-51",
+    "card_ids": [
+      "bw4-51"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "51/99"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX 51/99 sleeved with glare"
+  },
+  {
+    "id": "syn_la_03",
+    "path": "benchmarks/stress_images/syn_la_03.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-52",
+    "card_ids": [
+      "bw11-52"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "52/113"
+    ],
+    "tags": [
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX 52/113 Legendary Treasures look-alike trap"
+  },
+  {
+    "id": "syn_la_04",
+    "path": "benchmarks/stress_images/syn_la_04.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-52",
+    "card_ids": [
+      "bw11-52"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "52/113"
+    ],
+    "tags": [
+      "sleeved",
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX 52/113 dim sleeved"
+  },
+  {
+    "id": "syn_la_05",
+    "path": "benchmarks/stress_images/syn_la_05.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bwp-BW38",
+    "card_ids": [
+      "bwp-BW38"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "BW38/101"
+    ],
+    "tags": [
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX BW38 Black Star Promo look-alike trap"
+  },
+  {
+    "id": "syn_la_06",
+    "path": "benchmarks/stress_images/syn_la_06.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bwp-BW38",
+    "card_ids": [
+      "bwp-BW38"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "BW38/101"
+    ],
+    "tags": [
+      "glare",
+      "hand_held",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX BW38 with holo glare and thumb"
+  },
+  {
+    "id": "syn_la_07",
+    "path": "benchmarks/stress_images/syn_la_07.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-47",
+    "card_ids": [
+      "bw1-47"
+    ],
+    "expected_names": [
+      "Zekrom"
+    ],
+    "expected_serials": [
+      "47/114"
+    ],
+    "tags": [
+      "sleeved",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom 47/114 BW1 regular"
+  },
+  {
+    "id": "syn_la_08",
+    "path": "benchmarks/stress_images/syn_la_08.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-114",
+    "card_ids": [
+      "bw1-114"
+    ],
+    "expected_names": [
+      "Zekrom"
+    ],
+    "expected_serials": [
+      "114/114"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom 114/114 BW1 full art"
+  },
+  {
+    "id": "syn_la_09",
+    "path": "benchmarks/stress_images/syn_la_09.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-115",
+    "card_ids": [
+      "bw11-115"
+    ],
+    "expected_names": [
+      "Zekrom"
+    ],
+    "expected_serials": [
+      "115/113"
+    ],
+    "tags": [
+      "sleeved",
+      "tilted",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom 115/113 gold secret rare vs bw1-114"
+  },
+  {
+    "id": "syn_la_10",
+    "path": "benchmarks/stress_images/syn_la_10.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-26",
+    "card_ids": [
+      "bw1-26"
+    ],
+    "expected_names": [
+      "Reshiram"
+    ],
+    "expected_serials": [
+      "26/114"
+    ],
+    "tags": [
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Reshiram 26/114 BW1"
+  },
+  {
+    "id": "syn_la_11",
+    "path": "benchmarks/stress_images/syn_la_11.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-113",
+    "card_ids": [
+      "bw1-113"
+    ],
+    "expected_names": [
+      "Reshiram"
+    ],
+    "expected_serials": [
+      "113/114"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Reshiram 113/114 BW1 full art"
+  },
+  {
+    "id": "syn_la_12",
+    "path": "benchmarks/stress_images/syn_la_12.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-114",
+    "card_ids": [
+      "bw11-114"
+    ],
+    "expected_names": [
+      "Reshiram"
+    ],
+    "expected_serials": [
+      "114/113"
+    ],
+    "tags": [
+      "sleeved",
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Reshiram 114/113 secret rare vs bw1-113"
+  },
+  {
+    "id": "syn_la_13",
+    "path": "benchmarks/stress_images/syn_la_13.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-4",
+    "card_ids": [
+      "base1-4"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "4/102"
+    ],
+    "tags": [
+      "sleeved",
+      "tilted",
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Charizard 4/102 Base Set reprint trap"
+  },
+  {
+    "id": "syn_la_14",
+    "path": "benchmarks/stress_images/syn_la_14.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base4-4",
+    "card_ids": [
+      "base4-4"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "4/130"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Charizard 4/130 Base Set 2 identical-art trap"
+  },
+  {
+    "id": "syn_la_15",
+    "path": "benchmarks/stress_images/syn_la_15.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy12-11",
+    "card_ids": [
+      "xy12-11"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "11/108"
+    ],
+    "tags": [
+      "tilted",
+      "glare",
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Charizard 11/108 Evolutions identical-art trap"
+  },
+  {
+    "id": "syn_la_16",
+    "path": "benchmarks/stress_images/syn_la_16.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-58",
+    "card_ids": [
+      "base1-58"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "58/102"
+    ],
+    "tags": [
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Pikachu 58/102 Base Set"
+  },
+  {
+    "id": "syn_la_17",
+    "path": "benchmarks/stress_images/syn_la_17.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy12-35",
+    "card_ids": [
+      "xy12-35"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "35/108"
+    ],
+    "tags": [
+      "sleeved",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Pikachu 35/108 Evolutions identical-art trap"
+  },
+  {
+    "id": "syn_la_18",
+    "path": "benchmarks/stress_images/syn_la_18.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/cel25-5",
+    "card_ids": [
+      "cel25-5"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "5/25"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Pikachu 5/25 Celebrations reprint trap"
+  },
+  {
+    "id": "syn_la_19",
+    "path": "benchmarks/stress_images/syn_la_19.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-10",
+    "card_ids": [
+      "base1-10"
+    ],
+    "expected_names": [
+      "Mewtwo"
+    ],
+    "expected_serials": [
+      "10/102"
+    ],
+    "tags": [
+      "sleeved",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Mewtwo 10/102 Base Set"
+  },
+  {
+    "id": "syn_la_20",
+    "path": "benchmarks/stress_images/syn_la_20.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy12-51",
+    "card_ids": [
+      "xy12-51"
+    ],
+    "expected_names": [
+      "Mewtwo"
+    ],
+    "expected_serials": [
+      "51/108"
+    ],
+    "tags": [
+      "sleeved",
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Mewtwo 51/108 Evolutions identical-art trap"
+  },
+  {
+    "id": "syn_la_21",
+    "path": "benchmarks/stress_images/syn_la_21.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swshp-SWSH020",
+    "card_ids": [
+      "swshp-SWSH020"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "SWSH020/307"
+    ],
+    "tags": [
+      "glare",
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Pikachu SWSH020 promo"
+  },
+  {
+    "id": "syn_la_22",
+    "path": "benchmarks/stress_images/syn_la_22.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh12.5-160",
+    "card_ids": [
+      "swsh12.5-160"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "160/159"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Crown Zenith Pikachu 160/159 secret rare look-alike trap"
+  },
+  {
+    "id": "syn_ph_01",
+    "path": "benchmarks/stress_images/syn_ph_01.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex6-105",
+    "card_ids": [
+      "ex6-105"
+    ],
+    "expected_names": [
+      "Charizard ex"
+    ],
+    "expected_serials": [
+      "105/112"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "EX FireRed & LeafGreen Charizard ex strong rainbow glare"
+  },
+  {
+    "id": "syn_ph_02",
+    "path": "benchmarks/stress_images/syn_ph_02.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv04.5-234",
+    "card_ids": [
+      "sv04.5-234"
+    ],
+    "expected_names": [
+      "Charizard ex"
+    ],
+    "expected_serials": [
+      "234/91"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Paldean Fates Charizard ex specular band"
+  },
+  {
+    "id": "syn_ph_03",
+    "path": "benchmarks/stress_images/syn_ph_03.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm12-215",
+    "card_ids": [
+      "sm12-215"
+    ],
+    "expected_names": [
+      "Blastoise & Piplup GX"
+    ],
+    "expected_serials": [
+      "215/236"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Cosmic Eclipse Tag Team harsh diagonal glare"
+  },
+  {
+    "id": "syn_ph_04",
+    "path": "benchmarks/stress_images/syn_ph_04.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/neo1-9",
+    "card_ids": [
+      "neo1-9"
+    ],
+    "expected_names": [
+      "Lugia"
+    ],
+    "expected_serials": [
+      "9/111"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Neo Genesis Lugia holo glare"
+  },
+  {
+    "id": "syn_ph_05",
+    "path": "benchmarks/stress_images/syn_ph_05.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh7-215",
+    "card_ids": [
+      "swsh7-215"
+    ],
+    "expected_names": [
+      "Umbreon VMAX"
+    ],
+    "expected_serials": [
+      "215/203"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Umbreon VMAX penny sleeve streak"
+  },
+  {
+    "id": "syn_ph_06",
+    "path": "benchmarks/stress_images/syn_ph_06.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv03.5-199",
+    "card_ids": [
+      "sv03.5-199"
+    ],
+    "expected_names": [
+      "Charizard ex"
+    ],
+    "expected_serials": [
+      "199/165"
+    ],
+    "tags": [
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "SV 151 Charizard ex in penny sleeve"
+  },
+  {
+    "id": "syn_ph_07",
+    "path": "benchmarks/stress_images/syn_ph_07.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/hgss4-94",
+    "card_ids": [
+      "hgss4-94"
+    ],
+    "expected_names": [
+      "Gengar"
+    ],
+    "expected_serials": [
+      "94/102"
+    ],
+    "tags": [
+      "sleeved",
+      "tilted",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "HS Triumphant Gengar Prime sleeved"
+  },
+  {
+    "id": "syn_ph_08",
+    "path": "benchmarks/stress_images/syn_ph_08.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy7-98",
+    "card_ids": [
+      "xy7-98"
+    ],
+    "expected_names": [
+      "M Rayquaza EX"
+    ],
+    "expected_serials": [
+      "98/98"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Ancient Origins M Rayquaza EX sleeved"
+  },
+  {
+    "id": "syn_ph_09",
+    "path": "benchmarks/stress_images/syn_ph_09.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base2-1",
+    "card_ids": [
+      "base2-1"
+    ],
+    "expected_names": [
+      "Clefable"
+    ],
+    "expected_serials": [
+      "1/64"
+    ],
+    "tags": [
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Jungle Clefable steep ~35 deg skew"
+  },
+  {
+    "id": "syn_ph_10",
+    "path": "benchmarks/stress_images/syn_ph_10.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ecard1-40",
+    "card_ids": [
+      "ecard1-40"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "40/165"
+    ],
+    "tags": [
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Expedition Charizard steep skew"
+  },
+  {
+    "id": "syn_ph_11",
+    "path": "benchmarks/stress_images/syn_ph_11.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm9-174",
+    "card_ids": [
+      "sm9-174"
+    ],
+    "expected_names": [
+      "Erika\u2019s Hospitality"
+    ],
+    "expected_serials": [
+      "174/181"
+    ],
+    "tags": [
+      "tilted",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Team Up Erika's Hospitality steep skew"
+  },
+  {
+    "id": "syn_ph_12",
+    "path": "benchmarks/stress_images/syn_ph_12.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv02-203",
+    "card_ids": [
+      "sv02-203"
+    ],
+    "expected_names": [
+      "Magikarp"
+    ],
+    "expected_serials": [
+      "203/193"
+    ],
+    "tags": [
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Paldea Evolved Magikarp steep skew"
+  },
+  {
+    "id": "syn_ph_13",
+    "path": "benchmarks/stress_images/syn_ph_13.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base3-4",
+    "card_ids": [
+      "base3-4"
+    ],
+    "expected_names": [
+      "Dragonite"
+    ],
+    "expected_serials": [
+      "4/62"
+    ],
+    "tags": [
+      "blurry"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Fossil Dragonite horizontal motion blur"
+  },
+  {
+    "id": "syn_ph_14",
+    "path": "benchmarks/stress_images/syn_ph_14.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh9-154",
+    "card_ids": [
+      "swsh9-154"
+    ],
+    "expected_names": [
+      "Charizard V"
+    ],
+    "expected_serials": [
+      "154/172"
+    ],
+    "tags": [
+      "blurry"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Brilliant Stars Charizard V soft focus"
+  },
+  {
+    "id": "syn_ph_15",
+    "path": "benchmarks/stress_images/syn_ph_15.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sma-SV69",
+    "card_ids": [
+      "sma-SV69"
+    ],
+    "expected_names": [
+      "Umbreon-GX"
+    ],
+    "expected_serials": [
+      "SV69/94"
+    ],
+    "tags": [
+      "blurry",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Hidden Fates Umbreon-GX motion blur + sleeve"
+  },
+  {
+    "id": "syn_ph_16",
+    "path": "benchmarks/stress_images/syn_ph_16.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/pl3-147",
+    "card_ids": [
+      "pl3-147"
+    ],
+    "expected_names": [
+      "Staraptor FB LV.X"
+    ],
+    "expected_serials": [
+      "147/147"
+    ],
+    "tags": [
+      "blurry"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Supreme Victors Staraptor FB LV.X out of focus"
+  },
+  {
+    "id": "syn_ph_17",
+    "path": "benchmarks/stress_images/syn_ph_17.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex1-100",
+    "card_ids": [
+      "ex1-100"
+    ],
+    "expected_names": [
+      "Magmar ex"
+    ],
+    "expected_serials": [
+      "100/109"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "EX Ruby & Sapphire Magmar ex dim warm tungsten"
+  },
+  {
+    "id": "syn_ph_18",
+    "path": "benchmarks/stress_images/syn_ph_18.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/dp1-121",
+    "card_ids": [
+      "dp1-121"
+    ],
+    "expected_names": [
+      "Infernape"
+    ],
+    "expected_serials": [
+      "121/130"
+    ],
+    "tags": [
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Diamond & Pearl Infernape LV.X dim indoor noise"
+  },
+  {
+    "id": "syn_ph_19",
+    "path": "benchmarks/stress_images/syn_ph_19.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv08.5-059",
+    "card_ids": [
+      "sv08.5-059"
+    ],
+    "expected_names": [
+      "Umbreon"
+    ],
+    "expected_serials": [
+      "059/131"
+    ],
+    "tags": [
+      "dark",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Prismatic Evolutions Umbreon dim + tilted"
+  },
+  {
+    "id": "syn_ph_20",
+    "path": "benchmarks/stress_images/syn_ph_20.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy10-124",
+    "card_ids": [
+      "xy10-124"
+    ],
+    "expected_names": [
+      "Team Rocket's Handiwork"
+    ],
+    "expected_serials": [
+      "124/124"
+    ],
+    "tags": [
+      "dark",
+      "glare"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Fates Collide Team Rocket's Handiwork dim + glare"
+  },
+  {
+    "id": "syn_ph_21",
+    "path": "benchmarks/stress_images/syn_ph_21.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv01-198",
+    "card_ids": [
+      "sv01-198"
+    ],
+    "expected_names": [
+      "Youngster"
+    ],
+    "expected_serials": [
+      "198/198"
+    ],
+    "tags": [
+      "hand_held"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "SV Base Youngster thumb occlusion"
+  },
+  {
+    "id": "syn_ph_22",
+    "path": "benchmarks/stress_images/syn_ph_22.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sma-SV70",
+    "card_ids": [
+      "sma-SV70"
+    ],
+    "expected_names": [
+      "Darkrai-GX"
+    ],
+    "expected_serials": [
+      "SV70/94"
+    ],
+    "tags": [
+      "hand_held",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Hidden Fates Darkrai-GX thumb + sleeve"
+  },
+  {
+    "id": "syn_ph_23",
+    "path": "benchmarks/stress_images/syn_ph_23.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv03.5-205",
+    "card_ids": [
+      "sv03.5-205"
+    ],
+    "expected_names": [
+      "Mew ex"
+    ],
+    "expected_serials": [
+      "205/165"
+    ],
+    "tags": [
+      "hand_held",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "151 Mew ex Gold thumb + glare"
+  },
+  {
+    "id": "syn_ph_24",
+    "path": "benchmarks/stress_images/syn_ph_24.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/svp-027",
+    "card_ids": [
+      "svp-027"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "027/225"
+    ],
+    "tags": [
+      "hand_held",
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Pikachu SVP 027 promo thumb occlusion"
+  },
+  {
+    "id": "syn_ph_25",
+    "path": "benchmarks/stress_images/syn_ph_25.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bwp-BW01",
+    "card_ids": [
+      "bwp-BW01"
+    ],
+    "expected_names": [
+      "Snivy"
+    ],
+    "expected_serials": [
+      "BW01/101"
+    ],
+    "tags": [
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Snivy BW01 rotated 90 deg"
+  },
+  {
+    "id": "syn_ph_26",
+    "path": "benchmarks/stress_images/syn_ph_26.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-113",
+    "card_ids": [
+      "bw11-113"
+    ],
+    "expected_names": [
+      "Double Colorless Energy"
+    ],
+    "expected_serials": [
+      "113/113"
+    ],
+    "tags": [
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Double Colorless Energy rotated 180 deg upside-down"
+  },
+  {
+    "id": "syn_ph_27",
+    "path": "benchmarks/stress_images/syn_ph_27.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-2",
+    "card_ids": [
+      "base1-2"
+    ],
+    "expected_names": [
+      "Blastoise"
+    ],
+    "expected_serials": [
+      "2/102"
+    ],
+    "tags": [
+      "tilted",
+      "sleeved",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Base Blastoise 90 deg + sleeve + glare"
+  },
+  {
+    "id": "syn_ph_28",
+    "path": "benchmarks/stress_images/syn_ph_28.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-15",
+    "card_ids": [
+      "base1-15"
+    ],
+    "expected_names": [
+      "Venusaur"
+    ],
+    "expected_serials": [
+      "15/102"
+    ],
+    "tags": [
+      "tilted",
+      "dark"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Base Venusaur 180 deg + dim warm"
+  },
+  {
+    "id": "syn_mc_01",
+    "path": "benchmarks/stress_images/syn_mc_01.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw4-51,bw11-52",
+    "card_ids": [
+      "bw4-51",
+      "bw11-52"
+    ],
+    "expected_names": [
+      "Zekrom-EX",
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "51/99",
+      "52/113"
+    ],
+    "tags": [
+      "multi_card",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "2 Zekrom-EX look-alikes side-by-side"
+  },
+  {
+    "id": "syn_mc_02",
+    "path": "benchmarks/stress_images/syn_mc_02.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-4,base4-4,xy12-11",
+    "card_ids": [
+      "base1-4",
+      "base4-4",
+      "xy12-11"
+    ],
+    "expected_names": [
+      "Charizard",
+      "Charizard",
+      "Charizard"
+    ],
+    "expected_serials": [
+      "4/102",
+      "4/130",
+      "11/108"
+    ],
+    "tags": [
+      "multi_card",
+      "sleeved",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "3 Charizard identical-art reprints side-by-side"
+  },
+  {
+    "id": "syn_mc_03",
+    "path": "benchmarks/stress_images/syn_mc_03.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-58,xy12-35,cel25-5",
+    "card_ids": [
+      "base1-58",
+      "xy12-35",
+      "cel25-5"
+    ],
+    "expected_names": [
+      "Pikachu",
+      "Pikachu",
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "58/102",
+      "35/108",
+      "5/25"
+    ],
+    "tags": [
+      "multi_card",
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "3 Pikachu reprints on fabric"
+  },
+  {
+    "id": "syn_mc_04",
+    "path": "benchmarks/stress_images/syn_mc_04.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-2,base1-15",
+    "card_ids": [
+      "base1-2",
+      "base1-15"
+    ],
+    "expected_names": [
+      "Blastoise",
+      "Venusaur"
+    ],
+    "expected_serials": [
+      "2/102",
+      "15/102"
+    ],
+    "tags": [
+      "multi_card",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "2 Base starters with glare"
+  },
+  {
+    "id": "syn_mc_05",
+    "path": "benchmarks/stress_images/syn_mc_05.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv03.5-199,sv03.5-205,sv04.5-234,sv02-203",
+    "card_ids": [
+      "sv03.5-199",
+      "sv03.5-205",
+      "sv04.5-234",
+      "sv02-203"
+    ],
+    "expected_names": [
+      "Charizard ex",
+      "Mew ex",
+      "Charizard ex",
+      "Magikarp"
+    ],
+    "expected_serials": [
+      "199/165",
+      "205/165",
+      "234/91",
+      "203/193"
+    ],
+    "tags": [
+      "multi_card",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "4 SV chase cards in 2x2 grid"
+  },
+  {
+    "id": "syn_mc_06",
+    "path": "benchmarks/stress_images/syn_mc_06.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-47,bw1-114,bw1-26,bw1-113",
+    "card_ids": [
+      "bw1-47",
+      "bw1-114",
+      "bw1-26",
+      "bw1-113"
+    ],
+    "expected_names": [
+      "Zekrom",
+      "Zekrom",
+      "Reshiram",
+      "Reshiram"
+    ],
+    "expected_serials": [
+      "47/114",
+      "114/114",
+      "26/114",
+      "113/114"
+    ],
+    "tags": [
+      "multi_card",
+      "dark"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "4 BW1 Zekrom/Reshiram cards dim warm"
+  },
+  {
+    "id": "syn_mc_07",
+    "path": "benchmarks/stress_images/syn_mc_07.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm9-174,sm12-215,sma-SV69",
+    "card_ids": [
+      "sm9-174",
+      "sm12-215",
+      "sma-SV69"
+    ],
+    "expected_names": [
+      "Erika\u2019s Hospitality",
+      "Blastoise & Piplup GX",
+      "Umbreon-GX"
+    ],
+    "expected_serials": [
+      "174/181",
+      "215/236",
+      "SV69/94"
+    ],
+    "tags": [
+      "multi_card",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "3 Sun & Moon cards with glare"
+  },
+  {
+    "id": "syn_mc_08",
+    "path": "benchmarks/stress_images/syn_mc_08.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base2-1,base3-4,neo1-9,ecard1-40",
+    "card_ids": [
+      "base2-1",
+      "base3-4",
+      "neo1-9",
+      "ecard1-40"
+    ],
+    "expected_names": [
+      "Clefable",
+      "Dragonite",
+      "Lugia",
+      "Charizard"
+    ],
+    "expected_serials": [
+      "1/64",
+      "4/62",
+      "9/111",
+      "40/165"
+    ],
+    "tags": [
+      "multi_card",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "4 vintage WOTC/e-Card layout"
+  },
+  {
+    "id": "syn_mc_09",
+    "path": "benchmarks/stress_images/syn_mc_09.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh7-215,swsh9-154",
+    "card_ids": [
+      "swsh7-215",
+      "swsh9-154"
+    ],
+    "expected_names": [
+      "Umbreon VMAX",
+      "Charizard V"
+    ],
+    "expected_serials": [
+      "215/203",
+      "154/172"
+    ],
+    "tags": [
+      "multi_card",
+      "sleeved",
+      "glare"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "2 SWSH alt arts sleeved with glare"
+  },
+  {
+    "id": "syn_mc_10",
+    "path": "benchmarks/stress_images/syn_mc_10.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex1-100,hgss4-94,dp1-121",
+    "card_ids": [
+      "ex1-100",
+      "hgss4-94",
+      "dp1-121"
+    ],
+    "expected_names": [
+      "Magmar ex",
+      "Gengar",
+      "Infernape"
+    ],
+    "expected_serials": [
+      "100/109",
+      "94/102",
+      "121/130"
+    ],
+    "tags": [
+      "multi_card",
+      "dark",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "3 EX/DP/HGSS cards dim angled"
+  }
+]

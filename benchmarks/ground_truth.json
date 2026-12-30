@@ -1,0 +1,3724 @@
+[
+  {
+    "id": "rw_edo_01",
+    "path": "benchmarks/raw_photos/rw_edo_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0714.jpg",
+    "card_ids": [
+      "ex1-95"
+    ],
+    "expected_names": [
+      "Rainbow Energy"
+    ],
+    "expected_serials": [
+      "95/109"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket with neighbor cards peeking; reverse holo Rainbow Energy 95/109"
+  },
+  {
+    "id": "rw_edo_02",
+    "path": "benchmarks/raw_photos/rw_edo_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0768.jpg",
+    "card_ids": [
+      "ex1-7"
+    ],
+    "expected_names": [
+      "Gardevoir"
+    ],
+    "expected_serials": [
+      "7/109"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "tilted",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Gardevoir 7/109 EX R&S with holo glare and handwritten sleeve notes above"
+  },
+  {
+    "id": "rw_edo_03",
+    "path": "benchmarks/raw_photos/rw_edo_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0769.jpg",
+    "card_ids": [
+      "ex1-14"
+    ],
+    "expected_names": [
+      "Wailord"
+    ],
+    "expected_serials": [
+      "14/109"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Wailord 14/109 EX R&S reverse holo with neighbor cards"
+  },
+  {
+    "id": "rw_edo_04",
+    "path": "benchmarks/raw_photos/rw_edo_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0806.jpg",
+    "card_ids": [
+      "ex6-6"
+    ],
+    "expected_names": [
+      "Kangaskhan"
+    ],
+    "expected_serials": [
+      "6/112"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "hand_held",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Kangaskhan 6/112 EX FRLG holo with thumb edge"
+  },
+  {
+    "id": "rw_edo_05",
+    "path": "benchmarks/raw_photos/rw_edo_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0807.jpg",
+    "card_ids": [
+      "ex9-26"
+    ],
+    "expected_names": [
+      "Dodrio"
+    ],
+    "expected_serials": [
+      "26/106"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "tilted",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Dodrio 26/106 EX Emerald stamped reverse holo"
+  },
+  {
+    "id": "rw_edo_06",
+    "path": "benchmarks/raw_photos/rw_edo_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0808.jpg",
+    "card_ids": [
+      "ex6-69"
+    ],
+    "expected_names": [
+      "Meowth"
+    ],
+    "expected_serials": [
+      "69/112"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Meowth 69/112 EX FRLG reverse holo"
+  },
+  {
+    "id": "rw_edo_07",
+    "path": "benchmarks/raw_photos/rw_edo_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0828.jpg",
+    "card_ids": [
+      "ex4-77"
+    ],
+    "expected_names": [
+      "Team Aqua Conspirator"
+    ],
+    "expected_serials": [
+      "77/95"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "tilted",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Team Aqua Conspirator 77/95 EX TMTA reverse holo strong rainbow glare"
+  },
+  {
+    "id": "rw_edo_08",
+    "path": "benchmarks/raw_photos/rw_edo_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0832.jpg",
+    "card_ids": [
+      "ecard3-6"
+    ],
+    "expected_names": [
+      "Crobat"
+    ],
+    "expected_serials": [
+      "6/144"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "hand_held",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Crobat 6/144 Skyridge with thumb holding binder"
+  },
+  {
+    "id": "rw_edo_09",
+    "path": "benchmarks/raw_photos/rw_edo_09.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0846.jpg",
+    "card_ids": [
+      "ex5-82"
+    ],
+    "expected_names": [
+      "Whismur"
+    ],
+    "expected_serials": [
+      "82/101"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "hand_held",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Whismur 82/101 EX Hidden Legends with thumb below"
+  },
+  {
+    "id": "rw_edo_10",
+    "path": "benchmarks/raw_photos/rw_edo_10.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0847.jpg",
+    "card_ids": [
+      "ex5-37"
+    ],
+    "expected_names": [
+      "Igglybuff"
+    ],
+    "expected_serials": [
+      "37/101"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "hand_held",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Igglybuff 37/101 EX Hidden Legends with thumb on edge"
+  },
+  {
+    "id": "rw_edo_11",
+    "path": "benchmarks/raw_photos/rw_edo_11.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0849.jpg",
+    "card_ids": [
+      "ex2-57"
+    ],
+    "expected_names": [
+      "Cacnea"
+    ],
+    "expected_serials": [
+      "57/100"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Cacnea 57/100 EX Sandstorm"
+  },
+  {
+    "id": "rw_edo_12",
+    "path": "benchmarks/raw_photos/rw_edo_12.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0851.jpg",
+    "card_ids": [
+      "ecard2-18"
+    ],
+    "expected_names": [
+      "Jynx"
+    ],
+    "expected_serials": [
+      "18/147"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Jynx 18/147 Aquapolis"
+  },
+  {
+    "id": "rw_edo_13",
+    "path": "benchmarks/raw_photos/rw_edo_13.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0860.jpg",
+    "card_ids": [
+      "ex10-116"
+    ],
+    "expected_names": [
+      "Rocket's Persian ex"
+    ],
+    "expected_serials": [
+      "116/115"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Rocket's Persian ex 116/115 EX Unseen Forces secret rare"
+  },
+  {
+    "id": "rw_edo_14",
+    "path": "benchmarks/raw_photos/rw_edo_14.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0867.jpg",
+    "card_ids": [
+      "ex6-15"
+    ],
+    "expected_names": [
+      "Snorlax"
+    ],
+    "expected_serials": [
+      "15/112"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Snorlax 15/112 EX FRLG reverse holo"
+  },
+  {
+    "id": "rw_edo_15",
+    "path": "benchmarks/raw_photos/rw_edo_15.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0868.jpg",
+    "card_ids": [
+      "ex7-10"
+    ],
+    "expected_names": [
+      "Dark Steelix"
+    ],
+    "expected_serials": [
+      "10/109"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Dark Steelix 10/109 EX Team Rocket Returns"
+  },
+  {
+    "id": "rw_edo_16",
+    "path": "benchmarks/raw_photos/rw_edo_16.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0869.jpg",
+    "card_ids": [
+      "ex4-88"
+    ],
+    "expected_names": [
+      "Double Rainbow Energy"
+    ],
+    "expected_serials": [
+      "88/95"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "tilted",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Double Rainbow Energy 88/95 EX TMTA"
+  },
+  {
+    "id": "rw_edo_17",
+    "path": "benchmarks/raw_photos/rw_edo_17.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0874.jpg",
+    "card_ids": [
+      "ex6-11"
+    ],
+    "expected_names": [
+      "Poliwrath"
+    ],
+    "expected_serials": [
+      "11/112"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Poliwrath 11/112 EX FRLG reverse holo"
+  },
+  {
+    "id": "rw_edo_18",
+    "path": "benchmarks/raw_photos/rw_edo_18.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0878.jpg",
+    "card_ids": [
+      "ecard1-103"
+    ],
+    "expected_names": [
+      "Cubone"
+    ],
+    "expected_serials": [
+      "103/165"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Cubone 103/165 Expedition Base Set"
+  },
+  {
+    "id": "rw_edo_19",
+    "path": "benchmarks/raw_photos/rw_edo_19.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0880.jpg",
+    "card_ids": [
+      "ecard2-118"
+    ],
+    "expected_names": [
+      "Apricorn Forest"
+    ],
+    "expected_serials": [
+      "118/147"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Apricorn Forest 118/147 Aquapolis"
+  },
+  {
+    "id": "rw_edo_20",
+    "path": "benchmarks/raw_photos/rw_edo_20.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0886.jpg",
+    "card_ids": [
+      "ex7-15"
+    ],
+    "expected_names": [
+      "Dark Dragonite"
+    ],
+    "expected_serials": [
+      "15/109"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Dark Dragonite 15/109 EX Team Rocket Returns"
+  },
+  {
+    "id": "rw_edo_21",
+    "path": "benchmarks/raw_photos/rw_edo_21.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0892.jpg",
+    "card_ids": [
+      "ecard1-27"
+    ],
+    "expected_names": [
+      "Skarmory"
+    ],
+    "expected_serials": [
+      "27/165"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "tilted",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Skarmory 27/165 Expedition holo"
+  },
+  {
+    "id": "rw_edo_22",
+    "path": "benchmarks/raw_photos/rw_edo_22.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0555.jpg",
+    "card_ids": [
+      "ex8-14"
+    ],
+    "expected_names": [
+      "Shedinja"
+    ],
+    "expected_serials": [
+      "14/107"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Penny-sleeved on grey carpet; Shedinja 14/107 EX Deoxys stamp reverse holo, name washed by glare"
+  },
+  {
+    "id": "rw_edo_23",
+    "path": "benchmarks/raw_photos/rw_edo_23.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0557.jpg",
+    "card_ids": [
+      "ex9-5"
+    ],
+    "expected_names": [
+      "Groudon"
+    ],
+    "expected_serials": [
+      "5/106"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Penny-sleeved on grey carpet; Groudon 5/106 EX Emerald stamp reverse holo, name washed by glare"
+  },
+  {
+    "id": "rw_edo_24",
+    "path": "benchmarks/raw_photos/rw_edo_24.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0569.jpg",
+    "card_ids": [
+      "ex8-89"
+    ],
+    "expected_names": [
+      "Meteor Falls"
+    ],
+    "expected_serials": [
+      "89/107"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Penny-sleeved on grey carpet; Meteor Falls 89/107 EX Deoxys stamp"
+  },
+  {
+    "id": "rw_edo_25",
+    "path": "benchmarks/raw_photos/rw_edo_25.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0577.jpg",
+    "card_ids": [
+      "ecard3-102"
+    ],
+    "expected_names": [
+      "Stantler"
+    ],
+    "expected_serials": [
+      "102/144"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Penny-sleeved on grey carpet; Stantler 102/144 Skyridge reverse holo"
+  },
+  {
+    "id": "rw_edo_26",
+    "path": "benchmarks/raw_photos/rw_edo_26.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0591.jpg",
+    "card_ids": [
+      "ex6-34"
+    ],
+    "expected_names": [
+      "Haunter"
+    ],
+    "expected_serials": [
+      "34/112"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Penny-sleeved on grey carpet; Haunter 34/112 EX FRLG reverse holo"
+  },
+  {
+    "id": "rw_edo_27",
+    "path": "benchmarks/raw_photos/rw_edo_27.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0592.jpg",
+    "card_ids": [
+      "dp2-33"
+    ],
+    "expected_names": [
+      "Rampardos"
+    ],
+    "expected_serials": [
+      "33/123"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Penny-sleeved on grey carpet; Rampardos 33/123 Mysterious Treasures reverse holo"
+  },
+  {
+    "id": "rw_edo_28",
+    "path": "benchmarks/raw_photos/rw_edo_28.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0593.jpg",
+    "card_ids": [
+      "ex3-67"
+    ],
+    "expected_names": [
+      "Nincada"
+    ],
+    "expected_serials": [
+      "67/97"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Penny-sleeved on grey carpet; Nincada 67/97 EX Dragon reverse holo"
+  },
+  {
+    "id": "rw_edo_29",
+    "path": "benchmarks/raw_photos/rw_edo_29.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0705.jpg",
+    "card_ids": [
+      "basep-29"
+    ],
+    "expected_names": [
+      "Marill"
+    ],
+    "expected_serials": [
+      "29/53"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "promo_or_reprint",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Marill WOTC Black Star Promo 29"
+  },
+  {
+    "id": "rw_edo_30",
+    "path": "benchmarks/raw_photos/rw_edo_30.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0800.jpg",
+    "card_ids": [
+      "ex1-90"
+    ],
+    "expected_names": [
+      "Energy Search"
+    ],
+    "expected_serials": [
+      "90/109"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Energy Search 90/109 EX R&S"
+  },
+  {
+    "id": "rw_edo_31",
+    "path": "benchmarks/raw_photos/rw_edo_31.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0802.jpg",
+    "card_ids": [
+      "ex1-93"
+    ],
+    "expected_names": [
+      "Darkness Energy"
+    ],
+    "expected_serials": [
+      "93/109"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Darkness Energy 93/109 EX R&S"
+  },
+  {
+    "id": "rw_edo_32",
+    "path": "benchmarks/raw_photos/rw_edo_32.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0810.jpg",
+    "card_ids": [
+      "ex10-59"
+    ],
+    "expected_names": [
+      "Hoothoot"
+    ],
+    "expected_serials": [
+      "59/115"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "dark",
+      "cluttered_bg",
+      "hand_held"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Hoothoot 59/115 EX Unseen Forces with finger edge"
+  },
+  {
+    "id": "rw_edo_33",
+    "path": "benchmarks/raw_photos/rw_edo_33.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0811.jpg",
+    "card_ids": [
+      "ex2-34"
+    ],
+    "expected_names": [
+      "Delcatty"
+    ],
+    "expected_serials": [
+      "34/100"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Delcatty 34/100 EX Sandstorm"
+  },
+  {
+    "id": "rw_edo_34",
+    "path": "benchmarks/raw_photos/rw_edo_34.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Edobranchi/pokemon-card-phone-photos",
+    "source_url": "https://huggingface.co/datasets/Edobranchi/pokemon-card-phone-photos/resolve/main/images/0818.jpg",
+    "card_ids": [
+      "ex2-49"
+    ],
+    "expected_names": [
+      "Nuzleaf"
+    ],
+    "expected_serials": [
+      "49/100"
+    ],
+    "tags": [
+      "binder",
+      "sleeved",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Binder pocket Nuzleaf 49/100 EX Sandstorm"
+  },
+  {
+    "id": "rw_leo_01",
+    "path": "benchmarks/raw_photos/rw_leo_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.kleinanzeigen.de/s-anzeige/pok-mon-pokemon-reshiram-26-114-holo-bw-en-cgc-10/3575458636-234-1026",
+    "card_ids": [
+      "bw1-26"
+    ],
+    "expected_names": [
+      "Reshiram"
+    ],
+    "expected_serials": [
+      "26/114"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "CGC 10 slab; Reshiram 26/114 Black & White holo"
+  },
+  {
+    "id": "rw_leo_02",
+    "path": "benchmarks/raw_photos/rw_leo_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.kleinanzeigen.de/s-anzeige/marnie-swsh121-englisch-seltene-pokemon-karte/3575459722-234-1857",
+    "card_ids": [
+      "swshp-SWSH121"
+    ],
+    "expected_names": [
+      "Marnie"
+    ],
+    "expected_serials": [
+      "SWSH121/307"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw full art Marnie SWSH121 promo with bright glare band"
+  },
+  {
+    "id": "rw_leo_03",
+    "path": "benchmarks/raw_photos/rw_leo_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.kleinanzeigen.de/s-anzeige/pok-mon-pokemon-mew-ex-205-165-gold-151-en-cgc-10/3575457016-234-1026",
+    "card_ids": [
+      "sv03.5-205"
+    ],
+    "expected_names": [
+      "Mew ex"
+    ],
+    "expected_serials": [
+      "205/165"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "CGC 10 slab in polybag; Mew ex 205/165 Gold 151"
+  },
+  {
+    "id": "rw_leo_04",
+    "path": "benchmarks/raw_photos/rw_leo_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.kleinanzeigen.de/s-anzeige/darkrai-gx-shiny-hif-sv70-en-beckett-gem-mint9-5-pokemon/3575369257-234-1783",
+    "card_ids": [
+      "sma-SV70"
+    ],
+    "expected_names": [
+      "Darkrai-GX"
+    ],
+    "expected_serials": [
+      "SV70/94"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "BGS 9.5 slab; Darkrai-GX SV70/SV94 Hidden Fates EN"
+  },
+  {
+    "id": "rw_leo_05",
+    "path": "benchmarks/raw_photos/rw_leo_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2463845852-blastoise-2-102-holo-base-set-1999-engels-hp",
+    "card_ids": [
+      "base1-2"
+    ],
+    "expected_names": [
+      "Blastoise"
+    ],
+    "expected_serials": [
+      "2/102"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Top-loader+sleeve on wood; Blastoise 2/102 Base Set EN"
+  },
+  {
+    "id": "rw_leo_06",
+    "path": "benchmarks/raw_photos/rw_leo_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2465113876-pokemon-gengar-prime-94-102-hs-triumphant-2010-engels-holo",
+    "card_ids": [
+      "hgss4-94"
+    ],
+    "expected_names": [
+      "Gengar"
+    ],
+    "expected_serials": [
+      "94/102"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Gengar Prime 94/102 HS Triumphant EN with foil glare"
+  },
+  {
+    "id": "rw_leo_07",
+    "path": "benchmarks/raw_photos/rw_leo_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2466957766-pokemon-espeon-ex-117-122-kaart",
+    "card_ids": [
+      "xy9-117"
+    ],
+    "expected_names": [
+      "Espeon EX"
+    ],
+    "expected_serials": [
+      "117/122"
+    ],
+    "tags": [
+      "holo_foil",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Espeon-EX 117/122 BREAKpoint on dark wood desk"
+  },
+  {
+    "id": "rw_leo_08",
+    "path": "benchmarks/raw_photos/rw_leo_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2464724361-rayquaza-xy141-near-mint-staat",
+    "card_ids": [
+      "xyp-XY141"
+    ],
+    "expected_names": [
+      "Rayquaza"
+    ],
+    "expected_serials": [
+      "XY141/211"
+    ],
+    "tags": [
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Rayquaza XY141 Black Star Promo"
+  },
+  {
+    "id": "rw_leo_09",
+    "path": "benchmarks/raw_photos/rw_leo_09.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2466618112-pokemon-sun-moon-red-s-challenge-unbroken-bonds-psa10",
+    "card_ids": [
+      "sm10-213"
+    ],
+    "expected_names": [
+      "Red\u2019s Challenge"
+    ],
+    "expected_serials": [
+      "213/214"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 10 slab; Red's Challenge 213/214 Unbroken Bonds"
+  },
+  {
+    "id": "rw_leo_10",
+    "path": "benchmarks/raw_photos/rw_leo_10.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2433330900-pokemon-erika-s-hospitality-174-181-team-up-psa-9",
+    "card_ids": [
+      "sm9-174"
+    ],
+    "expected_names": [
+      "Erika\u2019s Hospitality"
+    ],
+    "expected_serials": [
+      "174/181"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 9 slab; Erika's Hospitality 174/181 Team Up"
+  },
+  {
+    "id": "rw_leo_11",
+    "path": "benchmarks/raw_photos/rw_leo_11.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2465079742-pokemon-umbreon-gx-fa-umbreon-gx-sv69-psa-10-hidden-fates",
+    "card_ids": [
+      "sma-SV69"
+    ],
+    "expected_names": [
+      "Umbreon-GX"
+    ],
+    "expected_serials": [
+      "SV69/94"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 10 slab; Umbreon-GX SV69/SV94 Hidden Fates"
+  },
+  {
+    "id": "rw_leo_12",
+    "path": "benchmarks/raw_photos/rw_leo_12.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.kleinanzeigen.de/s-anzeige/psa-10-fisherman-sv83-hidden-fates-pokemon-karte/3575383055-234-1364",
+    "card_ids": [
+      "sma-SV83"
+    ],
+    "expected_names": [
+      "Fisherman"
+    ],
+    "expected_serials": [
+      "SV83/94"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "tilted",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 10 slab angled on cardboard box; Fisherman SV83/SV94"
+  },
+  {
+    "id": "rw_leo_13",
+    "path": "benchmarks/raw_photos/rw_leo_13.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2465052021-tyranitar-v-psa-10-full-art-battle-styles-pokemon",
+    "card_ids": [
+      "swsh5-155"
+    ],
+    "expected_names": [
+      "Tyranitar V"
+    ],
+    "expected_serials": [
+      "155/163"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 10 slab; Tyranitar V 155/163 Battle Styles alt art"
+  },
+  {
+    "id": "rw_leo_14",
+    "path": "benchmarks/raw_photos/rw_leo_14.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2466646937-gengar-241-psa-10-prerelease-lost-origin-pokemon",
+    "card_ids": [
+      "swshp-SWSH241"
+    ],
+    "expected_names": [
+      "Gengar"
+    ],
+    "expected_serials": [
+      "SWSH241/307"
+    ],
+    "tags": [
+      "sleeved",
+      "promo_or_reprint",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 10 slab; Gengar SWSH241 Lost Origin prerelease promo"
+  },
+  {
+    "id": "rw_leo_15",
+    "path": "benchmarks/raw_photos/rw_leo_15.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2467165745-squirtle-170-illustration-rare-psa-10-van-pokemon-151",
+    "card_ids": [
+      "sv03.5-170"
+    ],
+    "expected_names": [
+      "Squirtle"
+    ],
+    "expected_serials": [
+      "170/165"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 10 slab; Squirtle 170/165 151 IR with rainbow glare stripe"
+  },
+  {
+    "id": "rw_leo_16",
+    "path": "benchmarks/raw_photos/rw_leo_16.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2467212049-gardevoir-lv-x-pokemon-kaart-131-132-secret-wonders",
+    "card_ids": [
+      "dp3-131"
+    ],
+    "expected_names": [
+      "Gardevoir"
+    ],
+    "expected_serials": [
+      "131/132"
+    ],
+    "tags": [
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Gardevoir LV.X 131/132 Secret Wonders"
+  },
+  {
+    "id": "rw_leo_17",
+    "path": "benchmarks/raw_photos/rw_leo_17.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2441171034-glaceon-lv-x-majestic-dawn-pokemon-kaart",
+    "card_ids": [
+      "dp5-98"
+    ],
+    "expected_names": [
+      "Glaceon"
+    ],
+    "expected_serials": [
+      "98/100"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "tilted",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Glaceon LV.X 98/100 Majestic Dawn angled on dark desk"
+  },
+  {
+    "id": "rw_leo_18",
+    "path": "benchmarks/raw_photos/rw_leo_18.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2466503561-pokemon-psa-8-charizard-g-lv-x-holo-dp45-d-p-black-star",
+    "card_ids": [
+      "dpp-DP45"
+    ],
+    "expected_names": [
+      "Charizard G"
+    ],
+    "expected_serials": [
+      "DP45/56"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "promo_or_reprint",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 8 slab; Charizard G LV.X DP45 promo"
+  },
+  {
+    "id": "rw_leo_19",
+    "path": "benchmarks/raw_photos/rw_leo_19.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2466363775-giratina-lv-x-dp38-holo-promo-pokemon-kaart-2009",
+    "card_ids": [
+      "dpp-DP38"
+    ],
+    "expected_names": [
+      "Giratina"
+    ],
+    "expected_serials": [
+      "DP38/56"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "promo_or_reprint",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Giratina LV.X DP38 promo on dark table"
+  },
+  {
+    "id": "rw_leo_20",
+    "path": "benchmarks/raw_photos/rw_leo_20.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2465490965-pokemon-charizard-g-lv-x-dp45",
+    "card_ids": [
+      "dpp-DP45"
+    ],
+    "expected_names": [
+      "Charizard G"
+    ],
+    "expected_serials": [
+      "DP45/56"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "dark",
+      "cluttered_bg",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Top-loader+sleeve with handwritten Exodus TCG note; Charizard G LV.X DP45"
+  },
+  {
+    "id": "rw_leo_21",
+    "path": "benchmarks/raw_photos/rw_leo_21.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2458561700-electivire-fb-lv-x-144-147",
+    "card_ids": [
+      "pl3-144"
+    ],
+    "expected_names": [
+      "Electivire FB LV.X"
+    ],
+    "expected_serials": [
+      "144/147"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Electivire FB LV.X 144/147 Supreme Victors on dark mat"
+  },
+  {
+    "id": "rw_leo_22",
+    "path": "benchmarks/raw_photos/rw_leo_22.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2467102997-pokemon-platinum-rhyperior-holo-supreme-victors-psa-9",
+    "card_ids": [
+      "pl3-10"
+    ],
+    "expected_names": [
+      "Rhyperior"
+    ],
+    "expected_serials": [
+      "10/147"
+    ],
+    "tags": [
+      "sleeved",
+      "hand_held",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 9 slab hand-held over wood desk; Rhyperior 10/147 Supreme Victors"
+  },
+  {
+    "id": "rw_leo_23",
+    "path": "benchmarks/raw_photos/rw_leo_23.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2467263028-pokemon-gyarados-holo-12-110-legendary-collection-psa-8",
+    "card_ids": [
+      "lc-12"
+    ],
+    "expected_names": [
+      "Gyarados"
+    ],
+    "expected_serials": [
+      "12/110"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 8 slab; Gyarados 12/110 Legendary Collection holo"
+  },
+  {
+    "id": "rw_leo_24",
+    "path": "benchmarks/raw_photos/rw_leo_24.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/a1533913763-pokemon-1-card-weedle-99-wotc-legendary-collection",
+    "card_ids": [
+      "lc-99"
+    ],
+    "expected_names": [
+      "Weedle"
+    ],
+    "expected_serials": [
+      "99/110"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Weedle 99/110 Legendary Collection firework reverse holo"
+  },
+  {
+    "id": "rw_leo_25",
+    "path": "benchmarks/raw_photos/rw_leo_25.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2466503419-pokemon-psa-8-shining-celebri-106-neo-destiny",
+    "card_ids": [
+      "neo4-106"
+    ],
+    "expected_names": [
+      "Shining Celebi"
+    ],
+    "expected_serials": [
+      "106/105"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 8 slab; Shining Celebi 106/105 Neo Destiny"
+  },
+  {
+    "id": "rw_leo_26",
+    "path": "benchmarks/raw_photos/rw_leo_26.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2466503609-pokemon-psa-8-shining-raichu-111-neo-destiny",
+    "card_ids": [
+      "neo4-111"
+    ],
+    "expected_names": [
+      "Shining Raichu"
+    ],
+    "expected_serials": [
+      "111/105"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 8 slab; Shining Raichu 111/105 Neo Destiny"
+  },
+  {
+    "id": "rw_leo_27",
+    "path": "benchmarks/raw_photos/rw_leo_27.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2465196766-2002-pokemon-neo-destiny-4-dark-espeon-holo-psa-7",
+    "card_ids": [
+      "neo4-4"
+    ],
+    "expected_names": [
+      "Dark Espeon"
+    ],
+    "expected_serials": [
+      "4/105"
+    ],
+    "tags": [
+      "sleeved",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "PSA 7 slab in sleeve; Dark Espeon 4/105 Neo Destiny"
+  },
+  {
+    "id": "rw_leo_28",
+    "path": "benchmarks/raw_photos/rw_leo_28.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2467246583-jessie-james-hiddenfates-fullart-trainer",
+    "card_ids": [
+      "sm115-68"
+    ],
+    "expected_names": [
+      "Jessie & James"
+    ],
+    "expected_serials": [
+      "68/68"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Top-loader+sleeve; Jessie & James 68/68 Hidden Fates full art"
+  },
+  {
+    "id": "rw_leo_29",
+    "path": "benchmarks/raw_photos/rw_leo_29.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2445586754-pokemon-tyranitar-155-163-battle-styles",
+    "card_ids": [
+      "swsh5-155"
+    ],
+    "expected_names": [
+      "Tyranitar V"
+    ],
+    "expected_serials": [
+      "155/163"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Gold-10 slab; Tyranitar V 155/163 Battle Styles alt art (second holder variant)"
+  },
+  {
+    "id": "rw_leo_30",
+    "path": "benchmarks/raw_photos/rw_leo_30.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2437296332-pokemon-umbreon-142-149-sun-moon",
+    "card_ids": [
+      "sm1-142"
+    ],
+    "expected_names": [
+      "Umbreon GX"
+    ],
+    "expected_serials": [
+      "142/149"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Gold-10 slab; Umbreon-GX 142/149 Sun & Moon full art"
+  },
+  {
+    "id": "rw_leo_31",
+    "path": "benchmarks/raw_photos/rw_leo_31.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2467065609-pokemon-mew-vmax-269-264-alt-art-fusion-strike",
+    "card_ids": [
+      "swsh8-269"
+    ],
+    "expected_names": [
+      "Mew VMAX"
+    ],
+    "expected_serials": [
+      "269/264"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "tilted",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Mew VMAX 269/264 Fusion Strike alt art angled on woven carpet"
+  },
+  {
+    "id": "rw_leo_32",
+    "path": "benchmarks/raw_photos/rw_leo_32.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2466308979-pokemon-kaart-magikarp-wailord-161",
+    "card_ids": [
+      "sm9-161"
+    ],
+    "expected_names": [
+      "Magikarp & Wailord GX"
+    ],
+    "expected_serials": [
+      "161/181"
+    ],
+    "tags": [
+      "sleeved",
+      "hand_held",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Hand-held top-loader in front of F1 die-cast cars; Magikarp & Wailord GX 161/181"
+  },
+  {
+    "id": "rw_leo_33",
+    "path": "benchmarks/raw_photos/rw_leo_33.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2460202027-giratina-prism-star-pokemon-nm-conditie",
+    "card_ids": [
+      "sm5-58"
+    ],
+    "expected_names": [
+      "Giratina \u25c7"
+    ],
+    "expected_serials": [
+      "58/156"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Top-loader+sleeve; Giratina Prism Star 58/156 Ultra Prism"
+  },
+  {
+    "id": "rw_leo_34",
+    "path": "benchmarks/raw_photos/rw_leo_34.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2466285198-magikarp-203-193-paldea-evolved-pokemon-kaart",
+    "card_ids": [
+      "sv02-203"
+    ],
+    "expected_names": [
+      "Magikarp"
+    ],
+    "expected_serials": [
+      "203/193"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Penny-sleeved Magikarp 203/193 Paldea Evolved IR on white desk"
+  },
+  {
+    "id": "rw_leo_35",
+    "path": "benchmarks/raw_photos/rw_leo_35.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.kleinanzeigen.de/s-anzeige/umbreon-v-188-203-full-art-nachtara-pokemon-karte-evolving-skies/3575343538-234-7360",
+    "card_ids": [
+      "swsh7-188"
+    ],
+    "expected_names": [
+      "Umbreon V"
+    ],
+    "expected_serials": [
+      "188/203"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Umbreon V 188/203 Evolving Skies full art strong diagonal rainbow glare"
+  },
+  {
+    "id": "rw_gh_01",
+    "path": "benchmarks/raw_photos/rw_gh_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:t-sinclair2500/pokemon-scanner",
+    "source_url": "https://raw.githubusercontent.com/t-sinclair2500/pokemon-scanner/main/tests/fixtures/s-l1600-5.jpg",
+    "card_ids": [
+      "bwp-BW92"
+    ],
+    "expected_names": [
+      "Espeon"
+    ],
+    "expected_serials": [
+      "BW92/101"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Espeon BW92 Black Star Promo on acrylic stand"
+  },
+  {
+    "id": "rw_gh_02",
+    "path": "benchmarks/raw_photos/rw_gh_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:t-sinclair2500/pokemon-scanner",
+    "source_url": "https://raw.githubusercontent.com/t-sinclair2500/pokemon-scanner/main/tests/fixtures/s-l1600-6.jpg",
+    "card_ids": [
+      "swshp-SWSH174"
+    ],
+    "expected_names": [
+      "Espeon"
+    ],
+    "expected_serials": [
+      "SWSH174/307"
+    ],
+    "tags": [
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Espeon SWSH174 Black Star Promo on acrylic stand"
+  },
+  {
+    "id": "rw_gh_03",
+    "path": "benchmarks/raw_photos/rw_gh_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:NolanAmblard/Pokemon-Card-Scanner",
+    "source_url": "https://raw.githubusercontent.com/NolanAmblard/Pokemon-Card-Scanner/main/testImages/tiltleft.jpg",
+    "card_ids": [
+      "xy12-20"
+    ],
+    "expected_names": [
+      "Magmar"
+    ],
+    "expected_serials": [
+      "20/108"
+    ],
+    "tags": [
+      "tilted",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Magmar 20/108 XY Evolutions tilted ~35 deg under purple LED light"
+  },
+  {
+    "id": "rw_gh_04",
+    "path": "benchmarks/raw_photos/rw_gh_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:NolanAmblard/Pokemon-Card-Scanner",
+    "source_url": "https://raw.githubusercontent.com/NolanAmblard/Pokemon-Card-Scanner/main/testImages/tiltright.jpg",
+    "card_ids": [
+      "xy12-20"
+    ],
+    "expected_names": [
+      "Magmar"
+    ],
+    "expected_serials": [
+      "20/108"
+    ],
+    "tags": [
+      "tilted",
+      "glare",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Magmar 20/108 XY Evolutions tilted ~40 deg with harsh glare"
+  },
+  {
+    "id": "rw_gh_05",
+    "path": "benchmarks/raw_photos/rw_gh_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Elkortya/detect-pokemon-cards",
+    "source_url": "https://raw.githubusercontent.com/Elkortya/detect-pokemon-cards/master/imgs/elec.jpg",
+    "card_ids": [
+      "ex5-5"
+    ],
+    "expected_names": [
+      "Electrode"
+    ],
+    "expected_serials": [
+      "5/101"
+    ],
+    "tags": [
+      "tilted",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Electrode 5/101 EX Hidden Legends tilted on patterned bedsheet next to striped fabric"
+  },
+  {
+    "id": "rw_gh_06",
+    "path": "benchmarks/raw_photos/rw_gh_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Elkortya/detect-pokemon-cards",
+    "source_url": "https://raw.githubusercontent.com/Elkortya/detect-pokemon-cards/master/imgs/slowpoke.jpg",
+    "card_ids": [
+      "ex10-13"
+    ],
+    "expected_names": [
+      "Slowbro"
+    ],
+    "expected_serials": [
+      "13/115"
+    ],
+    "tags": [
+      "tilted",
+      "glare",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Raw Slowbro 13/115 EX Unseen Forces (misnamed slowpoke in source repo) rotated ~65 deg on cluttered desk with scissors, pencils, keys"
+  },
+  {
+    "id": "rw_mc_01",
+    "path": "benchmarks/raw_photos/rw_mc_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "multi_card",
+    "source": "github:cardcorpus/pokemon-card-scanner",
+    "source_url": "https://raw.githubusercontent.com/cardcorpus/pokemon-card-scanner/main/examples/vintage-english-binder.jpg",
+    "card_ids": [
+      "base3-29",
+      "base2-23",
+      "base2-17",
+      "base2-32",
+      "base2-31",
+      "base2-29",
+      "base2-30",
+      "base3-26",
+      "base3-28",
+      "base3-21",
+      "base3-20",
+      "base3-23"
+    ],
+    "expected_names": [
+      "Raichu",
+      "Nidoqueen",
+      "Clefable",
+      "Wigglytuff",
+      "Vileplume",
+      "Venomoth",
+      "Victreebel",
+      "Magneton",
+      "Muk",
+      "Haunter",
+      "Gengar",
+      "Hypno"
+    ],
+    "expected_serials": [
+      "29/62",
+      "23/64",
+      "17/64",
+      "32/64",
+      "31/64",
+      "29/64",
+      "30/64",
+      "26/62",
+      "28/62",
+      "21/62",
+      "20/62",
+      "23/62"
+    ],
+    "tags": [
+      "multi_card",
+      "binder",
+      "sleeved",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "CC BY 4.0 zip binder page of 12 vintage English Jungle & Fossil cards"
+  },
+  {
+    "id": "rw_mc_02",
+    "path": "benchmarks/raw_photos/rw_mc_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "multi_card",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.kleinanzeigen.de/s-anzeige/2-pikachu-vmax-swsh286-englisch-near-mint-pokemon-karte-selten/3575453877-234-1857",
+    "card_ids": [
+      "swshp-SWSH286",
+      "swshp-SWSH286"
+    ],
+    "expected_names": [
+      "Pikachu VMAX",
+      "Pikachu VMAX"
+    ],
+    "expected_serials": [
+      "SWSH286/307",
+      "SWSH286/307"
+    ],
+    "tags": [
+      "multi_card",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "2 identical Pikachu VMAX SWSH286 EN cards in gold sleeves side-by-side"
+  },
+  {
+    "id": "rw_mc_03",
+    "path": "benchmarks/raw_photos/rw_mc_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "multi_card",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/a1534000195-pokemon-2-card-dark-charizard-dark-blastoise-21-82",
+    "card_ids": [
+      "base5-21",
+      "base5-20"
+    ],
+    "expected_names": [
+      "Dark Charizard",
+      "Dark Blastoise"
+    ],
+    "expected_serials": [
+      "21/82",
+      "20/82"
+    ],
+    "tags": [
+      "multi_card",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "Dark Charizard 21/82 + Dark Blastoise 20/82 Team Rocket non-holo rares side-by-side"
+  },
+  {
+    "id": "rw_mc_04",
+    "path": "benchmarks/raw_photos/rw_mc_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "multi_card",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://www.marktplaats.nl/v/hobby-en-vrije-tijd/verzamelkaartspellen-pokemon/m2465387399-5-base-set-slabs-psa-8",
+    "card_ids": [
+      "base1-15",
+      "base1-13",
+      "base1-11",
+      "base1-3",
+      "base1-5"
+    ],
+    "expected_names": [
+      "Venusaur",
+      "Poliwrath",
+      "Nidoking",
+      "Chansey",
+      "Clefairy"
+    ],
+    "expected_serials": [
+      "15/102",
+      "13/102",
+      "11/102",
+      "3/102",
+      "5/102"
+    ],
+    "tags": [
+      "multi_card",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "notes": "5 Base Set PSA 8 holo slabs (Venusaur, Poliwrath, Nidoking, Chansey, Clefairy)"
+  },
+  {
+    "id": "rw_excl_01",
+    "path": "",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos",
+    "card_ids": [
+      "swsh12.5gg-GG05"
+    ],
+    "expected_names": [
+      "Lapras"
+    ],
+    "expected_serials": [
+      "GG05/GG70"
+    ],
+    "tags": [],
+    "verified_by_visual_inspection": true,
+    "excluded": true,
+    "notes": "EXCLUDED: TCGdex v2 API returns image=null for swsh12.5gg set (70/70 cards), though CDN path swsh12.5/GG05 returns 200."
+  },
+  {
+    "id": "rw_excl_02",
+    "path": "",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos",
+    "card_ids": [
+      "svp-085"
+    ],
+    "expected_names": [
+      "Pikachu with Grey Felt Hat"
+    ],
+    "expected_serials": [
+      "085"
+    ],
+    "tags": [],
+    "verified_by_visual_inspection": true,
+    "excluded": true,
+    "notes": "EXCLUDED: TCGdex v2 API returns image=null (CDN 404) for svp-085."
+  },
+  {
+    "id": "rw_excl_03",
+    "path": "",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos",
+    "card_ids": [
+      "smp-SM241"
+    ],
+    "expected_names": [
+      "Umbreon & Darkrai-GX"
+    ],
+    "expected_serials": [
+      "SM241"
+    ],
+    "tags": [],
+    "verified_by_visual_inspection": true,
+    "excluded": true,
+    "notes": "EXCLUDED: TCGdex v2 API returns image=null for smp-SM241."
+  },
+  {
+    "id": "rw_excl_04",
+    "path": "",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos",
+    "card_ids": [
+      "sm3.5-78"
+    ],
+    "expected_names": [
+      "Mewtwo-GX"
+    ],
+    "expected_serials": [
+      "78/73"
+    ],
+    "tags": [],
+    "verified_by_visual_inspection": true,
+    "excluded": true,
+    "notes": "EXCLUDED: TCGdex v2 API returns image=null (CDN 404) for sm3.5-78."
+  },
+  {
+    "id": "rw_excl_05",
+    "path": "",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:EldonT123/Pokemon_card_detector",
+    "source_url": "https://raw.githubusercontent.com/EldonT123/Pokemon_card_detector/main/test_image/manaphy.jpeg",
+    "card_ids": [
+      "sm3.5-25"
+    ],
+    "expected_names": [
+      "Manaphy"
+    ],
+    "expected_serials": [
+      "25/73"
+    ],
+    "tags": [],
+    "verified_by_visual_inspection": true,
+    "excluded": true,
+    "notes": "EXCLUDED: TCGdex v2 API returns image=null (CDN 404) for sm3.5-25."
+  },
+  {
+    "id": "syn_la_01",
+    "path": "benchmarks/stress_images/syn_la_01.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw4-51",
+    "card_ids": [
+      "bw4-51"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "51/99"
+    ],
+    "tags": [
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX 51/99 Next Destinies look-alike trap",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_02",
+    "path": "benchmarks/stress_images/syn_la_02.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw4-51",
+    "card_ids": [
+      "bw4-51"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "51/99"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX 51/99 sleeved with glare",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_03",
+    "path": "benchmarks/stress_images/syn_la_03.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-52",
+    "card_ids": [
+      "bw11-52"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "52/113"
+    ],
+    "tags": [
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX 52/113 Legendary Treasures look-alike trap",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_04",
+    "path": "benchmarks/stress_images/syn_la_04.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-52",
+    "card_ids": [
+      "bw11-52"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "52/113"
+    ],
+    "tags": [
+      "sleeved",
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX 52/113 dim sleeved",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_05",
+    "path": "benchmarks/stress_images/syn_la_05.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bwp-BW38",
+    "card_ids": [
+      "bwp-BW38"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "BW38/101"
+    ],
+    "tags": [
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX BW38 Black Star Promo look-alike trap",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_06",
+    "path": "benchmarks/stress_images/syn_la_06.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bwp-BW38",
+    "card_ids": [
+      "bwp-BW38"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "BW38/101"
+    ],
+    "tags": [
+      "glare",
+      "hand_held",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom-EX BW38 with holo glare and thumb",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_07",
+    "path": "benchmarks/stress_images/syn_la_07.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-47",
+    "card_ids": [
+      "bw1-47"
+    ],
+    "expected_names": [
+      "Zekrom"
+    ],
+    "expected_serials": [
+      "47/114"
+    ],
+    "tags": [
+      "sleeved",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom 47/114 BW1 regular",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_08",
+    "path": "benchmarks/stress_images/syn_la_08.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-114",
+    "card_ids": [
+      "bw1-114"
+    ],
+    "expected_names": [
+      "Zekrom"
+    ],
+    "expected_serials": [
+      "114/114"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom 114/114 BW1 full art",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_09",
+    "path": "benchmarks/stress_images/syn_la_09.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-115",
+    "card_ids": [
+      "bw11-115"
+    ],
+    "expected_names": [
+      "Zekrom"
+    ],
+    "expected_serials": [
+      "115/113"
+    ],
+    "tags": [
+      "sleeved",
+      "tilted",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Zekrom 115/113 gold secret rare vs bw1-114",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_10",
+    "path": "benchmarks/stress_images/syn_la_10.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-26",
+    "card_ids": [
+      "bw1-26"
+    ],
+    "expected_names": [
+      "Reshiram"
+    ],
+    "expected_serials": [
+      "26/114"
+    ],
+    "tags": [
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Reshiram 26/114 BW1",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_11",
+    "path": "benchmarks/stress_images/syn_la_11.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-113",
+    "card_ids": [
+      "bw1-113"
+    ],
+    "expected_names": [
+      "Reshiram"
+    ],
+    "expected_serials": [
+      "113/114"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Reshiram 113/114 BW1 full art",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_12",
+    "path": "benchmarks/stress_images/syn_la_12.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-114",
+    "card_ids": [
+      "bw11-114"
+    ],
+    "expected_names": [
+      "Reshiram"
+    ],
+    "expected_serials": [
+      "114/113"
+    ],
+    "tags": [
+      "sleeved",
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Reshiram 114/113 secret rare vs bw1-113",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_13",
+    "path": "benchmarks/stress_images/syn_la_13.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-4",
+    "card_ids": [
+      "base1-4"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "4/102"
+    ],
+    "tags": [
+      "sleeved",
+      "tilted",
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Charizard 4/102 Base Set reprint trap",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_14",
+    "path": "benchmarks/stress_images/syn_la_14.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base4-4",
+    "card_ids": [
+      "base4-4"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "4/130"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Charizard 4/130 Base Set 2 identical-art trap",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_15",
+    "path": "benchmarks/stress_images/syn_la_15.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy12-11",
+    "card_ids": [
+      "xy12-11"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "11/108"
+    ],
+    "tags": [
+      "tilted",
+      "glare",
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Charizard 11/108 Evolutions identical-art trap",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_16",
+    "path": "benchmarks/stress_images/syn_la_16.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-58",
+    "card_ids": [
+      "base1-58"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "58/102"
+    ],
+    "tags": [
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Pikachu 58/102 Base Set",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_17",
+    "path": "benchmarks/stress_images/syn_la_17.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy12-35",
+    "card_ids": [
+      "xy12-35"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "35/108"
+    ],
+    "tags": [
+      "sleeved",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Pikachu 35/108 Evolutions identical-art trap",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_18",
+    "path": "benchmarks/stress_images/syn_la_18.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/cel25-5",
+    "card_ids": [
+      "cel25-5"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "5/25"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Pikachu 5/25 Celebrations reprint trap",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_19",
+    "path": "benchmarks/stress_images/syn_la_19.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-10",
+    "card_ids": [
+      "base1-10"
+    ],
+    "expected_names": [
+      "Mewtwo"
+    ],
+    "expected_serials": [
+      "10/102"
+    ],
+    "tags": [
+      "sleeved",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Mewtwo 10/102 Base Set",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_20",
+    "path": "benchmarks/stress_images/syn_la_20.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy12-51",
+    "card_ids": [
+      "xy12-51"
+    ],
+    "expected_names": [
+      "Mewtwo"
+    ],
+    "expected_serials": [
+      "51/108"
+    ],
+    "tags": [
+      "sleeved",
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Mewtwo 51/108 Evolutions identical-art trap",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_21",
+    "path": "benchmarks/stress_images/syn_la_21.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swshp-SWSH020",
+    "card_ids": [
+      "swshp-SWSH020"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "SWSH020/307"
+    ],
+    "tags": [
+      "glare",
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Pikachu SWSH020 promo",
+    "excluded": false
+  },
+  {
+    "id": "syn_la_22",
+    "path": "benchmarks/stress_images/syn_la_22.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "look_alike",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh12.5-160",
+    "card_ids": [
+      "swsh12.5-160"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "160/159"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "holo_foil",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Crown Zenith Pikachu 160/159 secret rare look-alike trap",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_01",
+    "path": "benchmarks/stress_images/syn_ph_01.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex6-105",
+    "card_ids": [
+      "ex6-105"
+    ],
+    "expected_names": [
+      "Charizard ex"
+    ],
+    "expected_serials": [
+      "105/112"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "EX FireRed & LeafGreen Charizard ex strong rainbow glare",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_02",
+    "path": "benchmarks/stress_images/syn_ph_02.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv04.5-234",
+    "card_ids": [
+      "sv04.5-234"
+    ],
+    "expected_names": [
+      "Charizard ex"
+    ],
+    "expected_serials": [
+      "234/91"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Paldean Fates Charizard ex specular band",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_03",
+    "path": "benchmarks/stress_images/syn_ph_03.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm12-215",
+    "card_ids": [
+      "sm12-215"
+    ],
+    "expected_names": [
+      "Blastoise & Piplup GX"
+    ],
+    "expected_serials": [
+      "215/236"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Cosmic Eclipse Tag Team harsh diagonal glare",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_04",
+    "path": "benchmarks/stress_images/syn_ph_04.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/neo1-9",
+    "card_ids": [
+      "neo1-9"
+    ],
+    "expected_names": [
+      "Lugia"
+    ],
+    "expected_serials": [
+      "9/111"
+    ],
+    "tags": [
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Neo Genesis Lugia holo glare",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_05",
+    "path": "benchmarks/stress_images/syn_ph_05.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh7-215",
+    "card_ids": [
+      "swsh7-215"
+    ],
+    "expected_names": [
+      "Umbreon VMAX"
+    ],
+    "expected_serials": [
+      "215/203"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Umbreon VMAX penny sleeve streak",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_06",
+    "path": "benchmarks/stress_images/syn_ph_06.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv03.5-199",
+    "card_ids": [
+      "sv03.5-199"
+    ],
+    "expected_names": [
+      "Charizard ex"
+    ],
+    "expected_serials": [
+      "199/165"
+    ],
+    "tags": [
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "SV 151 Charizard ex in penny sleeve",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_07",
+    "path": "benchmarks/stress_images/syn_ph_07.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/hgss4-94",
+    "card_ids": [
+      "hgss4-94"
+    ],
+    "expected_names": [
+      "Gengar"
+    ],
+    "expected_serials": [
+      "94/102"
+    ],
+    "tags": [
+      "sleeved",
+      "tilted",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "HS Triumphant Gengar Prime sleeved",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_08",
+    "path": "benchmarks/stress_images/syn_ph_08.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy7-98",
+    "card_ids": [
+      "xy7-98"
+    ],
+    "expected_names": [
+      "M Rayquaza EX"
+    ],
+    "expected_serials": [
+      "98/98"
+    ],
+    "tags": [
+      "sleeved",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Ancient Origins M Rayquaza EX sleeved",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_09",
+    "path": "benchmarks/stress_images/syn_ph_09.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base2-1",
+    "card_ids": [
+      "base2-1"
+    ],
+    "expected_names": [
+      "Clefable"
+    ],
+    "expected_serials": [
+      "1/64"
+    ],
+    "tags": [
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Jungle Clefable steep ~35 deg skew",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_10",
+    "path": "benchmarks/stress_images/syn_ph_10.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ecard1-40",
+    "card_ids": [
+      "ecard1-40"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "40/165"
+    ],
+    "tags": [
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Expedition Charizard steep skew",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_11",
+    "path": "benchmarks/stress_images/syn_ph_11.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm9-174",
+    "card_ids": [
+      "sm9-174"
+    ],
+    "expected_names": [
+      "Erika\u2019s Hospitality"
+    ],
+    "expected_serials": [
+      "174/181"
+    ],
+    "tags": [
+      "tilted",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Team Up Erika's Hospitality steep skew",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_12",
+    "path": "benchmarks/stress_images/syn_ph_12.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv02-203",
+    "card_ids": [
+      "sv02-203"
+    ],
+    "expected_names": [
+      "Magikarp"
+    ],
+    "expected_serials": [
+      "203/193"
+    ],
+    "tags": [
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Paldea Evolved Magikarp steep skew",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_13",
+    "path": "benchmarks/stress_images/syn_ph_13.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base3-4",
+    "card_ids": [
+      "base3-4"
+    ],
+    "expected_names": [
+      "Dragonite"
+    ],
+    "expected_serials": [
+      "4/62"
+    ],
+    "tags": [
+      "blurry"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Fossil Dragonite horizontal motion blur",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_14",
+    "path": "benchmarks/stress_images/syn_ph_14.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh9-154",
+    "card_ids": [
+      "swsh9-154"
+    ],
+    "expected_names": [
+      "Charizard V"
+    ],
+    "expected_serials": [
+      "154/172"
+    ],
+    "tags": [
+      "blurry"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Brilliant Stars Charizard V soft focus",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_15",
+    "path": "benchmarks/stress_images/syn_ph_15.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sma-SV69",
+    "card_ids": [
+      "sma-SV69"
+    ],
+    "expected_names": [
+      "Umbreon-GX"
+    ],
+    "expected_serials": [
+      "SV69/94"
+    ],
+    "tags": [
+      "blurry",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Hidden Fates Umbreon-GX motion blur + sleeve",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_16",
+    "path": "benchmarks/stress_images/syn_ph_16.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/pl3-147",
+    "card_ids": [
+      "pl3-147"
+    ],
+    "expected_names": [
+      "Staraptor FB LV.X"
+    ],
+    "expected_serials": [
+      "147/147"
+    ],
+    "tags": [
+      "blurry"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Supreme Victors Staraptor FB LV.X out of focus",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_17",
+    "path": "benchmarks/stress_images/syn_ph_17.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex1-100",
+    "card_ids": [
+      "ex1-100"
+    ],
+    "expected_names": [
+      "Magmar ex"
+    ],
+    "expected_serials": [
+      "100/109"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "EX Ruby & Sapphire Magmar ex dim warm tungsten",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_18",
+    "path": "benchmarks/stress_images/syn_ph_18.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/dp1-121",
+    "card_ids": [
+      "dp1-121"
+    ],
+    "expected_names": [
+      "Infernape"
+    ],
+    "expected_serials": [
+      "121/130"
+    ],
+    "tags": [
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Diamond & Pearl Infernape LV.X dim indoor noise",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_19",
+    "path": "benchmarks/stress_images/syn_ph_19.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv08.5-059",
+    "card_ids": [
+      "sv08.5-059"
+    ],
+    "expected_names": [
+      "Umbreon"
+    ],
+    "expected_serials": [
+      "059/131"
+    ],
+    "tags": [
+      "dark",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Prismatic Evolutions Umbreon dim + tilted",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_20",
+    "path": "benchmarks/stress_images/syn_ph_20.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy10-124",
+    "card_ids": [
+      "xy10-124"
+    ],
+    "expected_names": [
+      "Team Rocket's Handiwork"
+    ],
+    "expected_serials": [
+      "124/124"
+    ],
+    "tags": [
+      "dark",
+      "glare"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Fates Collide Team Rocket's Handiwork dim + glare",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_21",
+    "path": "benchmarks/stress_images/syn_ph_21.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv01-198",
+    "card_ids": [
+      "sv01-198"
+    ],
+    "expected_names": [
+      "Youngster"
+    ],
+    "expected_serials": [
+      "198/198"
+    ],
+    "tags": [
+      "hand_held"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "SV Base Youngster thumb occlusion",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_22",
+    "path": "benchmarks/stress_images/syn_ph_22.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sma-SV70",
+    "card_ids": [
+      "sma-SV70"
+    ],
+    "expected_names": [
+      "Darkrai-GX"
+    ],
+    "expected_serials": [
+      "SV70/94"
+    ],
+    "tags": [
+      "hand_held",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Hidden Fates Darkrai-GX thumb + sleeve",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_23",
+    "path": "benchmarks/stress_images/syn_ph_23.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv03.5-205",
+    "card_ids": [
+      "sv03.5-205"
+    ],
+    "expected_names": [
+      "Mew ex"
+    ],
+    "expected_serials": [
+      "205/165"
+    ],
+    "tags": [
+      "hand_held",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "151 Mew ex Gold thumb + glare",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_24",
+    "path": "benchmarks/stress_images/syn_ph_24.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/svp-027",
+    "card_ids": [
+      "svp-027"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "027/225"
+    ],
+    "tags": [
+      "hand_held",
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Pikachu SVP 027 promo thumb occlusion",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_25",
+    "path": "benchmarks/stress_images/syn_ph_25.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bwp-BW01",
+    "card_ids": [
+      "bwp-BW01"
+    ],
+    "expected_names": [
+      "Snivy"
+    ],
+    "expected_serials": [
+      "BW01/101"
+    ],
+    "tags": [
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Snivy BW01 rotated 90 deg",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_26",
+    "path": "benchmarks/stress_images/syn_ph_26.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-113",
+    "card_ids": [
+      "bw11-113"
+    ],
+    "expected_names": [
+      "Double Colorless Energy"
+    ],
+    "expected_serials": [
+      "113/113"
+    ],
+    "tags": [
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Double Colorless Energy rotated 180 deg upside-down",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_27",
+    "path": "benchmarks/stress_images/syn_ph_27.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-2",
+    "card_ids": [
+      "base1-2"
+    ],
+    "expected_names": [
+      "Blastoise"
+    ],
+    "expected_serials": [
+      "2/102"
+    ],
+    "tags": [
+      "tilted",
+      "sleeved",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Base Blastoise 90 deg + sleeve + glare",
+    "excluded": false
+  },
+  {
+    "id": "syn_ph_28",
+    "path": "benchmarks/stress_images/syn_ph_28.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "single",
+    "source": "synthetic:tcgdex_v2_distorted",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-15",
+    "card_ids": [
+      "base1-15"
+    ],
+    "expected_names": [
+      "Venusaur"
+    ],
+    "expected_serials": [
+      "15/102"
+    ],
+    "tags": [
+      "tilted",
+      "dark"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "Base Venusaur 180 deg + dim warm",
+    "excluded": false
+  },
+  {
+    "id": "syn_mc_01",
+    "path": "benchmarks/stress_images/syn_mc_01.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw4-51,bw11-52",
+    "card_ids": [
+      "bw4-51",
+      "bw11-52"
+    ],
+    "expected_names": [
+      "Zekrom-EX",
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "51/99",
+      "52/113"
+    ],
+    "tags": [
+      "multi_card",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "2 Zekrom-EX look-alikes side-by-side",
+    "excluded": false
+  },
+  {
+    "id": "syn_mc_02",
+    "path": "benchmarks/stress_images/syn_mc_02.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-4,base4-4,xy12-11",
+    "card_ids": [
+      "base1-4",
+      "base4-4",
+      "xy12-11"
+    ],
+    "expected_names": [
+      "Charizard",
+      "Charizard",
+      "Charizard"
+    ],
+    "expected_serials": [
+      "4/102",
+      "4/130",
+      "11/108"
+    ],
+    "tags": [
+      "multi_card",
+      "sleeved",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "3 Charizard identical-art reprints side-by-side",
+    "excluded": false
+  },
+  {
+    "id": "syn_mc_03",
+    "path": "benchmarks/stress_images/syn_mc_03.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-58,xy12-35,cel25-5",
+    "card_ids": [
+      "base1-58",
+      "xy12-35",
+      "cel25-5"
+    ],
+    "expected_names": [
+      "Pikachu",
+      "Pikachu",
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "58/102",
+      "35/108",
+      "5/25"
+    ],
+    "tags": [
+      "multi_card",
+      "tilted",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "3 Pikachu reprints on fabric",
+    "excluded": false
+  },
+  {
+    "id": "syn_mc_04",
+    "path": "benchmarks/stress_images/syn_mc_04.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-2,base1-15",
+    "card_ids": [
+      "base1-2",
+      "base1-15"
+    ],
+    "expected_names": [
+      "Blastoise",
+      "Venusaur"
+    ],
+    "expected_serials": [
+      "2/102",
+      "15/102"
+    ],
+    "tags": [
+      "multi_card",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "2 Base starters with glare",
+    "excluded": false
+  },
+  {
+    "id": "syn_mc_05",
+    "path": "benchmarks/stress_images/syn_mc_05.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv03.5-199,sv03.5-205,sv04.5-234,sv02-203",
+    "card_ids": [
+      "sv03.5-199",
+      "sv03.5-205",
+      "sv04.5-234",
+      "sv02-203"
+    ],
+    "expected_names": [
+      "Charizard ex",
+      "Mew ex",
+      "Charizard ex",
+      "Magikarp"
+    ],
+    "expected_serials": [
+      "199/165",
+      "205/165",
+      "234/91",
+      "203/193"
+    ],
+    "tags": [
+      "multi_card",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "4 SV chase cards in 2x2 grid",
+    "excluded": false
+  },
+  {
+    "id": "syn_mc_06",
+    "path": "benchmarks/stress_images/syn_mc_06.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-47,bw1-114,bw1-26,bw1-113",
+    "card_ids": [
+      "bw1-47",
+      "bw1-114",
+      "bw1-26",
+      "bw1-113"
+    ],
+    "expected_names": [
+      "Zekrom",
+      "Zekrom",
+      "Reshiram",
+      "Reshiram"
+    ],
+    "expected_serials": [
+      "47/114",
+      "114/114",
+      "26/114",
+      "113/114"
+    ],
+    "tags": [
+      "multi_card",
+      "dark"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "4 BW1 Zekrom/Reshiram cards dim warm",
+    "excluded": false
+  },
+  {
+    "id": "syn_mc_07",
+    "path": "benchmarks/stress_images/syn_mc_07.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm9-174,sm12-215,sma-SV69",
+    "card_ids": [
+      "sm9-174",
+      "sm12-215",
+      "sma-SV69"
+    ],
+    "expected_names": [
+      "Erika\u2019s Hospitality",
+      "Blastoise & Piplup GX",
+      "Umbreon-GX"
+    ],
+    "expected_serials": [
+      "174/181",
+      "215/236",
+      "SV69/94"
+    ],
+    "tags": [
+      "multi_card",
+      "glare",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "3 Sun & Moon cards with glare",
+    "excluded": false
+  },
+  {
+    "id": "syn_mc_08",
+    "path": "benchmarks/stress_images/syn_mc_08.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base2-1,base3-4,neo1-9,ecard1-40",
+    "card_ids": [
+      "base2-1",
+      "base3-4",
+      "neo1-9",
+      "ecard1-40"
+    ],
+    "expected_names": [
+      "Clefable",
+      "Dragonite",
+      "Lugia",
+      "Charizard"
+    ],
+    "expected_serials": [
+      "1/64",
+      "4/62",
+      "9/111",
+      "40/165"
+    ],
+    "tags": [
+      "multi_card",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "4 vintage WOTC/e-Card layout",
+    "excluded": false
+  },
+  {
+    "id": "syn_mc_09",
+    "path": "benchmarks/stress_images/syn_mc_09.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh7-215,swsh9-154",
+    "card_ids": [
+      "swsh7-215",
+      "swsh9-154"
+    ],
+    "expected_names": [
+      "Umbreon VMAX",
+      "Charizard V"
+    ],
+    "expected_serials": [
+      "215/203",
+      "154/172"
+    ],
+    "tags": [
+      "multi_card",
+      "sleeved",
+      "glare"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "2 SWSH alt arts sleeved with glare",
+    "excluded": false
+  },
+  {
+    "id": "syn_mc_10",
+    "path": "benchmarks/stress_images/syn_mc_10.jpg",
+    "bucket": "synthetic_stress",
+    "sub_bucket": "multi_card",
+    "source": "synthetic:tcgdex_v2_multicard",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex1-100,hgss4-94,dp1-121",
+    "card_ids": [
+      "ex1-100",
+      "hgss4-94",
+      "dp1-121"
+    ],
+    "expected_names": [
+      "Magmar ex",
+      "Gengar",
+      "Infernape"
+    ],
+    "expected_serials": [
+      "100/109",
+      "94/102",
+      "121/130"
+    ],
+    "tags": [
+      "multi_card",
+      "dark",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": false,
+    "notes": "3 EX/DP/HGSS cards dim angled",
+    "excluded": false
+  }
+]

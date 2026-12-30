@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="PokéVault Card Scanner">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Outer subtle frame -->
+  <rect x="28" y="28" width="456" height="456" rx="92" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="6"/>
+  <!-- 2.5:3.5 card silhouette -->
+  <rect x="148" y="102" width="216" height="308" rx="22" fill="url(#card)" stroke="url(#ring)" stroke-width="14"/>
+  <!-- Card artwork window -->
+  <rect x="174" y="142" width="164" height="122" rx="12" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-opacity="0.5" stroke-width="4"/>
+  <!-- Poké-lens reticle inside card -->
+  <circle cx="256" cy="203" r="34" fill="none" stroke="#34d399" stroke-width="8"/>
+  <line x1="222" y1="203" x2="290" y2="203" stroke="#34d399" stroke-width="7"/>
+  <circle cx="256" cy="203" r="11" fill="#090d16" stroke="#34d399" stroke-width="7"/>
+  <!-- Valuation bars inside bottom half of card -->
+  <rect x="176" y="294" width="96" height="14" rx="7" fill="#f8fafc" fill-opacity="0.88"/>
+  <rect x="176" y="324" width="156" height="12" rx="6" fill="#94a3b8" fill-opacity="0.55"/>
+  <rect x="176" y="352" width="118" height="12" rx="6" fill="#10b981" fill-opacity="0.85"/>
+  <!-- Corner scanner brackets -->
+  <path d="M110 156 V100 A24 24 0 0 1 134 76 H190" fill="none" stroke="#10b981" stroke-width="14" stroke-linecap="round"/>
+  <path d="M402 156 V100 A24 24 0 0 0 378 76 H322" fill="none" stroke="#10b981" stroke-width="14" stroke-linecap="round"/>
+  <path d="M110 356 V412 A24 24 0 0 0 134 436 H190" fill="none" stroke="#10b981" stroke-width="14" stroke-linecap="round"/>
+  <path d="M402 356 V412 A24 24 0 0 1 378 436 H322" fill="none" stroke="#10b981" stroke-width="14" stroke-linecap="round"/>
+</svg>

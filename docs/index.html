@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PokéVault" />
+  <meta name="description" content="Zero-cost mobile Pokémon card scanner, visual condition lab, and live collector portfolio valuation PWA." />
+  <title>PokéVault — Pokémon Card Scanner &amp; Portfolio</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="assets/icon.svg" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/condition-lab.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop Left Sidebar -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="brand-lockup">
+        <img src="assets/icon.svg" alt="" class="brand-icon" width="36" height="36" />
+        <div>
+          <div class="brand-name">PokéVault</div>
+          <div class="brand-tagline">Zero-Cost Scanner &amp; Desk</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" role="tablist" aria-label="App Sections">
+        <button class="nav-btn is-active" data-tab="scan" role="tab" aria-selected="true" aria-controls="tab-scan">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 7V5a2 2 0 0 1 2-2h2"/><path d="M16 3h2a2 2 0 0 1 2 2v2"/><path d="M20 17v2a2 2 0 0 1-2 2h-2"/><path d="M8 21H6a2 2 0 0 1-2-2v-2"/>
+            <rect x="7" y="6" width="10" height="12" rx="1.5"/>
+          </svg>
+          <span>Scan</span>
+          <span class="nav-badge" data-queue-badge hidden>0</span>
+        </button>
+        <button class="nav-btn" data-tab="portfolio" role="tab" aria-selected="false" aria-controls="tab-portfolio">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-6"/>
+          </svg>
+          <span>Portfolio</span>
+          <span class="nav-badge" data-portfolio-badge hidden>0</span>
+        </button>
+        <button class="nav-btn" data-tab="condition" role="tab" aria-selected="false" aria-controls="tab-condition">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v6"/><path d="M8 11h6"/>
+          </svg>
+          <span>Condition Lab</span>
+        </button>
+        <button class="nav-btn" data-tab="settings" role="tab" aria-selected="false" aria-controls="tab-settings">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/>
+          </svg>
+          <span>Benchmarks &amp; Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="engine-card" id="sidebarEngineCard">
+          <div class="engine-card-row">
+            <span class="status-dot" data-engine-dot></span>
+            <span class="engine-label" data-engine-label>Initializing index…</span>
+          </div>
+          <div class="engine-progress-track">
+            <div class="engine-progress-bar" data-engine-bar style="width: 12%"></div>
+          </div>
+          <div class="engine-sub" data-engine-sub>Loading local card catalog</div>
+        </div>
+
+        <div class="sidebar-mini-kpi">
+          <span class="mini-kpi-label">Portfolio Est.</span>
+          <strong class="mini-kpi-val" data-header-total>$0.00</strong>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="app-main-wrap">
+      <!-- Mobile Sticky Top Bar -->
+      <header class="mobile-header">
+        <div class="brand-lockup compact">
+          <img src="assets/icon.svg" alt="" class="brand-icon" width="28" height="28" />
+          <span class="brand-name">PokéVault</span>
+        </div>
+        <div class="mobile-header-right">
+          <button class="engine-pill" id="mobileEnginePill" type="button" title="Scanner Engine Status">
+            <span class="status-dot" data-engine-dot></span>
+            <span data-engine-short>Loading…</span>
+          </button>
+          <button class="total-chip" id="mobileTotalChip" type="button" title="Jump to Portfolio">
+            <span data-header-total>$0.00</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="main-stage" id="mainStage">
+        <!-- ═══════════════ TAB 1: SCAN STUDIO ═══════════════ -->
+        <section class="tab-panel is-active" id="tab-scan" role="tabpanel" aria-label="Scan Cards">
+          <div class="scan-layout">
+            <!-- Left / Top: Live Camera & Batch Upload -->
+            <div class="scan-capture-col">
+              <div class="panel-card viewfinder-card">
+                <div class="viewfinder-stage" id="viewfinderStage">
+                  <video id="cameraVideo" playsinline autoplay muted></video>
+
+                  <!-- Dynamic 2.5:3.5 Green-Ring SVG Overlay -->
+                  <div class="ring-overlay" id="ringOverlay" data-ring-state="idle">
+                    <svg class="ring-svg" viewBox="0 0 360 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                      <defs>
+                        <mask id="cardCutoutMask">
+                          <rect x="0" y="0" width="360" height="480" fill="white" />
+                          <rect x="52" y="62" width="256" height="358" rx="18" fill="black" />
+                        </mask>
+                      </defs>
+                      <rect x="0" y="0" width="360" height="480" fill="rgba(9,13,22,0.58)" mask="url(#cardCutoutMask)" />
+                      <!-- Outer alignment ring (2.5:3.5) -->
+                      <rect class="ring-frame" x="52" y="62" width="256" height="358" rx="18" fill="none" />
+                      <!-- Corner brackets -->
+                      <path class="ring-corners" d="M52 104 V80 A18 18 0 0 1 70 62 H96 M264 62 H290 A18 18 0 0 1 308 80 V104 M308 378 V402 A18 18 0 0 1 290 420 H264 M96 420 H70 A18 18 0 0 1 52 402 V378" fill="none" stroke-linecap="round" />
+                      <!-- Subtle scan line when locked -->
+                      <line class="ring-scanline" x1="64" y1="241" x2="296" y2="241" />
+                    </svg>
+
+                    <div class="ring-hud-top">
+                      <span class="ring-status-pill" id="ringStatusPill" data-ring-state="idle">Tap Start Camera</span>
+                      <span class="ring-metrics-badge" id="ringMetricsBadge" hidden>Sharp — · Edge —</span>
+                    </div>
+                  </div>
+
+                  <!-- Camera Fallback / Start State -->
+                  <div class="camera-fallback" id="cameraFallback">
+                    <div class="fallback-icon-wrap" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
+                        <circle cx="12" cy="13" r="3"/>
+                      </svg>
+                    </div>
+                    <h2 class="fallback-title">Green-Ring Card Scanner</h2>
+                    <p class="fallback-msg" data-camera-fallback-msg>
+                      Align any Pokémon card inside the 2.5:3.5 emerald ring for instant live recognition, or batch-upload photos below.
+                    </p>
+                    <div class="fallback-actions">
+                      <button class="btn btn-primary" id="startCameraHeroBtn" type="button">Enable Rear Camera</button>
+                      <button class="btn btn-secondary" id="heroUploadBtn" type="button">Upload Photos</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Viewfinder Controls -->
+                <div class="camera-toolbar">
+                  <div class="camera-toolbar-group">
+                    <button class="icon-btn" id="toggleCameraBtn" type="button" title="Start / Stop Camera" aria-label="Start or stop camera">
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+                      <span id="toggleCameraLabel">Start</span>
+                    </button>
+                    <button class="icon-btn" id="torchBtn" type="button" title="Toggle Flash / Torch" aria-label="Toggle flash" disabled>
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                    </button>
+                    <button class="icon-btn" id="switchCameraBtn" type="button" title="Switch Front / Rear Camera" aria-label="Switch camera">
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><polyline points="16 2 13 5 16 8"/><polyline points="8 16 11 19 8 22"/></svg>
+                    </button>
+                  </div>
+
+                  <button class="shutter-btn" id="shutterBtn" type="button" title="Capture Card" aria-label="Capture card photo" disabled>
+                    <span class="shutter-inner"></span>
+                  </button>
+
+                  <div class="camera-toolbar-group right">
+                    <label class="toggle-pill" title="Automatically capture when card locks inside green ring">
+                      <input type="checkbox" id="autoCaptureToggle" />
+                      <span class="toggle-track"></span>
+                      <span class="toggle-text">Auto</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Compact Batch Upload / Drag-Drop / Paste Strip -->
+              <div class="upload-strip" id="dropZone">
+                <input type="file" id="batchFileInput" accept="image/*" multiple hidden />
+                <div class="upload-strip-info">
+                  <strong>Batch Upload / Drop / Paste</strong>
+                  <span>Single cards or multi-card binder pages · Ctrl+V supported</span>
+                </div>
+                <div class="upload-strip-actions">
+                  <button class="btn btn-secondary btn-sm" id="uploadTriggerBtn" type="button">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    Select Images
+                  </button>
+                  <button class="btn btn-ghost btn-sm" id="manualAddScanBtn" type="button">
+                    + Manual Search
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right / Bottom: Scan Review Queue -->
+            <div class="scan-queue-col" id="scanQueueSection">
+              <div class="section-head">
+                <div>
+                  <h2 class="section-title">Scan Review Queue <span class="count-pill" id="queueCountPill">0</span></h2>
+                  <p class="section-sub">Verify crop vs #1 match, finish &amp; condition before committing to portfolio.</p>
+                </div>
+                <div class="section-actions">
+                  <button class="btn btn-primary btn-sm" id="addAllHighConfBtn" type="button" hidden>
+                    Add All High-Conf
+                  </button>
+                  <button class="btn btn-ghost btn-sm" id="clearQueueBtn" type="button" hidden>
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <div id="scanProcessingBanner" class="processing-banner" hidden>
+                <span class="spinner"></span>
+                <span id="scanProcessingText">Detecting &amp; identifying cards…</span>
+              </div>
+
+              <div class="queue-list" id="scanQueueList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ═══════════════ TAB 2: PORTFOLIO VALUATION ═══════════════ -->
+        <section class="tab-panel" id="tab-portfolio" role="tabpanel" aria-label="Portfolio Valuation" hidden>
+          <!-- Hero KPI Deck -->
+          <div class="kpi-grid" id="portfolioKpiGrid">
+            <div class="kpi-card kpi-primary">
+              <span class="kpi-label">Est. Portfolio Market</span>
+              <strong class="kpi-value" id="kpiMarket">$0.00</strong>
+              <span class="kpi-sub" id="kpiMarketSub">NM basis: $0.00</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Cash Payout</span>
+              <strong class="kpi-value accent-text" id="kpiCash">$0.00</strong>
+              <span class="kpi-sub" id="kpiCashSub">LGS Cash · 60%</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Store Credit</span>
+              <strong class="kpi-value" id="kpiCredit">$0.00</strong>
+              <span class="kpi-sub" id="kpiCreditSub">LGS Credit · 75%</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Cards Tracked</span>
+              <strong class="kpi-value" id="kpiCount">0</strong>
+              <span class="kpi-sub" id="kpiCountSub">0 unique prints</span>
+            </div>
+          </div>
+
+          <!-- Sparkline + Valuation Controls -->
+          <div class="portfolio-top-row">
+            <div class="panel-card sparkline-panel" id="portfolioSparkline"></div>
+
+            <div class="panel-card controls-panel">
+              <div class="control-block">
+                <div class="control-label-row">
+                  <span class="control-label">Price Sources &amp; Basis</span>
+                  <select id="portfolioBasisSelect" class="mini-select" aria-label="Valuation basis mode">
+                    <option value="blendedAvg">Blended Avg</option>
+                    <option value="blendedMedian">Blended Median</option>
+                    <option value="rangeMin">Range Low</option>
+                    <option value="rangeMax">Range High</option>
+                  </select>
+                </div>
+                <div class="pill-group" id="portfolioPlatformPills"></div>
+              </div>
+
+              <div class="control-block">
+                <div class="control-label-row">
+                  <span class="control-label">Active Haircut / Payout Preset</span>
+                  <span class="control-hint" id="activePresetHint"></span>
+                </div>
+                <div class="pill-group" id="portfolioPresetPills"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Search / Filter / Export Toolbar -->
+          <div class="portfolio-toolbar">
+            <div class="toolbar-search-wrap">
+              <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="search" id="portfolioSearchInput" class="text-input search-input" placeholder="Filter by card, #serial, or set…" />
+            </div>
+
+            <div class="toolbar-filters">
+              <select id="portfolioCondFilter" class="select-input" aria-label="Filter by condition">
+                <option value="ALL">All Conditions</option>
+                <option value="NM">NM — Near Mint</option>
+                <option value="LP">LP — Lightly Played</option>
+                <option value="MP">MP — Moderately Played</option>
+                <option value="HP">HP — Heavily Played</option>
+                <option value="DMG">DMG — Damaged</option>
+              </select>
+
+              <select id="portfolioSortSelect" class="select-input" aria-label="Sort portfolio">
+                <option value="value">Sort: Value</option>
+                <option value="payout">Sort: Active Payout</option>
+                <option value="cash">Sort: Cash Payout</option>
+                <option value="credit">Sort: Store Credit</option>
+                <option value="spread">Sort: Buyout Spread</option>
+                <option value="condition">Sort: Condition</option>
+                <option value="set">Sort: Set</option>
+                <option value="name">Sort: Name</option>
+                <option value="addedAt">Sort: Recently Added</option>
+              </select>
+
+              <button class="btn btn-ghost btn-sm" id="portfolioSortDirBtn" type="button" title="Toggle ascending / descending" aria-label="Toggle sort order">↓</button>
+
+              <label class="chip-checkbox" title="Show only cards with TCGplayer > 1.6x Cardmarket buyout spread">
+                <input type="checkbox" id="portfolioSpreadOnlyCheck" />
+                <span>⚠ Spread</span>
+              </label>
+            </div>
+
+            <div class="toolbar-actions">
+              <button class="btn btn-primary btn-sm" id="portfolioManualAddBtn" type="button">+ Add Card</button>
+              <button class="btn btn-secondary btn-sm" id="refreshAllPricesBtn" type="button">Refresh Prices</button>
+              <button class="btn btn-ghost btn-sm" id="exportCsvBtn" type="button">CSV</button>
+              <button class="btn btn-ghost btn-sm" id="exportJsonBtn" type="button">Backup</button>
+              <button class="btn btn-ghost btn-sm" id="importJsonBtn" type="button">Restore</button>
+              <input type="file" id="importJsonInput" accept="application/json,.json" hidden />
+            </div>
+          </div>
+
+          <!-- Portfolio Items Container -->
+          <div id="portfolioList" class="portfolio-list"></div>
+        </section>
+
+        <!-- ═══════════════ TAB 3: CONDITION LAB ═══════════════ -->
+        <section class="tab-panel" id="tab-condition" role="tabpanel" aria-label="Condition Lab" hidden>
+          <div id="conditionLabContainer" class="condition-lab-mount"></div>
+        </section>
+
+        <!-- ═══════════════ TAB 4: BENCHMARKS & SETTINGS ═══════════════ -->
+        <section class="tab-panel" id="tab-settings" role="tabpanel" aria-label="Benchmarks and Settings" hidden>
+          <div class="settings-grid">
+            <!-- Vision Engine Status Card -->
+            <div class="panel-card settings-card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Vision &amp; Scanner Engine</h2>
+                  <p class="card-sub">On-device DINOv2-small + pHash + OCR fusion. Runs 100% locally in your browser.</p>
+                </div>
+                <span class="badge" id="settingsEngineModeBadge">Loading</span>
+              </div>
+
+              <div class="engine-stats-row">
+                <div class="stat-mini">
+                  <span class="stat-mini-label">Indexed Cards</span>
+                  <strong id="settingsIndexCount">—</strong>
+                </div>
+                <div class="stat-mini">
+                  <span class="stat-mini-label">Vision Model</span>
+                  <strong id="settingsModelState">Standby</strong>
+                </div>
+                <div class="stat-mini">
+                  <span class="stat-mini-label">EUR → USD FX</span>
+                  <strong id="settingsFxRate">$1.08</strong>
+                </div>
+              </div>
+
+              <div class="settings-row">
+                <label class="switch-row">
+                  <div>
+                    <strong>OCR Name &amp; Serial Disambiguation</strong>
+                    <div class="muted-note">Reads card # and name strips to resolve look-alike promos (e.g. BW38 vs 51/99).</div>
+                  </div>
+                  <input type="checkbox" id="settingsUseOcrCheck" checked />
+                </label>
+              </div>
+
+              <div class="card-actions">
+                <button class="btn btn-primary" id="preloadModelBtn" type="button">Preload Full Vision Model</button>
+                <span class="muted-note" id="preloadStatusText"></span>
+              </div>
+            </div>
+
+            <!-- Live Benchmarks Card -->
+            <div class="panel-card settings-card span-2" id="benchmarksCard">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Recognition Benchmarks</h2>
+                  <p class="card-sub">Strictly separated <strong>Real-World Wild Photos</strong> vs <strong>Synthetic Stress Suite</strong> from <code>data/benchmark-summary.json</code>.</p>
+                </div>
+                <button class="btn btn-ghost btn-sm" id="reloadBenchmarksBtn" type="button">Reload</button>
+              </div>
+              <div id="benchmarksContent" class="benchmarks-content">
+                <div class="empty-inline">Loading benchmark metrics…</div>
+              </div>
+            </div>
+
+            <!-- Condition Multipliers Card -->
+            <div class="panel-card settings-card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Condition Multipliers</h2>
+                  <p class="card-sub">Customize ungraded value multipliers applied to the active market basis.</p>
+                </div>
+                <button class="btn btn-ghost btn-sm" id="resetMultipliersBtn" type="button">Reset</button>
+              </div>
+              <div class="multiplier-grid" id="conditionMultipliersEditor"></div>
+            </div>
+
+            <!-- Haircut & Tiered Wholesaler Editor -->
+            <div class="panel-card settings-card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Advance-Rate &amp; Haircut Presets</h2>
+                  <p class="card-sub">Configure cash, store credit, net online fees, and tiered wholesale payouts.</p>
+                </div>
+                <button class="btn btn-ghost btn-sm" id="resetPresetsBtn" type="button">Reset</button>
+              </div>
+              <div id="presetsEditor" class="presets-editor"></div>
+            </div>
+
+            <!-- Platform Toggles & Optional JustTCG API Key -->
+            <div class="panel-card settings-card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Pricing Sources &amp; Optional JustTCG</h2>
+                  <p class="card-sub">Live TCGdex + Cardmarket FX + offline TCGCSV fallback are $0 with zero keys required.</p>
+                </div>
+              </div>
+
+              <div class="control-block">
+                <span class="control-label">Active Valuation Platforms</span>
+                <div class="checkbox-list" id="settingsPlatformCheckboxes"></div>
+              </div>
+
+              <div class="control-block divider-top">
+                <label class="control-label" for="justTcgKeyInput">Optional JustTCG Free API Key (localStorage only)</label>
+                <p class="muted-note">Stored strictly on this device, never exported in backups. Adds live condition-specific prices when set.</p>
+                <div class="inline-input-row">
+                  <input type="password" id="justTcgKeyInput" class="text-input" placeholder="Paste JustTCG API key (optional)" autocomplete="off" />
+                  <button class="btn btn-ghost btn-sm" id="toggleJustTcgVisBtn" type="button">Show</button>
+                  <button class="btn btn-secondary btn-sm" id="saveJustTcgKeyBtn" type="button">Save</button>
+                  <button class="btn btn-ghost btn-sm" id="clearJustTcgKeyBtn" type="button">Clear</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Storage & Maintenance Card -->
+            <div class="panel-card settings-card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Data &amp; Cache Management</h2>
+                  <p class="card-sub">All portfolio items, 24h price cache, and history snapshots live locally in IndexedDB.</p>
+                </div>
+              </div>
+              <div class="maintenance-actions">
+                <button class="btn btn-secondary" id="clearPriceCacheBtn" type="button">Clear 24h Price Cache</button>
+                <button class="btn btn-secondary" id="clearSnapshotsBtn" type="button">Clear Value History</button>
+                <button class="btn btn-danger" id="resetAllDataBtn" type="button">Reset All Local Data</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Mobile Fixed Bottom Navigation -->
+    <nav class="mobile-bottom-nav" role="tablist" aria-label="Mobile Navigation">
+      <button class="mnav-btn is-active" data-tab="scan" role="tab" aria-selected="true" aria-controls="tab-scan">
+        <span class="mnav-icon-wrap">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5a2 2 0 0 1 2-2h2"/><path d="M16 3h2a2 2 0 0 1 2 2v2"/><path d="M20 17v2a2 2 0 0 1-2 2h-2"/><path d="M8 21H6a2 2 0 0 1-2-2v-2"/><rect x="7" y="6" width="10" height="12" rx="1.5"/></svg>
+          <span class="mnav-badge" data-queue-badge hidden>0</span>
+        </span>
+        <span>Scan</span>
+      </button>
+      <button class="mnav-btn" data-tab="portfolio" role="tab" aria-selected="false" aria-controls="tab-portfolio">
+        <span class="mnav-icon-wrap">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-6"/></svg>
+          <span class="mnav-badge" data-portfolio-badge hidden>0</span>
+        </span>
+        <span>Portfolio</span>
+      </button>
+      <button class="mnav-btn" data-tab="condition" role="tab" aria-selected="false" aria-controls="tab-condition">
+        <span class="mnav-icon-wrap">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+        </span>
+        <span>Condition</span>
+      </button>
+      <button class="mnav-btn" data-tab="settings" role="tab" aria-selected="false" aria-controls="tab-settings">
+        <span class="mnav-icon-wrap">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+        </span>
+        <span>Benchmarks</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Manual Serial / Card Search Override Modal -->
+  <div class="modal-backdrop" id="searchModal" hidden aria-modal="true" role="dialog" aria-labelledby="searchModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="searchModalTitle" class="modal-title">Search Pokémon Card Catalog</h3>
+          <p class="modal-sub" id="searchModalSub">Search by name, card number (e.g. BW38, 51/99, 199), or set.</p>
+        </div>
+        <button class="icon-btn" id="closeSearchModalBtn" type="button" aria-label="Close search modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="search-modal-bar">
+          <input type="search" id="catalogSearchInput" class="text-input" placeholder="e.g. Zekrom BW38, Charizard 199, bw4-51…" autocomplete="off" />
+          <button class="btn btn-secondary btn-sm" id="directIdLookupBtn" type="button" title="Fetch directly from TCGdex by exact card ID (e.g. bwp-BW38)">
+            Lookup ID
+          </button>
+        </div>
+        <div id="catalogSearchMeta" class="search-modal-meta">Type at least 2 characters to search the offline catalog.</div>
+        <div id="catalogSearchResults" class="search-results-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

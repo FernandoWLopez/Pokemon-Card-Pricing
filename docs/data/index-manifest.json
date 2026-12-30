@@ -1,0 +1,21 @@
+{
+  "version": "1.0.0",
+  "modelId": "onnx-community/dinov2-small",
+  "onnxVariant": "onnx/model_quantized.onnx",
+  "dim": 384,
+  "count": 22127,
+  "createdAt": "2026-12-30T21:16:07Z",
+  "quantization": "int8_unit_norm_127",
+  "quantScale": 127.0,
+  "phashBytesPerCard": 28,
+  "files": {
+    "meta": "data/cards-meta.json.gz",
+    "embeddings": "data/embeddings-int8.bin.gz",
+    "phash": "data/phash-index.bin.gz"
+  },
+  "sizesBytes": {
+    "meta": 299558,
+    "embeddings": 5641622,
+    "phash": 582103
+  }
+}

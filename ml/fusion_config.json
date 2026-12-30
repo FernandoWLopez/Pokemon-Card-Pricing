@@ -1,0 +1,91 @@
+{
+  "version": "3.0.0",
+  "canonicalSize": {
+    "width": 245,
+    "height": 342
+  },
+  "dinov2InputSize": 224,
+  "imagenetMean": [0.485, 0.456, 0.406],
+  "imagenetStd": [0.229, 0.224, 0.225],
+  "excludePocketByDefault": true,
+  "phash": {
+    "fullWeight": 0.45,
+    "artworkWeight": 0.55,
+    "artworkBox": [0.08, 0.12, 0.92, 0.52]
+  },
+  "ocrZones": {
+    "nameStrip": [0.04, 0.02, 0.80, 0.15],
+    "serialFull": [0.02, 0.86, 0.98, 0.99],
+    "serialLeft": [0.02, 0.87, 0.48, 0.99],
+    "serialRight": [0.52, 0.87, 0.98, 0.99]
+  },
+  "retrieval": {
+    "shortlistSize": 180,
+    "ocrRescueLimit": 30,
+    "defaultTopK": 5,
+    "try180FlipBelowVisual": 0.78,
+    "try180FlipBelowPhash": 0.72,
+    "try180FlipTieMargin": 0.03,
+    "flipOrientGainMin": 0.045
+  },
+  "ocrVisualGate": {
+    "fullPowerGap": 0.08,
+    "decaySpan": 0.14,
+    "minGate": 0.15
+  },
+  "weights": {
+    "fullWithOcr": {
+      "visual": 0.58,
+      "phash": 0.06,
+      "color": 0.04,
+      "ocrName": 0.12,
+      "ocrSerial": 0.20
+    },
+    "fullWithNameOnly": {
+      "visual": 0.72,
+      "phash": 0.06,
+      "color": 0.05,
+      "ocrName": 0.17,
+      "ocrSerial": 0.00
+    },
+    "fullWithSerialOnly": {
+      "visual": 0.66,
+      "phash": 0.06,
+      "color": 0.04,
+      "ocrName": 0.00,
+      "ocrSerial": 0.24
+    },
+    "fullNoOcr": {
+      "visual": 0.87,
+      "phash": 0.07,
+      "color": 0.06,
+      "ocrName": 0.00,
+      "ocrSerial": 0.00
+    },
+    "phashOnlyWithOcr": {
+      "visual": 0.00,
+      "phash": 0.42,
+      "color": 0.16,
+      "ocrName": 0.18,
+      "ocrSerial": 0.24
+    },
+    "phashOnlyNoOcr": {
+      "visual": 0.00,
+      "phash": 0.74,
+      "color": 0.26,
+      "ocrName": 0.00,
+      "ocrSerial": 0.00
+    }
+  },
+  "lookAlike": {
+    "visualTopMargin": 0.035,
+    "visualMinHigh": 0.84,
+    "scoreTopMargin": 0.045,
+    "sameNameVisualMin": 0.64,
+    "sameNameVisualGap": 0.15,
+    "sameNameScoreGap": 0.14,
+    "speciesTokenGap": 0.11,
+    "catalogTwinCosine": 0.82,
+    "visualTensionMargin": 0.02
+  }
+}

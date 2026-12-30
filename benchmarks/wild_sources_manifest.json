@@ -1,0 +1,613 @@
+[
+  {
+    "id": "rw_edo_01",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 714
+  },
+  {
+    "id": "rw_edo_02",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 768
+  },
+  {
+    "id": "rw_edo_03",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 769
+  },
+  {
+    "id": "rw_edo_04",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 806
+  },
+  {
+    "id": "rw_edo_05",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 807
+  },
+  {
+    "id": "rw_edo_06",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 808
+  },
+  {
+    "id": "rw_edo_07",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 828
+  },
+  {
+    "id": "rw_edo_08",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 832
+  },
+  {
+    "id": "rw_edo_09",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 846
+  },
+  {
+    "id": "rw_edo_10",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 847
+  },
+  {
+    "id": "rw_edo_11",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 849
+  },
+  {
+    "id": "rw_edo_12",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 851
+  },
+  {
+    "id": "rw_edo_13",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 860
+  },
+  {
+    "id": "rw_edo_14",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 867
+  },
+  {
+    "id": "rw_edo_15",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 868
+  },
+  {
+    "id": "rw_edo_16",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 869
+  },
+  {
+    "id": "rw_edo_17",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 874
+  },
+  {
+    "id": "rw_edo_18",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 878
+  },
+  {
+    "id": "rw_edo_19",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 880
+  },
+  {
+    "id": "rw_edo_20",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 886
+  },
+  {
+    "id": "rw_edo_21",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 892
+  },
+  {
+    "id": "rw_edo_22",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 555
+  },
+  {
+    "id": "rw_edo_23",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 557
+  },
+  {
+    "id": "rw_edo_24",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 569
+  },
+  {
+    "id": "rw_edo_25",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 577
+  },
+  {
+    "id": "rw_edo_26",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 591
+  },
+  {
+    "id": "rw_edo_27",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 592
+  },
+  {
+    "id": "rw_edo_28",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 593
+  },
+  {
+    "id": "rw_edo_29",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 705
+  },
+  {
+    "id": "rw_edo_30",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 800
+  },
+  {
+    "id": "rw_edo_31",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 802
+  },
+  {
+    "id": "rw_edo_32",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 810
+  },
+  {
+    "id": "rw_edo_33",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 811
+  },
+  {
+    "id": "rw_edo_34",
+    "kind": "hf_rows",
+    "dataset": "Edobranchi/pokemon-card-phone-photos",
+    "config": "default",
+    "split": "train",
+    "row_idx": 818
+  },
+  {
+    "id": "rw_leo_01",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 0
+  },
+  {
+    "id": "rw_leo_02",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 20
+  },
+  {
+    "id": "rw_leo_03",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 22
+  },
+  {
+    "id": "rw_leo_04",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 437
+  },
+  {
+    "id": "rw_leo_05",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 580
+  },
+  {
+    "id": "rw_leo_06",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 683
+  },
+  {
+    "id": "rw_leo_07",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 33
+  },
+  {
+    "id": "rw_leo_08",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 681
+  },
+  {
+    "id": "rw_leo_09",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 623
+  },
+  {
+    "id": "rw_leo_10",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 649
+  },
+  {
+    "id": "rw_leo_11",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 481
+  },
+  {
+    "id": "rw_leo_12",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 365
+  },
+  {
+    "id": "rw_leo_13",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 400
+  },
+  {
+    "id": "rw_leo_14",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 479
+  },
+  {
+    "id": "rw_leo_15",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 348
+  },
+  {
+    "id": "rw_leo_16",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 181
+  },
+  {
+    "id": "rw_leo_17",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 608
+  },
+  {
+    "id": "rw_leo_18",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 544
+  },
+  {
+    "id": "rw_leo_19",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 618
+  },
+  {
+    "id": "rw_leo_20",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 401
+  },
+  {
+    "id": "rw_leo_21",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 287
+  },
+  {
+    "id": "rw_leo_22",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 659
+  },
+  {
+    "id": "rw_leo_23",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 648
+  },
+  {
+    "id": "rw_leo_24",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 646
+  },
+  {
+    "id": "rw_leo_25",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 406
+  },
+  {
+    "id": "rw_leo_26",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 424
+  },
+  {
+    "id": "rw_leo_27",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 523
+  },
+  {
+    "id": "rw_leo_28",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 710
+  },
+  {
+    "id": "rw_leo_29",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 527
+  },
+  {
+    "id": "rw_leo_30",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 601
+  },
+  {
+    "id": "rw_leo_31",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 597
+  },
+  {
+    "id": "rw_leo_32",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 666
+  },
+  {
+    "id": "rw_leo_33",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 230
+  },
+  {
+    "id": "rw_leo_34",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 225
+  },
+  {
+    "id": "rw_leo_35",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 551
+  },
+  {
+    "id": "rw_gh_01",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/t-sinclair2500/pokemon-scanner/main/tests/fixtures/s-l1600-5.jpg"
+  },
+  {
+    "id": "rw_gh_02",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/t-sinclair2500/pokemon-scanner/main/tests/fixtures/s-l1600-6.jpg"
+  },
+  {
+    "id": "rw_gh_03",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/NolanAmblard/Pokemon-Card-Scanner/main/testImages/tiltleft.jpg"
+  },
+  {
+    "id": "rw_gh_04",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/NolanAmblard/Pokemon-Card-Scanner/main/testImages/tiltright.jpg"
+  },
+  {
+    "id": "rw_gh_05",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/Elkortya/detect-pokemon-cards/master/imgs/elec.jpg"
+  },
+  {
+    "id": "rw_gh_06",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/Elkortya/detect-pokemon-cards/master/imgs/slowpoke.jpg"
+  },
+  {
+    "id": "rw_mc_01",
+    "kind": "url",
+    "url": "https://raw.githubusercontent.com/cardcorpus/pokemon-card-scanner/main/examples/vintage-english-binder.jpg"
+  },
+  {
+    "id": "rw_mc_02",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 14
+  },
+  {
+    "id": "rw_mc_03",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 91
+  },
+  {
+    "id": "rw_mc_04",
+    "kind": "hf_rows",
+    "dataset": "LeoTri/pokemon-card-photos",
+    "config": "classifieds",
+    "split": "train",
+    "row_idx": 47
+  }
+]

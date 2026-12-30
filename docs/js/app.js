@@ -1,0 +1,1908 @@
+/**
+ * PokéVault Main Application Controller
+ * Integrates:
+ *  - scanner-engine.js (Subagent 1): initScanner, getScannerStatus, searchCatalog, detectCardsInImage, identifyCard
+ *  - condition-guide.js (Subagent 4): CONDITIONS, getConditionByCode, renderConditionLab, openConditionComparator
+ *  - camera.js, pricing.js, portfolio.js, storage.js, deep-links.js
+ */
+
+import {
+  CONDITIONS,
+  getConditionByCode,
+  renderConditionLab,
+  openConditionComparator,
+} from './condition-guide.js';
+import { GreenRingCamera, wireBatchImageInputs } from './camera.js';
+import { fetchCardPricing, formatFinishLabel, getEurToUsdRate } from './pricing.js';
+import {
+  DEFAULT_SETTINGS,
+  PLATFORM_DEFINITIONS,
+  formatUsd,
+  describePreset,
+  valuateItem,
+  summarizePortfolio,
+  filterAndSortItems,
+  buildSparklineSvg,
+} from './portfolio.js';
+import {
+  getPortfolioItems,
+  savePortfolioItem,
+  addOrMergePortfolioItem,
+  deletePortfolioItem,
+  getSnapshots,
+  recordSnapshot,
+  loadSettings,
+  saveSettings,
+  getJustTcgApiKey,
+  setJustTcgApiKey,
+  clearPriceCache,
+  clearSnapshots,
+  resetAllData,
+  exportPortfolioJSON,
+  importPortfolioJSON,
+  exportPortfolioCSV,
+  generateUid,
+} from './storage.js';
+import { buildDeepLinks } from './deep-links.js';
+
+// ── App State ───────────────────────────────────────────────────────────────
+
+const state = {
+  activeTab: 'scan',
+  settings: structuredClone(DEFAULT_SETTINGS),
+  portfolio: [],
+  snapshots: [],
+  scanQueue: [], // [{ qid, previewDataUrl, cropCanvas, candidates, selectedIdx, lookAlikeWarning, lookAlikeReason, ocr, mode, timingsMs, finish, condition, qty, pricing, pricingLoading, sourceLabel }]
+  filters: {
+    query: '',
+    condition: 'ALL',
+    onlyWarnings: false,
+    sortBy: 'value',
+    sortDir: 'desc',
+  },
+  scannerMod: null,
+  scannerStatus: { stage: 'init', message: 'Initializing index…', progress: 0.1, mode: 'loading', count: 0, modelReady: false },
+  conditionLabMounted: false,
+  searchModalTargetQid: null, // null = add to portfolio/queue directly, string = override queue item
+  camera: null,
+  processingCount: 0,
+  eurToUsd: 1.08,
+};
+
+// ── Utility Helpers ─────────────────────────────────────────────────────────
+
+function esc(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showToast(message, variant = 'info', durationMs = 3000) {
+  const container = document.getElementById('toastContainer');
+  if (!container) return;
+  const el = document.createElement('div');
+  el.className = `toast ${variant}`;
+  el.textContent = message;
+  container.appendChild(el);
+  window.setTimeout(() => {
+    el.remove();
+  }, durationMs);
+}
+
+function cardImageUrl(imageBase, size = 'low') {
+  if (!imageBase) return 'assets/icon.svg';
+  if (imageBase.endsWith('.webp') || imageBase.endsWith('.png') || imageBase.endsWith('.jpg')) {
+    return imageBase;
+  }
+  return `${imageBase}/${size}.webp`;
+}
+
+function formatSerial(localId, setOfficial) {
+  if (!localId) return '';
+  if (setOfficial && /^\d+$/.test(String(localId))) {
+    return `#${localId}/${setOfficial}`;
+  }
+  return `#${localId}`;
+}
+
+function confidenceClass(score) {
+  if (score >= 0.75) return 'badge-emerald';
+  if (score >= 0.52) return 'badge-amber';
+  return 'badge-danger';
+}
+
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// ── Service Worker Registration ─────────────────────────────────────────────
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('./sw.js').catch((err) => {
+      console.warn('[pwa] SW registration skipped:', err?.message || err);
+    });
+  }
+}
+
+// ── Scanner Engine Dynamic Loader (Contract: docs/js/scanner-engine.js) ────
+
+function updateEngineUI(info) {
+  state.scannerStatus = { ...state.scannerStatus, ...info };
+  const mode = state.scannerStatus.mode || 'loading';
+  const pct = Math.max(4, Math.min(100, Math.round((state.scannerStatus.progress ?? 0.2) * 100)));
+
+  document.querySelectorAll('[data-engine-dot]').forEach((dot) => {
+    dot.dataset.mode = mode;
+  });
+
+  const label =
+    mode === 'full-ready'
+      ? 'DINOv2 + OCR Ready'
+      : mode === 'phash-ready'
+        ? 'pHash Fast Ready'
+        : mode === 'error'
+          ? 'Offline / Manual Mode'
+          : 'Loading Scanner…';
+
+  const shortLabel =
+    mode === 'full-ready'
+      ? 'AI Ready'
+      : mode === 'phash-ready'
+        ? 'Fast Ready'
+        : mode === 'error'
+          ? 'Manual'
+          : 'Loading…';
+
+  const labelEl = document.querySelector('[data-engine-label]');
+  const shortEl = document.querySelector('[data-engine-short]');
+  const subEl = document.querySelector('[data-engine-sub]');
+  const barEl = document.querySelector('[data-engine-bar]');
+
+  if (labelEl) labelEl.textContent = label;
+  if (shortEl) shortEl.textContent = shortLabel;
+  if (subEl) subEl.textContent = state.scannerStatus.message || '';
+  if (barEl) barEl.style.width = `${mode === 'full-ready' ? 100 : pct}%`;
+
+  const modeBadge = document.getElementById('settingsEngineModeBadge');
+  const idxCountEl = document.getElementById('settingsIndexCount');
+  const modelStateEl = document.getElementById('settingsModelState');
+
+  if (modeBadge) {
+    modeBadge.textContent = label;
+    modeBadge.className = `badge ${mode === 'full-ready' ? 'badge-emerald' : mode === 'phash-ready' ? 'badge-amber' : ''}`;
+  }
+  if (idxCountEl) {
+    const count = state.scannerStatus.count || state.scannerMod?.getScannerStatus?.()?.count || 0;
+    idxCountEl.textContent = count > 0 ? count.toLocaleString() : '—';
+  }
+  if (modelStateEl) {
+    modelStateEl.textContent = mode === 'full-ready' ? 'DINOv2-small Loaded' : mode === 'phash-ready' ? 'pHash Active (ONNX Standby)' : 'Not Loaded';
+  }
+}
+
+async function bootScannerEngine() {
+  try {
+    const mod = await import('./scanner-engine.js');
+    state.scannerMod = mod;
+    const res = await mod.initScanner((info) => {
+      updateEngineUI(info);
+    });
+    const status = mod.getScannerStatus ? mod.getScannerStatus() : {};
+    updateEngineUI({
+      count: res?.count || status?.count || 0,
+      modelReady: Boolean(res?.modelReady || status?.modelReady),
+      mode: res?.mode || (res?.modelReady ? 'full-ready' : 'phash-ready'),
+      progress: res?.modelReady ? 1 : 0.75,
+      message: res?.count
+        ? `${res.count.toLocaleString()} cards indexed`
+        : 'Scanner engine ready',
+    });
+  } catch (err) {
+    console.warn('[app] scanner-engine.js unavailable or index pending:', err);
+    updateEngineUI({
+      mode: 'error',
+      progress: 0,
+      message: 'Vision index unavailable — use Manual Lookup ID',
+    });
+  }
+}
+
+// ── Tab Navigation ──────────────────────────────────────────────────────────
+
+function switchTab(tabName) {
+  state.activeTab = tabName;
+
+  document.querySelectorAll('.tab-panel').forEach((panel) => {
+    const match = panel.id === `tab-${tabName}`;
+    panel.hidden = !match;
+    panel.classList.toggle('is-active', match);
+  });
+
+  document.querySelectorAll('[data-tab]').forEach((btn) => {
+    const match = btn.dataset.tab === tabName;
+    btn.classList.toggle('is-active', match);
+    btn.setAttribute('aria-selected', String(match));
+  });
+
+  // Pause camera automatically when leaving Scan tab to save mobile battery
+  if (tabName !== 'scan' && state.camera?.active) {
+    state.camera.stop();
+    syncCameraButtonState();
+  }
+
+  if (tabName === 'portfolio') {
+    renderPortfolioTab();
+  } else if (tabName === 'condition') {
+    mountConditionLabIfNeeded();
+  } else if (tabName === 'settings') {
+    renderSettingsTab();
+    loadBenchmarks();
+  }
+}
+
+function mountConditionLabIfNeeded() {
+  if (state.conditionLabMounted) return;
+  const container = document.getElementById('conditionLabContainer');
+  if (!container) return;
+  try {
+    renderConditionLab(container, { initialTier: 'NM' });
+    state.conditionLabMounted = true;
+  } catch (err) {
+    console.error('[app] Failed to mount Condition Lab:', err);
+    container.innerHTML = `<div class="empty-inline">Could not load Condition Lab.</div>`;
+  }
+}
+
+function syncHeaderAndBadges() {
+  const summary = summarizePortfolio(state.portfolio, state.settings);
+  const formattedTotal = formatUsd(summary.totalCondAdj);
+  document.querySelectorAll('[data-header-total]').forEach((el) => {
+    el.textContent = formattedTotal;
+  });
+
+  const qCount = state.scanQueue.length;
+  document.querySelectorAll('[data-queue-badge]').forEach((el) => {
+    el.textContent = String(qCount);
+    el.hidden = qCount === 0;
+  });
+
+  const pCount = summary.totalCards;
+  document.querySelectorAll('[data-portfolio-badge]').forEach((el) => {
+    el.textContent = String(pCount);
+    el.hidden = pCount === 0;
+  });
+}
+
+// ── Camera & Batch Scan Pipeline ────────────────────────────────────────────
+
+function initCameraAndInputs() {
+  const videoEl = document.getElementById('cameraVideo');
+  const overlayEl = document.getElementById('ringOverlay');
+  const statusPillEl = document.getElementById('ringStatusPill');
+  const metricsBadgeEl = document.getElementById('ringMetricsBadge');
+  const torchBtnEl = document.getElementById('torchBtn');
+  const switchBtnEl = document.getElementById('switchCameraBtn');
+  const shutterBtnEl = document.getElementById('shutterBtn');
+  const fallbackEl = document.getElementById('cameraFallback');
+
+  state.camera = new GreenRingCamera({
+    videoEl,
+    overlayEl,
+    statusPillEl,
+    torchBtnEl,
+    switchBtnEl,
+    shutterBtnEl,
+    fallbackEl,
+    onCapture: (canvas, meta) => {
+      processInputImages([{ canvas, filename: 'camera-capture.jpg', source: meta.source, assumeSingleCard: true }]);
+    },
+    onStateChange: ({ active, metrics }) => {
+      syncCameraButtonState();
+      if (metricsBadgeEl) {
+        if (active && metrics) {
+          metricsBadgeEl.hidden = false;
+          metricsBadgeEl.textContent = `Sharp ${metrics.sharpness} · Edge ${metrics.edgeContrast} · Glare ${Math.round(metrics.glareRatio * 100)}%`;
+        } else {
+          metricsBadgeEl.hidden = true;
+        }
+      }
+    },
+  });
+
+  state.camera.setAutoCapture(Boolean(state.settings.autoCapture));
+
+  const startCameraAction = async () => {
+    await state.camera.start();
+    syncCameraButtonState();
+  };
+
+  document.getElementById('startCameraHeroBtn')?.addEventListener('click', startCameraAction);
+  document.getElementById('toggleCameraBtn')?.addEventListener('click', async () => {
+    if (state.camera.active) {
+      state.camera.stop();
+      syncCameraButtonState();
+    } else {
+      await startCameraAction();
+    }
+  });
+  torchBtnEl?.addEventListener('click', () => state.camera.toggleTorch());
+  switchBtnEl?.addEventListener('click', () => state.camera.switchCamera());
+  shutterBtnEl?.addEventListener('click', () => state.camera.captureFrame('camera-manual'));
+
+  const autoToggle = document.getElementById('autoCaptureToggle');
+  if (autoToggle) {
+    autoToggle.checked = Boolean(state.settings.autoCapture);
+    autoToggle.addEventListener('change', async () => {
+      state.settings.autoCapture = autoToggle.checked;
+      state.camera.setAutoCapture(autoToggle.checked);
+      await saveSettings(state.settings);
+      showToast(autoToggle.checked ? 'Auto-Capture enabled when ring locks green' : 'Auto-Capture disabled');
+    });
+  }
+
+  const fileInputEl = document.getElementById('batchFileInput');
+  const triggerUpload = () => fileInputEl?.click();
+  document.getElementById('uploadTriggerBtn')?.addEventListener('click', triggerUpload);
+  document.getElementById('heroUploadBtn')?.addEventListener('click', triggerUpload);
+
+  wireBatchImageInputs({
+    fileInputEl,
+    dropZoneEl: document.getElementById('dropZone'),
+    isPasteEnabled: () => state.activeTab === 'scan' && document.getElementById('searchModal')?.hidden,
+    onImages: (items) => {
+      processInputImages(items.map((it) => ({ ...it, assumeSingleCard: false })));
+    },
+  });
+}
+
+function syncCameraButtonState() {
+  const active = Boolean(state.camera?.active);
+  const btn = document.getElementById('toggleCameraBtn');
+  const label = document.getElementById('toggleCameraLabel');
+  if (btn) btn.classList.toggle('is-active', active);
+  if (label) label.textContent = active ? 'Stop' : 'Start';
+}
+
+function updateProcessingBanner(text) {
+  const banner = document.getElementById('scanProcessingBanner');
+  const textEl = document.getElementById('scanProcessingText');
+  if (!banner) return;
+  banner.hidden = state.processingCount <= 0;
+  if (text && textEl) textEl.textContent = text;
+}
+
+async function processInputImages(imageItems) {
+  if (!imageItems.length) return;
+  state.processingCount += imageItems.length;
+  updateProcessingBanner(`Detecting & identifying ${imageItems.length} photo${imageItems.length > 1 ? 's' : ''}…`);
+
+  try {
+    for (const item of imageItems) {
+      let crops = [];
+      if (state.scannerMod?.detectCardsInImage) {
+        try {
+          crops = await state.scannerMod.detectCardsInImage(item.canvas, {
+            maxCards: item.assumeSingleCard ? 1 : 9,
+            assumeSingleCard: Boolean(item.assumeSingleCard),
+          });
+        } catch (err) {
+          console.warn('[scan] detectCardsInImage failed, using full frame:', err);
+        }
+      }
+
+      if (!Array.isArray(crops) || crops.length === 0) {
+        crops = [
+          {
+            quad: null,
+            cropCanvas: item.canvas,
+            previewDataUrl: item.canvas.toDataURL('image/jpeg', 0.85),
+            confidence: 0.5,
+          },
+        ];
+      }
+
+      for (const crop of crops) {
+        let idRes = null;
+        if (state.scannerMod?.identifyCard) {
+          try {
+            idRes = await state.scannerMod.identifyCard(crop.cropCanvas, {
+              topK: 5,
+              useOcr: Boolean(state.settings.useOcr),
+            });
+          } catch (err) {
+            console.warn('[scan] identifyCard failed:', err);
+          }
+        }
+
+        const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
+        const qItem = {
+          qid: generateUid(),
+          previewDataUrl: crop.previewDataUrl || crop.cropCanvas.toDataURL('image/jpeg', 0.85),
+          cropCanvas: crop.cropCanvas,
+          candidates,
+          selectedIdx: 0,
+          lookAlikeWarning: Boolean(idRes?.lookAlikeWarning),
+          lookAlikeReason: idRes?.lookAlikeReason || null,
+          ocr: idRes?.ocr || null,
+          mode: idRes?.mode || 'manual',
+          timingsMs: idRes?.timingsMs || null,
+          finish: 'holofoil',
+          condition: 'NM',
+          qty: 1,
+          pricing: null,
+          pricingLoading: candidates.length > 0,
+          sourceLabel: item.filename || item.source || 'scan',
+        };
+
+        state.scanQueue.unshift(qItem);
+        renderScanQueue();
+        syncHeaderAndBadges();
+
+        if (candidates[0]) {
+          loadPricingForQueueItem(qItem.qid);
+        }
+      }
+      state.processingCount = Math.max(0, state.processingCount - 1);
+    }
+  } finally {
+    state.processingCount = 0;
+    updateProcessingBanner('');
+  }
+}
+
+async function loadPricingForQueueItem(qid, forceRefresh = false) {
+  const qItem = state.scanQueue.find((q) => q.qid === qid);
+  if (!qItem) return;
+  const card = qItem.candidates[qItem.selectedIdx];
+  if (!card) return;
+
+  qItem.pricingLoading = true;
+  renderScanQueue();
+
+  try {
+    const bundle = await fetchCardPricing(card, { forceRefresh });
+    const latest = state.scanQueue.find((q) => q.qid === qid);
+    if (!latest) return;
+    latest.pricing = bundle;
+    latest.pricingLoading = false;
+    if (bundle.availableFinishes?.length && !bundle.availableFinishes.includes(latest.finish)) {
+      latest.finish = bundle.defaultFinish || bundle.availableFinishes[0];
+    }
+    renderScanQueue();
+  } catch (err) {
+    console.warn('[pricing] Queue item pricing failed:', err);
+    const latest = state.scanQueue.find((q) => q.qid === qid);
+    if (latest) {
+      latest.pricingLoading = false;
+      renderScanQueue();
+    }
+  }
+}
+
+// ── Render Scan Review Queue ────────────────────────────────────────────────
+
+function renderScanQueue() {
+  const listEl = document.getElementById('scanQueueList');
+  const countPill = document.getElementById('queueCountPill');
+  const addAllBtn = document.getElementById('addAllHighConfBtn');
+  const clearBtn = document.getElementById('clearQueueBtn');
+  if (!listEl) return;
+
+  const count = state.scanQueue.length;
+  if (countPill) countPill.textContent = String(count);
+
+  const highConfCount = state.scanQueue.filter((q) => {
+    const top = q.candidates[q.selectedIdx];
+    return top && (top.score ?? 1) >= 0.75;
+  }).length;
+
+  if (addAllBtn) {
+    addAllBtn.hidden = highConfCount === 0;
+    addAllBtn.textContent = `Add High-Conf (${highConfCount})`;
+  }
+  if (clearBtn) {
+    clearBtn.hidden = count === 0;
+  }
+
+  if (count === 0) {
+    listEl.innerHTML = `
+      <div class="empty-state-card">
+        <h3>Ready to Scan</h3>
+        <p>Center a card in the green alignment ring, batch-drop binder photos, paste from clipboard (<code>Ctrl+V</code>), or search manually.</p>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="open-manual-add">+ Search Card Catalog</button>
+      </div>
+    `;
+    return;
+  }
+
+  listEl.innerHTML = state.scanQueue.map((q) => renderReviewQueueCard(q)).join('');
+}
+
+function renderReviewQueueCard(q) {
+  const card = q.candidates[q.selectedIdx] || null;
+  if (!card) {
+    return `
+      <article class="review-card" data-qid="${esc(q.qid)}">
+        <div class="review-card-top">
+          <div class="thumb-box">
+            <img src="${esc(q.previewDataUrl)}" alt="Captured card crop" />
+            <span class="thumb-tag">Crop</span>
+          </div>
+          <div class="review-meta">
+            <div class="review-header-row">
+              <h3 class="review-card-name">No Automatic Match</h3>
+              <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}">✕</button>
+            </div>
+            <p class="review-card-set">Vision index not loaded or card unreadable. Pick it manually below.</p>
+            <div class="review-badges">
+              <button class="btn btn-primary btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Search / Pick Card</button>
+            </div>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  const scorePct = Math.round((card.score ?? 1) * 100);
+  const confCls = confidenceClass(card.score ?? 1);
+  const finishes = q.pricing?.availableFinishes?.length ? q.pricing.availableFinishes : [q.finish || 'holofoil'];
+  const condDef = getConditionByCode(q.condition) || CONDITIONS[0];
+
+  const virtualItem = {
+    cardId: card.id,
+    name: card.name,
+    localId: card.localId,
+    setId: card.setId,
+    setName: card.setName,
+    finish: q.finish,
+    condition: q.condition,
+    qty: q.qty,
+    pricing: q.pricing,
+  };
+  const val = valuateItem(virtualItem, state.settings);
+  const links = buildDeepLinks(card, q.pricing, q.finish);
+
+  const ocrTag = q.ocr?.normalizedSerial
+    ? `<span class="badge">OCR #${esc(q.ocr.normalizedSerial)}</span>`
+    : '';
+  const timingTag = q.timingsMs?.total
+    ? `<span class="badge">${Math.round(q.timingsMs.total)}ms · ${esc(q.mode)}</span>`
+    : '';
+  const sourceBadge =
+    q.pricing?.sources?.tcgplayer === 'tcgcsv-fallback'
+      ? `<span class="badge badge-amber" title="Loaded from offline TCGCSV fallback snapshot">TCGCSV Fallback</span>`
+      : q.pricing?.sources?.tcgplayer === 'tcgdex-live'
+        ? `<span class="badge badge-emerald">TCGdex Live</span>`
+        : '';
+  const spreadBadge = val.spreadWarning
+    ? `<span class="badge badge-danger" title="TCGplayer Market is ${val.spreadRatio}x Cardmarket USD Trend — possible buyout spike">⚠ Buyout Spread ${val.spreadRatio}×</span>`
+    : '';
+
+  const altPillsHtml =
+    q.candidates.length > 1
+      ? `<div class="alt-matches-row">
+          <span class="field-label">Top Matches:</span>
+          ${q.candidates
+            .slice(0, 3)
+            .map(
+              (cand, idx) => `
+              <button class="alt-pill ${idx === q.selectedIdx ? 'is-selected' : ''}" type="button" data-qaction="select-alt" data-qid="${esc(q.qid)}" data-alt-idx="${idx}">
+                #${idx + 1} ${esc(cand.name)} ${esc(formatSerial(cand.localId, cand.setOfficial))} (${Math.round((cand.score ?? 1) * 100)}%)
+              </button>
+            `
+            )
+            .join('')}
+        </div>`
+      : '';
+
+  const lookAlikeHtml = q.lookAlikeWarning
+    ? `<div class="lookalike-banner" role="alert">
+        <span>⚠️</span>
+        <div>
+          <strong>Look-Alike Print Detected:</strong> ${esc(q.lookAlikeReason || 'Multiple prints share similar artwork. Double-check the bottom card number and set symbol!')}
+        </div>
+      </div>`
+    : '';
+
+  return `
+    <article class="review-card" data-qid="${esc(q.qid)}">
+      <div class="review-card-top">
+        <div class="review-compare-thumbs">
+          <div class="thumb-box">
+            <img src="${esc(q.previewDataUrl)}" alt="Your photo crop" />
+            <span class="thumb-tag">Scan</span>
+          </div>
+          <div class="thumb-box">
+            <img src="${esc(cardImageUrl(card.imageBase, 'low'))}" alt="${esc(card.name)}" onerror="this.src='assets/icon.svg'" />
+            <span class="thumb-tag">Match</span>
+          </div>
+        </div>
+
+        <div class="review-meta">
+          <div class="review-header-row">
+            <div>
+              <h3 class="review-card-name">${esc(card.name)} <span class="muted-note">${esc(formatSerial(card.localId, card.setOfficial))}</span></h3>
+              <div class="review-card-set">${esc(card.setName || card.setId)} · <code>${esc(card.id)}</code></div>
+            </div>
+            <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}" title="Dismiss">✕</button>
+          </div>
+
+          <div class="review-badges">
+            <span class="badge ${confCls}">${scorePct}% match</span>
+            ${ocrTag}
+            ${timingTag}
+            ${sourceBadge}
+            ${spreadBadge}
+          </div>
+        </div>
+      </div>
+
+      ${lookAlikeHtml}
+      ${altPillsHtml}
+
+      <div class="review-controls-grid">
+        <div class="field-group">
+          <label class="field-label" for="finish-${esc(q.qid)}">Finish</label>
+          <select id="finish-${esc(q.qid)}" class="select-input" data-qaction="change-finish" data-qid="${esc(q.qid)}">
+            ${finishes
+              .map(
+                (f) => `<option value="${esc(f)}" ${f === q.finish ? 'selected' : ''}>${esc(formatFinishLabel(f))}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">Condition</span>
+          <button class="cond-btn" type="button" data-qaction="compare-cond" data-qid="${esc(q.qid)}" title="Open side-by-side Condition Comparator">
+            <span style="display:inline-flex;align-items:center;gap:6px;">
+              <span class="cond-dot" style="background:${esc(condDef.color)}"></span>
+              ${esc(condDef.code)} (${Math.round((state.settings.conditionMultipliers[condDef.code] ?? 1) * 100)}%)
+            </span>
+            <span style="font-size:0.7rem;color:var(--text-secondary)">Lab ▸</span>
+          </button>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">Qty</span>
+          <div class="qty-stepper">
+            <button type="button" data-qaction="qty-dec" data-qid="${esc(q.qid)}" aria-label="Decrease quantity">−</button>
+            <span>${q.qty}</span>
+            <button type="button" data-qaction="qty-inc" data-qid="${esc(q.qid)}" aria-label="Increase quantity">+</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="price-waterfall">
+        <div class="wf-cell">
+          <span class="wf-label">Market</span>
+          <strong class="wf-val">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalMarket) : '—'}</strong>
+        </div>
+        <div class="wf-cell">
+          <span class="wf-label">Cond-Adj</span>
+          <strong class="wf-val">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCondAdj) : '—'}</strong>
+        </div>
+        <div class="wf-cell">
+          <span class="wf-label">Cash</span>
+          <strong class="wf-val emerald">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCash) : '—'}</strong>
+        </div>
+        <div class="wf-cell">
+          <span class="wf-label">Credit</span>
+          <strong class="wf-val">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCredit) : '—'}</strong>
+        </div>
+      </div>
+
+      <div class="review-footer-row">
+        <div class="deep-links-row">
+          <a class="deep-link" href="${esc(links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
+          <a class="deep-link" href="${esc(links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
+          <a class="deep-link" href="${esc(links.priceCharting)}" target="_blank" rel="noopener noreferrer">PriceCharting ↗</a>
+          <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Override Card</button>
+        </div>
+
+        <button class="btn btn-primary btn-sm" type="button" data-qaction="add-to-portfolio" data-qid="${esc(q.qid)}">
+          + Add to Portfolio
+        </button>
+      </div>
+    </article>
+  `;
+}
+
+async function commitQueueItemToPortfolio(qid) {
+  const idx = state.scanQueue.findIndex((q) => q.qid === qid);
+  if (idx === -1) return false;
+  const q = state.scanQueue[idx];
+  const card = q.candidates[q.selectedIdx];
+  if (!card) return false;
+
+  await addOrMergePortfolioItem({
+    cardId: card.id,
+    name: card.name,
+    localId: card.localId,
+    setId: card.setId,
+    setName: card.setName,
+    setOfficial: card.setOfficial ?? null,
+    imageBase: card.imageBase || '',
+    finish: q.finish,
+    availableFinishes: q.pricing?.availableFinishes?.length ? q.pricing.availableFinishes : [q.finish],
+    condition: q.condition,
+    qty: q.qty,
+    pricing: q.pricing,
+  });
+
+  state.scanQueue.splice(idx, 1);
+  await reloadPortfolioAndSnapshot();
+  renderScanQueue();
+  showToast(`Added ${q.qty}× ${card.name} (${q.condition}) to Portfolio`, 'success');
+  return true;
+}
+
+async function commitAllHighConfidence() {
+  const highIds = state.scanQueue
+    .filter((q) => {
+      const top = q.candidates[q.selectedIdx];
+      return top && (top.score ?? 1) >= 0.75;
+    })
+    .map((q) => q.qid);
+
+  let added = 0;
+  for (const qid of highIds) {
+    const ok = await commitQueueItemToPortfolio(qid);
+    if (ok) added += 1;
+  }
+  if (added > 0) {
+    showToast(`Added ${added} high-confidence cards to Portfolio`, 'success');
+  }
+}
+
+// ── Portfolio Rendering & Actions ───────────────────────────────────────────
+
+async function reloadPortfolioAndSnapshot() {
+  state.portfolio = await getPortfolioItems();
+  const summary = summarizePortfolio(state.portfolio, state.settings);
+  if (state.portfolio.length > 0) {
+    await recordSnapshot({
+      marketTotal: summary.totalCondAdj,
+      cashTotal: summary.totalCash,
+      creditTotal: summary.totalCredit,
+      cardCount: summary.totalCards,
+      uniqueCount: summary.uniqueCards,
+    });
+  }
+  state.snapshots = await getSnapshots();
+  syncHeaderAndBadges();
+  if (state.activeTab === 'portfolio') {
+    renderPortfolioTab();
+  }
+}
+
+function renderPortfolioTab() {
+  const summary = summarizePortfolio(state.portfolio, state.settings);
+  const presets = state.settings.presets || DEFAULT_SETTINGS.presets;
+  const activePreset = presets[state.settings.activePresetId] || presets.lgs_cash;
+
+  // KPIs
+  document.getElementById('kpiMarket').textContent = formatUsd(summary.totalCondAdj);
+  document.getElementById('kpiMarketSub').textContent = `NM basis: ${formatUsd(summary.totalMarket)}`;
+  document.getElementById('kpiCash').textContent = formatUsd(summary.totalCash);
+  document.getElementById('kpiCashSub').textContent = `${presets.lgs_cash.label} · ${describePreset(presets.lgs_cash)}`;
+  document.getElementById('kpiCredit').textContent = formatUsd(summary.totalCredit);
+  document.getElementById('kpiCreditSub').textContent = `${presets.lgs_credit.label} · ${describePreset(presets.lgs_credit)}`;
+  document.getElementById('kpiCount').textContent = String(summary.totalCards);
+  document.getElementById('kpiCountSub').textContent =
+    `${summary.uniqueCards} unique${summary.spreadWarningCount ? ` · ⚠ ${summary.spreadWarningCount} spread` : ''}`;
+
+  // Sparkline
+  const sparkEl = document.getElementById('portfolioSparkline');
+  if (sparkEl) {
+    sparkEl.innerHTML = buildSparklineSvg(state.snapshots, {
+      currentMarket: summary.totalCondAdj,
+    });
+  }
+
+  // Basis & Platform Pills
+  const basisSelect = document.getElementById('portfolioBasisSelect');
+  if (basisSelect) basisSelect.value = state.settings.basisMode || 'blendedAvg';
+
+  const platformPills = document.getElementById('portfolioPlatformPills');
+  if (platformPills) {
+    platformPills.innerHTML = PLATFORM_DEFINITIONS.map((p) => {
+      const on = Boolean(state.settings.activePlatforms?.[p.key]);
+      return `<button class="toggle-chip ${on ? 'is-active' : ''}" type="button" data-platform-toggle="${esc(p.key)}">${esc(p.shortLabel)}</button>`;
+    }).join('');
+  }
+
+  // Haircut Preset Pills
+  const presetHint = document.getElementById('activePresetHint');
+  if (presetHint) presetHint.textContent = `${describePreset(activePreset)} → ${formatUsd(summary.totalActivePayout)}`;
+
+  const presetPills = document.getElementById('portfolioPresetPills');
+  if (presetPills) {
+    presetPills.innerHTML = Object.values(presets)
+      .map((preset) => {
+        const on = preset.id === state.settings.activePresetId;
+        return `<button class="toggle-chip ${on ? 'is-active' : ''}" type="button" data-preset-select="${esc(preset.id)}">${esc(preset.label)}</button>`;
+      })
+      .join('');
+  }
+
+  // List
+  const listEl = document.getElementById('portfolioList');
+  if (!listEl) return;
+
+  if (state.portfolio.length === 0) {
+    listEl.innerHTML = `
+      <div class="empty-state-card">
+        <h3>Your Portfolio is Empty</h3>
+        <p>Scan cards on the Scan tab, batch-upload binder photos, or add a card manually to see live market value, cash payout, and store credit waterfalls.</p>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" type="button" data-action="go-scan">Open Scanner</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-action="open-manual-add">+ Add Card Manually</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const rows = filterAndSortItems(state.portfolio, state.settings, state.filters);
+  if (rows.length === 0) {
+    listEl.innerHTML = `<div class="empty-inline">No cards match the current search/filter criteria.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = rows.map(({ item, val }) => renderPortfolioRow(item, val, activePreset)).join('');
+}
+
+function renderPortfolioRow(item, val, activePreset) {
+  const finishes = item.availableFinishes?.length ? item.availableFinishes : [item.finish || 'holofoil'];
+  const condDef = getConditionByCode(item.condition) || CONDITIONS[0];
+  const links = buildDeepLinks(item, item.pricing, item.finish);
+
+  const spreadChip = val.spreadWarning
+    ? `<span class="badge badge-danger" title="TCGplayer Market is ${val.spreadRatio}x Cardmarket USD Trend">⚠ ${val.spreadRatio}×</span>`
+    : '';
+  const srcChip =
+    val.sources?.tcgplayer === 'tcgcsv-fallback'
+      ? `<span class="badge badge-amber">Fallback</span>`
+      : val.usedJustTcgCondition
+        ? `<span class="badge badge-emerald">JustTCG</span>`
+        : '';
+
+  return `
+    <article class="portfolio-item-card" data-uid="${esc(item.uid)}">
+      <img class="pf-thumb" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg'" loading="lazy" />
+
+      <div class="pf-identity">
+        <div class="pf-name">
+          <span>${esc(item.name)}</span>
+          <span class="muted-note">${esc(formatSerial(item.localId, item.setOfficial))}</span>
+          ${spreadChip}
+          ${srcChip}
+        </div>
+        <div class="pf-set">${esc(item.setName || item.setId)} · <code>${esc(item.cardId)}</code></div>
+        <div class="deep-links-row" style="margin-top:6px;">
+          <a class="deep-link" href="${esc(links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
+          <a class="deep-link" href="${esc(links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
+          <a class="deep-link" href="${esc(links.priceCharting)}" target="_blank" rel="noopener noreferrer">PriceCharting ↗</a>
+        </div>
+      </div>
+
+      <div class="pf-inline-controls">
+        <select class="mini-select" data-pfaction="finish" data-uid="${esc(item.uid)}" aria-label="Finish">
+          ${finishes
+            .map((f) => `<option value="${esc(f)}" ${f === item.finish ? 'selected' : ''}>${esc(formatFinishLabel(f))}</option>`)
+            .join('')}
+        </select>
+
+        <button class="cond-btn" style="min-height:30px;padding:0 8px;font-size:0.75rem;" type="button" data-pfaction="compare-cond" data-uid="${esc(item.uid)}" title="Inspect & update condition in Condition Comparator">
+          <span class="cond-dot" style="background:${esc(condDef.color)}"></span>
+          ${esc(condDef.code)}
+        </button>
+
+        <div class="qty-stepper" style="height:30px;">
+          <button type="button" data-pfaction="qty-dec" data-uid="${esc(item.uid)}" aria-label="Decrease quantity">−</button>
+          <span>${item.qty}</span>
+          <button type="button" data-pfaction="qty-inc" data-uid="${esc(item.uid)}" aria-label="Increase quantity">+</button>
+        </div>
+      </div>
+
+      <div class="pf-prices">
+        <div class="pf-price-col">
+          <span>Cond-Adj</span>
+          <strong>${val.hasPrice ? formatUsd(val.totalCondAdj) : '—'}</strong>
+        </div>
+        <div class="pf-price-col">
+          <span>${esc(activePreset.label.split(' ')[0])} Out</span>
+          <strong class="accent-text">${val.hasPrice ? formatUsd(val.totalActivePayout) : '—'}</strong>
+        </div>
+        <div class="pf-price-col">
+          <span>Credit</span>
+          <strong>${val.hasPrice ? formatUsd(val.totalCredit) : '—'}</strong>
+        </div>
+      </div>
+
+      <div class="pf-actions">
+        <button class="btn btn-ghost btn-sm" type="button" data-pfaction="refresh" data-uid="${esc(item.uid)}" title="Refresh live pricing">↻</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-pfaction="delete" data-uid="${esc(item.uid)}" title="Remove from portfolio">✕</button>
+      </div>
+    </article>
+  `;
+}
+
+async function refreshAllPortfolioPrices() {
+  if (!state.portfolio.length) return;
+  const btn = document.getElementById('refreshAllPricesBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Refreshing…';
+  }
+  let okCount = 0;
+  try {
+    for (let i = 0; i < state.portfolio.length; i++) {
+      const item = state.portfolio[i];
+      if (btn) btn.textContent = `Refreshing ${i + 1}/${state.portfolio.length}…`;
+      try {
+        const bundle = await fetchCardPricing(
+          { id: item.cardId, name: item.name, localId: item.localId, setName: item.setName },
+          { forceRefresh: true }
+        );
+        await savePortfolioItem({
+          ...item,
+          pricing: bundle,
+          availableFinishes: bundle.availableFinishes?.length ? bundle.availableFinishes : item.availableFinishes,
+        });
+        okCount += 1;
+      } catch (err) {
+        console.warn('[portfolio] Refresh failed for', item.cardId, err);
+      }
+    }
+    await reloadPortfolioAndSnapshot();
+    showToast(`Refreshed live pricing for ${okCount} card${okCount === 1 ? '' : 's'}`, 'success');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Refresh Prices';
+    }
+  }
+}
+
+// ── Benchmarks & Settings Rendering ─────────────────────────────────────────
+
+async function loadBenchmarks() {
+  const host = document.getElementById('benchmarksContent');
+  if (!host) return;
+
+  try {
+    const resp = await fetch(`./data/benchmark-summary.json?ts=${Date.now()}`);
+    if (!resp.ok) {
+      host.innerHTML = `<div class="empty-inline">Benchmark summary (<code>docs/data/benchmark-summary.json</code>) is not yet populated. Run the wild &amp; synthetic evaluation harness to display live accuracy curves here.</div>`;
+      return;
+    }
+    const data = await resp.json();
+    const rounds = Array.isArray(data?.rounds) ? data.rounds : [];
+    if (rounds.length === 0) {
+      host.innerHTML = `<div class="empty-inline">Benchmark file loaded, but no evaluation rounds have been recorded yet.</div>`;
+      return;
+    }
+
+    const latest = rounds[rounds.length - 1];
+    const wild = latest.real_wild || {};
+    const syn = latest.synthetic_stress || {};
+
+    const pct = (num, den) => {
+      if (num == null) return '—';
+      if (den && den > 0 && num <= den && num > 1) return `${((num / den) * 100).toFixed(1)}%`;
+      if (num >= 0 && num <= 1 && (!den || den === 0 || num <= 1)) {
+        // Handle fractional ratios (0.85 -> 85.0%) vs integer counts when den > 0
+        if (den && den > 1 && Number.isInteger(num)) return `${((num / den) * 100).toFixed(1)}%`;
+        return `${(num * 100).toFixed(1)}%`;
+      }
+      return `${Number(num).toFixed(1)}%`;
+    };
+
+    const rawPctVal = (num, den) => {
+      if (num == null) return 0;
+      if (den && den > 0 && num <= den && (num > 1 || Number.isInteger(num) && den > 1)) {
+        return Math.min(100, (num / den) * 100);
+      }
+      return num <= 1 ? Math.min(100, num * 100) : Math.min(100, num);
+    };
+
+    const tagChips = wild.byTag && typeof wild.byTag === 'object'
+      ? Object.entries(wild.byTag)
+          .map(([tag, info]) => {
+            const labelVal = typeof info === 'object' && info !== null
+              ? `${pct(info.top1, info.total)} (${info.total ?? '?'})`
+              : String(info);
+            return `<span class="badge">${esc(tag)}: ${esc(labelVal)}</span>`;
+          })
+          .join('')
+      : '';
+
+    const chartSvg = buildBenchmarkChartSvg(rounds, rawPctVal);
+
+    host.innerHTML = `
+      <div class="bench-split-grid">
+        <div class="bench-track-card wild">
+          <div class="bench-track-head">
+            <strong>Real-World Wild Photos</strong>
+            <span class="badge badge-emerald">${esc(latest.label || `Round ${latest.round}`)}</span>
+          </div>
+          <div class="bench-metrics-grid">
+            <div class="bench-metric"><span>Top-1 Acc</span><strong class="accent-text">${pct(wild.top1, wild.total)}</strong></div>
+            <div class="bench-metric"><span>Top-3 Acc</span><strong>${pct(wild.top3, wild.total)}</strong></div>
+            <div class="bench-metric"><span>Top-5 Acc</span><strong>${pct(wild.top5, wild.total)}</strong></div>
+            <div class="bench-metric"><span>Serial Exact</span><strong>${pct(wild.serialExact, wild.total)}</strong></div>
+            <div class="bench-metric"><span>Median Latency</span><strong>${wild.medianLatencyMs ? `${Math.round(wild.medianLatencyMs)} ms` : '—'}</strong></div>
+            <div class="bench-metric"><span>Wild Photos</span><strong>${wild.total ?? 0}</strong></div>
+          </div>
+          ${tagChips ? `<div class="bench-tag-chips">${tagChips}</div>` : ''}
+        </div>
+
+        <div class="bench-track-card synthetic">
+          <div class="bench-track-head">
+            <strong>Synthetic Stress Suite</strong>
+            <span class="badge">Isolated Stress Track</span>
+          </div>
+          <div class="bench-metrics-grid">
+            <div class="bench-metric"><span>Top-1 Acc</span><strong>${pct(syn.top1, syn.total)}</strong></div>
+            <div class="bench-metric"><span>Top-3 Acc</span><strong>${pct(syn.top3, syn.total)}</strong></div>
+            <div class="bench-metric"><span>Look-Alike Top-1</span><strong>${pct(syn.lookAlikeTop1, syn.lookAlikeTotal)}</strong></div>
+            <div class="bench-metric"><span>Multi Recall</span><strong>${pct(syn.multiCardRecall, 0)}</strong></div>
+            <div class="bench-metric"><span>Multi Precision</span><strong>${pct(syn.multiCardPrecision, 0)}</strong></div>
+            <div class="bench-metric"><span>Stress Cases</span><strong>${syn.total ?? 0}</strong></div>
+          </div>
+        </div>
+      </div>
+
+      ${chartSvg}
+
+      <div class="bench-table-wrap">
+        <table class="bench-table">
+          <thead>
+            <tr>
+              <th>Round</th>
+              <th>Changes</th>
+              <th>Wild Top-1</th>
+              <th>Wild Top-3</th>
+              <th>Wild Serial</th>
+              <th>Wild Lat.</th>
+              <th>Synth Top-1</th>
+              <th>Look-Alike</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rounds
+              .map((r) => {
+                const rw = r.real_wild || {};
+                const sy = r.synthetic_stress || {};
+                return `
+                  <tr>
+                    <td><strong>${esc(r.label || `R${r.round}`)}</strong></td>
+                    <td>${esc(r.changes || '—')}</td>
+                    <td class="accent-text"><strong>${pct(rw.top1, rw.total)}</strong></td>
+                    <td>${pct(rw.top3, rw.total)}</td>
+                    <td>${pct(rw.serialExact, rw.total)}</td>
+                    <td>${rw.medianLatencyMs ? `${Math.round(rw.medianLatencyMs)}ms` : '—'}</td>
+                    <td>${pct(sy.top1, sy.total)}</td>
+                    <td>${pct(sy.lookAlikeTop1, sy.lookAlikeTotal)}</td>
+                  </tr>
+                `;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+
+      ${
+        Array.isArray(data.notes) && data.notes.length
+          ? `<ul class="muted-note" style="margin-top:10px;padding-left:18px;">${data.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`
+          : ''
+      }
+      <div class="muted-note" style="margin-top:8px;">Updated: ${esc(data.updatedAt || '—')}</div>
+    `;
+  } catch (err) {
+    console.warn('[benchmarks] Failed to load:', err);
+    host.innerHTML = `<div class="empty-inline">Benchmark summary not yet available.</div>`;
+  }
+}
+
+function buildBenchmarkChartSvg(rounds, rawPctVal) {
+  const w = 640;
+  const h = 150;
+  const padL = 36;
+  const padB = 26;
+  const padT = 16;
+  const chartW = w - padL - 16;
+  const chartH = h - padT - padB;
+  const groupW = chartW / Math.max(1, rounds.length);
+  const barW = Math.min(26, groupW * 0.24);
+
+  const bars = rounds
+    .map((r, i) => {
+      const cx = padL + i * groupW + groupW / 2;
+      const wildTop1 = rawPctVal(r.real_wild?.top1, r.real_wild?.total);
+      const synTop1 = rawPctVal(r.synthetic_stress?.top1, r.synthetic_stress?.total);
+      const lookTop1 = rawPctVal(r.synthetic_stress?.lookAlikeTop1, r.synthetic_stress?.lookAlikeTotal);
+
+      const h1 = (wildTop1 / 100) * chartH;
+      const h2 = (synTop1 / 100) * chartH;
+      const h3 = (lookTop1 / 100) * chartH;
+      const yBase = padT + chartH;
+
+      return `
+        <rect x="${(cx - barW * 1.6).toFixed(1)}" y="${(yBase - h1).toFixed(1)}" width="${barW.toFixed(1)}" height="${h1.toFixed(1)}" rx="3" fill="#10b981"><title>Wild Top-1: ${wildTop1.toFixed(1)}%</title></rect>
+        <rect x="${(cx - barW * 0.5).toFixed(1)}" y="${(yBase - h2).toFixed(1)}" width="${barW.toFixed(1)}" height="${h2.toFixed(1)}" rx="3" fill="#38bdf8"><title>Synthetic Top-1: ${synTop1.toFixed(1)}%</title></rect>
+        <rect x="${(cx + barW * 0.6).toFixed(1)}" y="${(yBase - h3).toFixed(1)}" width="${barW.toFixed(1)}" height="${h3.toFixed(1)}" rx="3" fill="#f59e0b"><title>Look-Alike Top-1: ${lookTop1.toFixed(1)}%</title></rect>
+        <text x="${cx.toFixed(1)}" y="${h - 8}" text-anchor="middle" fill="#94a3b8" font-size="11">R${esc(r.round ?? i + 1)}</text>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="bench-chart-wrap">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.74rem;color:var(--text-secondary);">
+        <strong>Accuracy Progression by Round</strong>
+        <span style="display:inline-flex;gap:10px;">
+          <span style="color:#10b981;">■ Wild Top-1</span>
+          <span style="color:#38bdf8;">■ Synthetic Top-1</span>
+          <span style="color:#f59e0b;">■ Look-Alike Top-1</span>
+        </span>
+      </div>
+      <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:140px;display:block;" role="img" aria-label="Benchmark accuracy progression">
+        <line x1="${padL}" y1="${padT}" x2="${w - 16}" y2="${padT}" stroke="rgba(148,163,184,0.14)" stroke-dasharray="3 3"/>
+        <line x1="${padL}" y1="${padT + chartH / 2}" x2="${w - 16}" y2="${padT + chartH / 2}" stroke="rgba(148,163,184,0.14)" stroke-dasharray="3 3"/>
+        <line x1="${padL}" y1="${padT + chartH}" x2="${w - 16}" y2="${padT + chartH}" stroke="rgba(148,163,184,0.28)"/>
+        <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="#94a3b8" font-size="10">100%</text>
+        <text x="${padL - 6}" y="${padT + chartH / 2 + 4}" text-anchor="end" fill="#94a3b8" font-size="10">50%</text>
+        <text x="${padL - 6}" y="${padT + chartH + 3}" text-anchor="end" fill="#94a3b8" font-size="10">0%</text>
+        ${bars}
+      </svg>
+    </div>
+  `;
+}
+
+function renderSettingsTab() {
+  document.getElementById('settingsFxRate').textContent = `$${Number(state.eurToUsd || 1.08).toFixed(3)}`;
+  const useOcrCheck = document.getElementById('settingsUseOcrCheck');
+  if (useOcrCheck) useOcrCheck.checked = Boolean(state.settings.useOcr);
+
+  // Condition Multipliers Editor
+  const multHost = document.getElementById('conditionMultipliersEditor');
+  if (multHost) {
+    multHost.innerHTML = CONDITIONS.map((c) => {
+      const pct = Math.round((state.settings.conditionMultipliers[c.code] ?? c.defaultMultiplier) * 100);
+      return `
+        <div class="mult-box">
+          <label for="mult-${esc(c.code)}">
+            <span class="cond-dot" style="background:${esc(c.color)}"></span>
+            ${esc(c.code)} · ${esc(c.shortLabel)}
+          </label>
+          <div class="mult-input-wrap">
+            <input id="mult-${esc(c.code)}" class="text-input" type="number" min="5" max="150" step="1" value="${pct}" data-mult-code="${esc(c.code)}" />
+            <span class="muted-note">%</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Presets Editor
+  const presetsHost = document.getElementById('presetsEditor');
+  if (presetsHost) {
+    const p = state.settings.presets;
+    const tiers = p.tiered_wholesaler?.tiers || DEFAULT_SETTINGS.presets.tiered_wholesaler.tiers;
+
+    presetsHost.innerHTML = `
+      <div class="preset-edit-row">
+        <div><strong>LGS Cash</strong><div class="muted-note">Rate % &amp; optional flat fee ($)</div></div>
+        <input class="text-input" type="number" min="1" max="100" step="1" value="${Math.round((p.lgs_cash.rate || 0.6) * 100)}" data-preset-rate="lgs_cash" aria-label="LGS Cash percent" />
+        <input class="text-input" type="number" min="0" max="50" step="0.25" value="${Number(p.lgs_cash.flatFee || 0)}" data-preset-fee="lgs_cash" aria-label="LGS Cash fee" />
+      </div>
+      <div class="preset-edit-row">
+        <div><strong>LGS Store Credit</strong><div class="muted-note">Rate % &amp; optional flat fee ($)</div></div>
+        <input class="text-input" type="number" min="1" max="100" step="1" value="${Math.round((p.lgs_credit.rate || 0.75) * 100)}" data-preset-rate="lgs_credit" aria-label="LGS Credit percent" />
+        <input class="text-input" type="number" min="0" max="50" step="0.25" value="${Number(p.lgs_credit.flatFee || 0)}" data-preset-fee="lgs_credit" aria-label="LGS Credit fee" />
+      </div>
+      <div class="preset-edit-row">
+        <div><strong>Online Net</strong><div class="muted-note">Net % after fees &amp; shipping ($)</div></div>
+        <input class="text-input" type="number" min="1" max="100" step="1" value="${Math.round((p.online_net.rate || 0.87) * 100)}" data-preset-rate="online_net" aria-label="Online Net percent" />
+        <input class="text-input" type="number" min="0" max="50" step="0.25" value="${Number(p.online_net.flatFee || 1.25)}" data-preset-fee="online_net" aria-label="Online Net flat shipping" />
+      </div>
+
+      <div class="tier-table">
+        <strong style="font-size:0.82rem;margin-bottom:4px;">Tiered Wholesaler Rules</strong>
+        ${tiers
+          .map((t, idx) => {
+            const isLast = idx === tiers.length - 1;
+            const prevMax = idx > 0 ? tiers[idx - 1].max : 0;
+            const label = idx === 0 ? `Under $${t.max}` : isLast ? `$${prevMax}+` : `$${prevMax} – $${t.max}`;
+            return `
+              <div class="tier-row">
+                <span>${esc(label)}</span>
+                ${
+                  isLast
+                    ? `<span class="muted-note">No upper cap</span>`
+                    : `<input class="text-input" type="number" min="1" max="10000" step="1" value="${t.max}" data-tier-max="${idx}" aria-label="Tier ${idx + 1} max USD" />`
+                }
+                <input class="text-input" type="number" min="1" max="100" step="1" value="${Math.round((t.rate || 0) * 100)}" data-tier-rate="${idx}" aria-label="Tier ${idx + 1} rate percent" />
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  }
+
+  // Platform Checkboxes
+  const platHost = document.getElementById('settingsPlatformCheckboxes');
+  if (platHost) {
+    platHost.innerHTML = PLATFORM_DEFINITIONS.map((p) => {
+      const checked = Boolean(state.settings.activePlatforms?.[p.key]);
+      return `
+        <label class="checkbox-row">
+          <input type="checkbox" ${checked ? 'checked' : ''} data-settings-platform="${esc(p.key)}" />
+          <span>${esc(p.label)}</span>
+        </label>
+      `;
+    }).join('');
+  }
+
+  // JustTCG API Key
+  const keyInput = document.getElementById('justTcgKeyInput');
+  if (keyInput) {
+    keyInput.value = getJustTcgApiKey();
+  }
+}
+
+// ── Manual Serial / Card Search Modal ───────────────────────────────────────
+
+function openSearchModal(targetQid = null) {
+  state.searchModalTargetQid = targetQid;
+  const modal = document.getElementById('searchModal');
+  const title = document.getElementById('searchModalTitle');
+  const input = document.getElementById('catalogSearchInput');
+  const results = document.getElementById('catalogSearchResults');
+  const meta = document.getElementById('catalogSearchMeta');
+
+  if (!modal) return;
+  title.textContent = targetQid ? 'Override Matched Card' : 'Add Card from Catalog';
+  input.value = '';
+  results.innerHTML = '';
+  meta.textContent = 'Type a name, serial number (e.g. BW38, 51/99, 199), or exact TCGdex ID (e.g. bwp-BW38).';
+  modal.hidden = false;
+  window.setTimeout(() => input.focus(), 40);
+}
+
+function closeSearchModal() {
+  const modal = document.getElementById('searchModal');
+  if (modal) modal.hidden = true;
+  state.searchModalTargetQid = null;
+}
+
+function runCatalogSearch(rawQuery) {
+  const q = String(rawQuery || '').trim();
+  const resultsEl = document.getElementById('catalogSearchResults');
+  const metaEl = document.getElementById('catalogSearchMeta');
+  if (!resultsEl || !metaEl) return;
+
+  if (q.length < 2) {
+    resultsEl.innerHTML = '';
+    metaEl.textContent = 'Type at least 2 characters to search the offline catalog.';
+    return;
+  }
+
+  let matches = [];
+  if (state.scannerMod?.searchCatalog) {
+    try {
+      matches = state.scannerMod.searchCatalog(q, 25) || [];
+    } catch (err) {
+      console.warn('[search] searchCatalog error:', err);
+    }
+  }
+
+  if (!matches.length) {
+    metaEl.textContent = 'No local catalog hits. You can also click "Lookup ID" to fetch any TCGdex ID live (e.g. bwp-BW38, bw4-51, base1-4).';
+    resultsEl.innerHTML = '';
+    return;
+  }
+
+  metaEl.textContent = `Showing ${matches.length} result${matches.length === 1 ? '' : 's'}`;
+  resultsEl.innerHTML = matches
+    .map(
+      (c, idx) => `
+      <button class="search-result-btn" type="button" data-pick-idx="${idx}">
+        <img src="${esc(cardImageUrl(c.imageBase, 'low'))}" alt="" onerror="this.src='assets/icon.svg'" loading="lazy" />
+        <div>
+          <div class="search-result-title">${esc(c.name)} <span class="muted-note">${esc(formatSerial(c.localId, c.setOfficial))}</span></div>
+          <div class="search-result-sub">${esc(c.setName || c.setId)} · <code>${esc(c.id)}</code></div>
+        </div>
+      </button>
+    `
+    )
+    .join('');
+
+  // Store temp results for click lookup
+  resultsEl._matches = matches;
+}
+
+async function lookupDirectTcgdexId(rawId) {
+  const cardId = String(rawId || '').trim();
+  if (!cardId) {
+    showToast('Enter a TCGdex card ID like bwp-BW38 or bw4-51', 'warning');
+    return;
+  }
+  const metaEl = document.getElementById('catalogSearchMeta');
+  if (metaEl) metaEl.textContent = `Looking up ${cardId} on TCGdex…`;
+  try {
+    const resp = await fetch(`https://api.tcgdex.net/v2/en/cards/${encodeURIComponent(cardId)}`, { mode: 'cors' });
+    if (!resp.ok) {
+      if (metaEl) metaEl.textContent = `Card ID "${cardId}" not found on TCGdex (HTTP ${resp.status}).`;
+      return;
+    }
+    const d = await resp.json();
+    const card = {
+      id: d.id,
+      name: d.name,
+      localId: d.localId,
+      setId: d.set?.id || '',
+      setName: d.set?.name || '',
+      setOfficial: d.set?.cardCount?.official ?? null,
+      imageBase: d.image || '',
+      score: 1.0,
+    };
+    await applyPickedCatalogCard(card);
+  } catch (err) {
+    if (metaEl) metaEl.textContent = `TCGdex lookup failed: ${err?.message || 'network error'}`;
+  }
+}
+
+async function applyPickedCatalogCard(card) {
+  const targetQid = state.searchModalTargetQid;
+  closeSearchModal();
+
+  if (targetQid) {
+    const qItem = state.scanQueue.find((q) => q.qid === targetQid);
+    if (qItem) {
+      const normalized = { ...card, score: 1.0 };
+      const existingIdx = qItem.candidates.findIndex((c) => c.id === card.id);
+      if (existingIdx >= 0) {
+        qItem.selectedIdx = existingIdx;
+      } else {
+        qItem.candidates.unshift(normalized);
+        qItem.selectedIdx = 0;
+      }
+      qItem.lookAlikeWarning = false;
+      qItem.lookAlikeReason = null;
+      renderScanQueue();
+      await loadPricingForQueueItem(qItem.qid);
+      showToast(`Updated match to ${card.name} (${card.id})`, 'success');
+      return;
+    }
+  }
+
+  // Add to Review Queue (on Scan tab) or directly to Portfolio (on Portfolio tab)
+  if (state.activeTab === 'scan') {
+    const qItem = {
+      qid: generateUid(),
+      previewDataUrl: cardImageUrl(card.imageBase, 'low'),
+      cropCanvas: null,
+      candidates: [{ ...card, score: 1.0 }],
+      selectedIdx: 0,
+      lookAlikeWarning: false,
+      lookAlikeReason: null,
+      ocr: null,
+      mode: 'manual',
+      timingsMs: null,
+      finish: 'holofoil',
+      condition: 'NM',
+      qty: 1,
+      pricing: null,
+      pricingLoading: true,
+      sourceLabel: 'manual',
+    };
+    state.scanQueue.unshift(qItem);
+    renderScanQueue();
+    syncHeaderAndBadges();
+    await loadPricingForQueueItem(qItem.qid);
+  } else {
+    showToast(`Fetching live price for ${card.name}…`);
+    let bundle = null;
+    try {
+      bundle = await fetchCardPricing(card);
+    } catch {
+      bundle = null;
+    }
+    await addOrMergePortfolioItem({
+      cardId: card.id,
+      name: card.name,
+      localId: card.localId,
+      setId: card.setId,
+      setName: card.setName,
+      setOfficial: card.setOfficial ?? null,
+      imageBase: card.imageBase || '',
+      finish: bundle?.defaultFinish || 'holofoil',
+      availableFinishes: bundle?.availableFinishes?.length ? bundle.availableFinishes : ['holofoil'],
+      condition: 'NM',
+      qty: 1,
+      pricing: bundle,
+    });
+    await reloadPortfolioAndSnapshot();
+    showToast(`Added ${card.name} to Portfolio`, 'success');
+  }
+}
+
+// ── Event Delegation & Wiring ───────────────────────────────────────────────
+
+function wireGlobalEvents() {
+  // Navigation tabs (sidebar + mobile bottom nav)
+  document.querySelectorAll('[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+  document.getElementById('mobileEnginePill')?.addEventListener('click', () => switchTab('settings'));
+  document.getElementById('mobileTotalChip')?.addEventListener('click', () => switchTab('portfolio'));
+
+  // Scan Queue Toolbar
+  document.getElementById('manualAddScanBtn')?.addEventListener('click', () => openSearchModal(null));
+  document.getElementById('addAllHighConfBtn')?.addEventListener('click', commitAllHighConfidence);
+  document.getElementById('clearQueueBtn')?.addEventListener('click', () => {
+    state.scanQueue = [];
+    renderScanQueue();
+    syncHeaderAndBadges();
+  });
+
+  // Scan Queue Event Delegation
+  const queueList = document.getElementById('scanQueueList');
+  queueList?.addEventListener('click', async (e) => {
+    const emptyAdd = e.target.closest('[data-action="open-manual-add"]');
+    if (emptyAdd) {
+      openSearchModal(null);
+      return;
+    }
+    const btn = e.target.closest('[data-qaction]');
+    if (!btn) return;
+    const action = btn.dataset.qaction;
+    const qid = btn.dataset.qid;
+    const qItem = state.scanQueue.find((q) => q.qid === qid);
+    if (!qItem) return;
+
+    if (action === 'dismiss') {
+      state.scanQueue = state.scanQueue.filter((q) => q.qid !== qid);
+      renderScanQueue();
+      syncHeaderAndBadges();
+    } else if (action === 'select-alt') {
+      const altIdx = parseInt(btn.dataset.altIdx, 10);
+      if (Number.isInteger(altIdx) && qItem.candidates[altIdx]) {
+        qItem.selectedIdx = altIdx;
+        renderScanQueue();
+        await loadPricingForQueueItem(qid);
+      }
+    } else if (action === 'override') {
+      openSearchModal(qid);
+    } else if (action === 'qty-inc') {
+      qItem.qty += 1;
+      renderScanQueue();
+    } else if (action === 'qty-dec') {
+      qItem.qty = Math.max(1, qItem.qty - 1);
+      renderScanQueue();
+    } else if (action === 'compare-cond') {
+      const card = qItem.candidates[qItem.selectedIdx];
+      openConditionComparator({
+        userPhotoDataUrl: qItem.previewDataUrl,
+        cardName: card?.name || 'Scanned Card',
+        currentTier: qItem.condition,
+        onSelect: (tierCode) => {
+          qItem.condition = tierCode;
+          renderScanQueue();
+        },
+      });
+    } else if (action === 'add-to-portfolio') {
+      await commitQueueItemToPortfolio(qid);
+    }
+  });
+
+  queueList?.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-qaction="change-finish"]');
+    if (!sel) return;
+    const qItem = state.scanQueue.find((q) => q.qid === sel.dataset.qid);
+    if (!qItem) return;
+    qItem.finish = sel.value;
+    renderScanQueue();
+  });
+
+  // Portfolio Controls
+  document.getElementById('portfolioBasisSelect')?.addEventListener('change', async (e) => {
+    state.settings.basisMode = e.target.value;
+    await saveSettings(state.settings);
+    syncHeaderAndBadges();
+    renderPortfolioTab();
+  });
+
+  document.getElementById('portfolioPlatformPills')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-platform-toggle]');
+    if (!btn) return;
+    const key = btn.dataset.platformToggle;
+    const cur = Boolean(state.settings.activePlatforms[key]);
+    const activeCount = Object.values(state.settings.activePlatforms).filter(Boolean).length;
+    if (cur && activeCount <= 1) {
+      showToast('Keep at least one pricing platform enabled', 'warning');
+      return;
+    }
+    state.settings.activePlatforms[key] = !cur;
+    await saveSettings(state.settings);
+    syncHeaderAndBadges();
+    renderPortfolioTab();
+  });
+
+  document.getElementById('portfolioPresetPills')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-preset-select]');
+    if (!btn) return;
+    state.settings.activePresetId = btn.dataset.presetSelect;
+    await saveSettings(state.settings);
+    renderPortfolioTab();
+  });
+
+  document.getElementById('portfolioSearchInput')?.addEventListener('input', (e) => {
+    state.filters.query = e.target.value;
+    renderPortfolioTab();
+  });
+
+  document.getElementById('portfolioCondFilter')?.addEventListener('change', (e) => {
+    state.filters.condition = e.target.value;
+    renderPortfolioTab();
+  });
+
+  document.getElementById('portfolioSortSelect')?.addEventListener('change', (e) => {
+    state.filters.sortBy = e.target.value;
+    renderPortfolioTab();
+  });
+
+  document.getElementById('portfolioSortDirBtn')?.addEventListener('click', (e) => {
+    state.filters.sortDir = state.filters.sortDir === 'desc' ? 'asc' : 'desc';
+    e.currentTarget.textContent = state.filters.sortDir === 'desc' ? '↓' : '↑';
+    renderPortfolioTab();
+  });
+
+  document.getElementById('portfolioSpreadOnlyCheck')?.addEventListener('change', (e) => {
+    state.filters.onlyWarnings = e.target.checked;
+    renderPortfolioTab();
+  });
+
+  document.getElementById('portfolioManualAddBtn')?.addEventListener('click', () => openSearchModal(null));
+  document.getElementById('refreshAllPricesBtn')?.addEventListener('click', refreshAllPortfolioPrices);
+
+  document.getElementById('exportCsvBtn')?.addEventListener('click', () => {
+    if (!state.portfolio.length) {
+      showToast('Portfolio is empty', 'warning');
+      return;
+    }
+    const csv = exportPortfolioCSV(state.portfolio, (item) => valuateItem(item, state.settings));
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadFile(`pokevault-portfolio-${stamp}.csv`, csv, 'text/csv;charset=utf-8');
+    showToast('Exported CSV spreadsheet', 'success');
+  });
+
+  document.getElementById('exportJsonBtn')?.addEventListener('click', async () => {
+    const json = await exportPortfolioJSON(DEFAULT_SETTINGS);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadFile(`pokevault-backup-${stamp}.json`, json, 'application/json');
+    showToast('Downloaded JSON backup', 'success');
+  });
+
+  const importInput = document.getElementById('importJsonInput');
+  document.getElementById('importJsonBtn')?.addEventListener('click', () => importInput?.click());
+  importInput?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const merge = state.portfolio.length > 0 && window.confirm('Merge into existing portfolio? Click Cancel to replace entirely.');
+      const res = await importPortfolioJSON(text, { merge });
+      state.settings = await loadSettings(DEFAULT_SETTINGS);
+      await reloadPortfolioAndSnapshot();
+      showToast(`Imported ${res.importedCount} cards from backup`, 'success');
+    } catch (err) {
+      showToast(`Import failed: ${err?.message || 'invalid JSON'}`, 'error');
+    } finally {
+      importInput.value = '';
+    }
+  });
+
+  // Portfolio List Event Delegation
+  const pfList = document.getElementById('portfolioList');
+  pfList?.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-action="go-scan"]')) {
+      switchTab('scan');
+      return;
+    }
+    if (e.target.closest('[data-action="open-manual-add"]')) {
+      openSearchModal(null);
+      return;
+    }
+    const btn = e.target.closest('[data-pfaction]');
+    if (!btn) return;
+    const action = btn.dataset.pfaction;
+    const uid = btn.dataset.uid;
+    const item = state.portfolio.find((p) => p.uid === uid);
+    if (!item) return;
+
+    if (action === 'qty-inc') {
+      await savePortfolioItem({ ...item, qty: item.qty + 1 });
+      await reloadPortfolioAndSnapshot();
+    } else if (action === 'qty-dec') {
+      if (item.qty <= 1) {
+        if (window.confirm(`Remove ${item.name} from portfolio?`)) {
+          await deletePortfolioItem(uid);
+          await reloadPortfolioAndSnapshot();
+        }
+      } else {
+        await savePortfolioItem({ ...item, qty: item.qty - 1 });
+        await reloadPortfolioAndSnapshot();
+      }
+    } else if (action === 'compare-cond') {
+      openConditionComparator({
+        userPhotoDataUrl: cardImageUrl(item.imageBase, 'high'),
+        cardName: item.name,
+        currentTier: item.condition,
+        onSelect: async (tierCode) => {
+          await savePortfolioItem({ ...item, condition: tierCode });
+          await reloadPortfolioAndSnapshot();
+          showToast(`Updated ${item.name} to ${tierCode}`, 'success');
+        },
+      });
+    } else if (action === 'refresh') {
+      showToast(`Refreshing ${item.name}…`);
+      try {
+        const bundle = await fetchCardPricing(
+          { id: item.cardId, name: item.name, localId: item.localId, setName: item.setName },
+          { forceRefresh: true }
+        );
+        await savePortfolioItem({
+          ...item,
+          pricing: bundle,
+          availableFinishes: bundle.availableFinishes?.length ? bundle.availableFinishes : item.availableFinishes,
+        });
+        await reloadPortfolioAndSnapshot();
+        showToast(`Updated pricing for ${item.name}`, 'success');
+      } catch {
+        showToast(`Could not refresh ${item.name}`, 'error');
+      }
+    } else if (action === 'delete') {
+      await deletePortfolioItem(uid);
+      await reloadPortfolioAndSnapshot();
+      showToast(`Removed ${item.name}`);
+    }
+  });
+
+  pfList?.addEventListener('change', async (e) => {
+    const sel = e.target.closest('[data-pfaction="finish"]');
+    if (!sel) return;
+    const item = state.portfolio.find((p) => p.uid === sel.dataset.uid);
+    if (!item) return;
+    await savePortfolioItem({ ...item, finish: sel.value });
+    await reloadPortfolioAndSnapshot();
+  });
+
+  // Settings & Benchmarks Events
+  document.getElementById('reloadBenchmarksBtn')?.addEventListener('click', loadBenchmarks);
+
+  document.getElementById('settingsUseOcrCheck')?.addEventListener('change', async (e) => {
+    state.settings.useOcr = e.target.checked;
+    await saveSettings(state.settings);
+  });
+
+  document.getElementById('preloadModelBtn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('preloadModelBtn');
+    const statusText = document.getElementById('preloadStatusText');
+    if (!state.scannerMod?.initScanner) {
+      showToast('Scanner engine module not loaded yet', 'warning');
+      return;
+    }
+    btn.disabled = true;
+    statusText.textContent = 'Warming up full DINOv2-small ONNX vision model…';
+    try {
+      await state.scannerMod.initScanner((info) => {
+        updateEngineUI(info);
+        statusText.textContent = info.message || 'Loading…';
+      });
+      statusText.textContent = 'Vision model ready!';
+      showToast('Full vision model ready', 'success');
+    } catch (err) {
+      statusText.textContent = `Preload failed: ${err?.message || 'error'}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('conditionMultipliersEditor')?.addEventListener('change', async (e) => {
+    const input = e.target.closest('[data-mult-code]');
+    if (!input) return;
+    const code = input.dataset.multCode;
+    const pct = Math.max(5, Math.min(150, Number(input.value) || 100));
+    state.settings.conditionMultipliers[code] = pct / 100;
+    await saveSettings(state.settings);
+    syncHeaderAndBadges();
+    showToast(`${code} multiplier set to ${pct}%`);
+  });
+
+  document.getElementById('resetMultipliersBtn')?.addEventListener('click', async () => {
+    state.settings.conditionMultipliers = structuredClone(DEFAULT_SETTINGS.conditionMultipliers);
+    await saveSettings(state.settings);
+    renderSettingsTab();
+    syncHeaderAndBadges();
+    showToast('Reset condition multipliers to defaults');
+  });
+
+  document.getElementById('presetsEditor')?.addEventListener('change', async (e) => {
+    const rateIn = e.target.closest('[data-preset-rate]');
+    const feeIn = e.target.closest('[data-preset-fee]');
+    const tierMax = e.target.closest('[data-tier-max]');
+    const tierRate = e.target.closest('[data-tier-rate]');
+
+    if (rateIn) {
+      const id = rateIn.dataset.presetRate;
+      state.settings.presets[id].rate = Math.max(0.01, Math.min(1, (Number(rateIn.value) || 0) / 100));
+    } else if (feeIn) {
+      const id = feeIn.dataset.presetFee;
+      state.settings.presets[id].flatFee = Math.max(0, Number(feeIn.value) || 0);
+    } else if (tierMax) {
+      const idx = parseInt(tierMax.dataset.tierMax, 10);
+      state.settings.presets.tiered_wholesaler.tiers[idx].max = Math.max(1, Number(tierMax.value) || 5);
+    } else if (tierRate) {
+      const idx = parseInt(tierRate.dataset.tierRate, 10);
+      state.settings.presets.tiered_wholesaler.tiers[idx].rate = Math.max(0.01, Math.min(1, (Number(tierRate.value) || 0) / 100));
+    } else {
+      return;
+    }
+    await saveSettings(state.settings);
+    renderSettingsTab();
+    syncHeaderAndBadges();
+  });
+
+  document.getElementById('resetPresetsBtn')?.addEventListener('click', async () => {
+    state.settings.presets = structuredClone(DEFAULT_SETTINGS.presets);
+    await saveSettings(state.settings);
+    renderSettingsTab();
+    syncHeaderAndBadges();
+    showToast('Reset haircut presets to defaults');
+  });
+
+  document.getElementById('settingsPlatformCheckboxes')?.addEventListener('change', async (e) => {
+    const cb = e.target.closest('[data-settings-platform]');
+    if (!cb) return;
+    const key = cb.dataset.settingsPlatform;
+    const next = { ...state.settings.activePlatforms, [key]: cb.checked };
+    if (!Object.values(next).some(Boolean)) {
+      cb.checked = true;
+      showToast('At least one platform must remain active', 'warning');
+      return;
+    }
+    state.settings.activePlatforms = next;
+    await saveSettings(state.settings);
+    syncHeaderAndBadges();
+  });
+
+  // JustTCG local-only API key
+  document.getElementById('toggleJustTcgVisBtn')?.addEventListener('click', (e) => {
+    const inp = document.getElementById('justTcgKeyInput');
+    if (!inp) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    e.currentTarget.textContent = show ? 'Hide' : 'Show';
+  });
+
+  document.getElementById('saveJustTcgKeyBtn')?.addEventListener('click', () => {
+    const inp = document.getElementById('justTcgKeyInput');
+    setJustTcgApiKey(inp?.value || '');
+    showToast(inp?.value?.trim() ? 'Saved JustTCG key to localStorage' : 'Cleared JustTCG key', 'success');
+  });
+
+  document.getElementById('clearJustTcgKeyBtn')?.addEventListener('click', () => {
+    const inp = document.getElementById('justTcgKeyInput');
+    if (inp) inp.value = '';
+    setJustTcgApiKey('');
+    showToast('Cleared JustTCG API key');
+  });
+
+  // Maintenance
+  document.getElementById('clearPriceCacheBtn')?.addEventListener('click', async () => {
+    await clearPriceCache();
+    showToast('Cleared 24h price cache', 'success');
+  });
+
+  document.getElementById('clearSnapshotsBtn')?.addEventListener('click', async () => {
+    await clearSnapshots();
+    state.snapshots = [];
+    showToast('Cleared portfolio value history', 'success');
+  });
+
+  document.getElementById('resetAllDataBtn')?.addEventListener('click', async () => {
+    if (!window.confirm('Erase all local portfolio items, cached prices, history snapshots, and settings?')) return;
+    await resetAllData();
+    setJustTcgApiKey('');
+    state.settings = structuredClone(DEFAULT_SETTINGS);
+    state.portfolio = [];
+    state.snapshots = [];
+    state.scanQueue = [];
+    syncHeaderAndBadges();
+    renderScanQueue();
+    renderSettingsTab();
+    showToast('All local data cleared', 'warning');
+  });
+
+  // Search Modal Events
+  document.getElementById('closeSearchModalBtn')?.addEventListener('click', closeSearchModal);
+  document.getElementById('searchModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'searchModal') closeSearchModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !document.getElementById('searchModal')?.hidden) {
+      closeSearchModal();
+    }
+  });
+
+  const searchInput = document.getElementById('catalogSearchInput');
+  searchInput?.addEventListener('input', (e) => runCatalogSearch(e.target.value));
+  searchInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const resultsEl = document.getElementById('catalogSearchResults');
+      if (resultsEl?._matches?.length) {
+        applyPickedCatalogCard(resultsEl._matches[0]);
+      } else {
+        lookupDirectTcgdexId(searchInput.value);
+      }
+    }
+  });
+
+  document.getElementById('directIdLookupBtn')?.addEventListener('click', () => {
+    lookupDirectTcgdexId(searchInput?.value || '');
+  });
+
+  document.getElementById('catalogSearchResults')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-pick-idx]');
+    if (!btn) return;
+    const idx = parseInt(btn.dataset.pickIdx, 10);
+    const list = e.currentTarget._matches || [];
+    if (list[idx]) {
+      await applyPickedCatalogCard(list[idx]);
+    }
+  });
+}
+
+// ── Bootstrapping ───────────────────────────────────────────────────────────
+
+async function bootstrap() {
+  registerServiceWorker();
+
+  state.settings = await loadSettings(DEFAULT_SETTINGS);
+  state.portfolio = await getPortfolioItems();
+  state.snapshots = await getSnapshots();
+
+  initCameraAndInputs();
+  wireGlobalEvents();
+  renderScanQueue();
+  syncHeaderAndBadges();
+
+  // Fetch EUR->USD FX rate & boot scanner engine concurrently (non-blocking)
+  getEurToUsdRate()
+    .then((rate) => {
+      state.eurToUsd = rate;
+    })
+    .catch(() => {});
+
+  bootScannerEngine();
+}
+
+bootstrap();
