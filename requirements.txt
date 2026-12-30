@@ -1,0 +1,17 @@
+# Core Python dependencies for indexing, recognition, benchmarking, and tests
+# Note: The browser PWA in docs/ requires zero build step and no Node/npm packages.
+
+numpy>=2.0
+pillow>=10.0
+onnxruntime>=1.18
+huggingface_hub>=0.25
+RapidFuzz>=3.0
+requests>=2.31
+tqdm>=4.66
+pytest>=8.0
+playwright>=1.45
+
+# Windows OCR backend (used by ml/ocr.py on Windows)
+winrt-Windows.Media.Ocr>=3.0; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=3.0; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=3.0; sys_platform == "win32"
