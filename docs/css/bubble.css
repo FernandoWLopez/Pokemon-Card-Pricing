@@ -114,6 +114,12 @@ body:not([data-view="scan"]) .scene-veil { opacity: 0.86; }
   position: absolute !important; left: 0; top: 0; width: 0; height: 0; border-radius: 34px; background: var(--sun); animation: breathe 5.2s ease-in-out infinite;
   box-shadow: var(--sun-rim), 0 8px 18px #8a4a1a5c; pointer-events: none; will-change: transform;
 }
+/* bubble-ui.js draws the bar and its bubble as soft film; these are the plain version underneath */
+.dock-film { display: none; position: absolute; left: -44px; top: -44px; z-index: 0; pointer-events: none; }
+.dock.is-fluid { background: none; box-shadow: none; }
+.dock.is-fluid .dock-film { display: block; }
+.dock.is-fluid .dock-bubble { visibility: hidden; animation: none; }
+.dock.is-fluid > button > * { translate: 0 var(--ride, 0); }
 @keyframes breathe { 50% { scale: 1.025 0.965; --spin: 40deg; } }
 .nav-btn, .mnav-btn {
   position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--ink);
@@ -136,7 +142,7 @@ body:not([data-view="scan"]) .scene-veil { opacity: 0.86; }
   .topbar .engine-pill, .dock-bottom { display: none; }
   .dock-top { display: flex; gap: 4px; }
   .nav-btn { gap: 9px; min-height: 54px; padding: 0 18px; font-size: 1rem; width: auto; }
-  .nav-btn:hover { background: #ffffff80; }
+  .nav-btn:hover { background: none; }
   .nav-btn.is-active, .nav-btn.is-active:hover { background: none; border: 0; }
   .nav-icon { width: 30px; height: 30px; }
   .nav-badge { position: static; margin: 0; }
@@ -206,12 +212,13 @@ body:not([data-view="scan"]) .scene-veil { opacity: 0.86; }
 
 .viewfinder-stage {
   width: var(--d); height: var(--d); max-height: none; aspect-ratio: auto; border-radius: 50%; background: none; isolation: isolate;
-  box-shadow: 0 26px 54px #4a2a3c59; animation: wobble 8s ease-in-out infinite;
+  box-shadow: 0 26px 54px #4a2a3c59; animation: wobble 9s ease-in-out infinite;
 }
 @keyframes wobble {
   0%, 100% { border-radius: 50%; }
-  33% { border-radius: 51% 49% 48.5% 51.5% / 49% 51% 49% 51%; }
-  66% { border-radius: 48.5% 51.5% 51% 49% / 51% 49% 51% 49%; }
+  22% { border-radius: 52.4% 47.6% 48.4% 51.6% / 48.6% 51.2% 48.8% 51.4%; scale: 1.012 0.99; }
+  47% { border-radius: 49.2% 50.8% 52.2% 47.8% / 51.8% 48.4% 51.6% 48.2%; scale: 0.993 1.009; }
+  74% { border-radius: 47.8% 52.2% 49.4% 50.6% / 50.6% 52% 48% 49.4%; scale: 1.008 0.994; }
 }
 .rig[data-camera="live"] .viewfinder-stage { background: #1d1730; animation: none; }
 
@@ -223,7 +230,7 @@ body:not([data-view="scan"]) .scene-veil { opacity: 0.86; }
   animation: drift 26s linear infinite; transition: opacity 0.6s;
 }
 @keyframes drift { to { --spin: 360deg; } }
-.orb-gloss { position: absolute; inset: 0; z-index: 9; width: 100%; height: 100%; pointer-events: none; transition: opacity 0.6s; animation: gloss 8s ease-in-out infinite; }
+.orb-gloss { border-radius: inherit; box-shadow: inset 0 0 0 1.5px #ffffffe0; position: absolute; inset: 0; z-index: 9; width: 100%; height: 100%; pointer-events: none; transition: opacity 0.6s; animation: gloss 8s ease-in-out infinite; }
 @keyframes gloss { 50% { transform: rotate(3deg) scale(0.99); } }
 .rig[data-camera="live"] :is(.viewfinder-stage::after, .orb-gloss) { opacity: 0.6; }
 .rig[data-camera="live"] .viewfinder-stage::after { opacity: 0.7; mix-blend-mode: normal; }
@@ -260,6 +267,22 @@ body:not([data-view="scan"]) .scene-veil { opacity: 0.86; }
 
 .orbit { position: absolute; z-index: 10; width: 58px; height: 58px; padding: 0; display: grid; place-items: center; cursor: pointer; }
 .orbit svg { transition: opacity 0.2s; }
+/* Round bubbles never hold a perfect circle. Only the outline moves, so they are as easy to tap as before. */
+@keyframes melt {
+  0%, 100% { border-radius: 50%; }
+  25% { border-radius: 55% 45% 48% 52% / 47% 54% 46% 53%; }
+  50% { border-radius: 48% 52% 55% 45% / 54% 47% 53% 46%; }
+  75% { border-radius: 45% 55% 51% 49% / 50% 46% 54% 50%; }
+}
+@keyframes melt-pill {
+  0%, 100% { border-radius: 18.5% / 50%; }
+  30% { border-radius: 21% 17% 20% 18% / 55% 46% 54% 45%; }
+  65% { border-radius: 17% 21% 18% 20.5% / 46% 55% 45% 54%; }
+}
+.orbit { animation: melt 6.5s ease-in-out infinite; }
+.orbit-tr { animation-delay: -1.7s; }
+.orbit-bl { animation-delay: -3.4s; }
+.orbit-br { animation-delay: -5s; }
 .orbit:disabled svg { opacity: 0.45; }
 .orbit.is-active { background: var(--sun); box-shadow: var(--sun-rim), 0 8px 16px #8a4a1a52; }
 .orbit-tl { top: -1%; left: -1%; }
@@ -276,7 +299,7 @@ body:not([data-view="scan"]) .scene-veil { opacity: 0.86; }
 .start-bubble {
   display: flex; align-items: center; gap: 12px; height: 82px; padding: 0 28px 0 18px; border: 0; border-radius: 999px; cursor: pointer;
   font: 600 1.3rem/1 var(--font-sans); color: var(--ink); background: var(--sun); box-shadow: var(--sun-rim), 0 14px 26px #8a4a1a66;
-  transition: transform 0.35s var(--spring), opacity 0.05s; animation: blow-up 0.7s cubic-bezier(0.25, 1.5, 0.45, 1);
+  transition: transform 0.35s var(--spring), opacity 0.05s; animation: blow-up 0.7s cubic-bezier(0.25, 1.5, 0.45, 1), melt-pill 6s ease-in-out infinite;
 }
 .start-bubble:hover { transform: translateY(-3px) scale(1.03); }
 .start-bubble.is-popping { animation: pop-off 0.17s ease-in forwards; }

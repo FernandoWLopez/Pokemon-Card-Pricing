@@ -572,12 +572,12 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5 + Claude PR #2/#3/#5 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v11';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v12';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
         "./js/card-verifier.js",
-        "./css/intro.css?v=10",
+        "./css/intro.css?v=11",
     ):
         assert f"'{asset}'" in sw_src, f"docs/sw.js must precache {asset}"
     assert re.search(r"'\./js/intro\.js\?v=\d+'", sw_src), (

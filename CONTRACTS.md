@@ -283,7 +283,8 @@ Classic script with no exports. It runs first in `<body>` so the app never flash
 ### `docs/js/bubble-ui.js` (motion layer, Opus lane)
 Module with no exports. Decoration only: it watches the page and never changes app state, so the app works without it.
 - Reads: `.is-active` on `[data-tab]` buttons, `hidden` on `.tab-panel`, and `data-camera` on `#bubbleRig`.
-- Writes: `data-view` and `data-camera` on `<body>`, inline styles on `.dock-bubble`, and its own canvases and particles.
+- Writes: `data-view` and `data-camera` on `<body>`, inline styles on `.dock-bubble`, `--ride` on the menu buttons, `.is-fluid` on `.dock`, and its own canvases and particles.
+- The menu bar and its bubble are drawn as soft film on a canvas. The buttons themselves never move, only their icons and labels, so taps and tests stay reliable. With reduced motion the plain CSS bubble is used.
 - `docs/js/app.js` owns the camera states: `data-camera="idle|live"`, plus `data-starting` while the camera opens.
 
 ### Viewfinder geometry
