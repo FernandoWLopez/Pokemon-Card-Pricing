@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Corin in a lab coat</title>
+<meta name="claude:search" content="Playable versions of a short 3D opening for a card scanner app, starring Corin, an original trainer in a white lab coat. Choose a fitted fedora, no hat, a new hair colour or a straw boater, in golden hour, realistic daylight or navy and emerald. Switch phone or desktop shape and speed, or scrub frame by frame.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#d9ecf7;color:#14213d;font:600 16px/1.5 Nunito,"Trebuchet MS",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1180px;margin:auto;padding:16px}h1{font-size:clamp(26px,4vw,36px);line-height:1.05;margin:4px 0 12px;font-weight:900}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+button{font:inherit;font-weight:800;min-height:44px;padding:0 16px;border:0;border-radius:12px;background:#fff;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#14213d;color:#fff}#play{background:#c8371f;color:#fff}button:focus-visible,input:focus-visible{outline:3px solid #c8371f;outline-offset:2px}
+.in{margin:0}.lab{font-weight:800}#hairs button{width:44px;padding:0;border:4px solid #fff}#hairs button[aria-pressed=true]{border-color:#14213d}
+.push{margin-left:auto}#stage{position:relative;margin:auto;width:100%;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#0a1118}
+#stage.phone{width:min(100%,360px);aspect-ratio:390/844}#layers,#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#wait{position:absolute;inset:0;display:grid;place-items:center;background:#8cc8f5}#wait[hidden]{display:none}
+#scrub{flex:1 1 200px;height:44px;accent-color:#c8371f}#clock{font-variant-numeric:tabular-nums;width:7em}#about{margin:4px 0 0;max-width:68ch}
+.app{position:absolute;inset:0;color:#eaf6f3;padding:5%;display:flex;flex-direction:column;gap:4%;font-size:clamp(12px,1.6vw,17px)}.app header{display:flex;justify-content:space-between}.app .view{flex:1;border-radius:16px;background:#121d27;display:grid;place-items:center}.app .slot{height:72%;max-width:80%;aspect-ratio:5/7;border:3px solid #2fd09a;border-radius:14px;display:grid;place-items:center;text-align:center;padding:8px}.app nav{display:flex;justify-content:space-around;color:#8fa9b0}
+.phone .app .slot{height:auto;width:78%}
+</style></head><body><main>
+<h1>Corin in a lab coat</h1><div class="row" id="looks" role="group" aria-label="Version"></div><div class="row"><span class="lab">Scene</span><span id="versions" class="row in" role="group" aria-label="Scene"></span><span class="lab">Hair</span><span id="hairs" class="row in" role="group" aria-label="Hair colour"></span></div>
+<div id="stage"><div class="app"><header><b>PokéVault</b><span>$0.00 USD</span></header><div class="view"><div class="slot">Line up a card</div></div><nav><span>Scan</span><span>Portfolio</span><span>Condition</span></nav></div><div id="layers"></div><div id="wait">Setting the scene</div></div>
+<div class="row" style="margin-top:12px"><button id="play">Play again</button><input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Scrub through the animation"><span id="clock"></span></div>
+<div class="row"><button id="desk" aria-pressed="true">Desktop</button><button id="phone" aria-pressed="false">Phone</button><button class="push" data-s="1" aria-pressed="true">Full speed</button><button data-s="0.35" aria-pressed="false">Slow motion</button></div><p id="about"></p>
+<p style="font-size:14px;margin-top:20px">Corin is restyled from the VRoid Studio sample avatar Sakurada Fumiriya (CC0). The lab coat, scenery and ball are original.</p></main><script type="module">
+import{createIntro,SCENES,HAIR}from'./intro3d.js';
+const $=i=>document.getElementById(i),q=s=>[...document.querySelectorAll(s)];const LOOKS={fedora:['Fedora, hair fixed','fedora','copper','The same fedora, with his hair now tucked inside the crown and only showing below the brim.'],none:['No hat','','copper','Hat off, so you see his full hairstyle move with the throw.'],colour:['New hair colour','fedora','platinum','Platinum hair with the fitted fedora. Tap the other swatches to try midnight blue or chestnut.'],boater:['New hat','boater','copper','A flat-topped straw boater with a navy and gold ribbon. In Vault it turns navy and emerald.']};let ver='fedora',hair='copper',key='clean',intro,t=0,last=0,speed=1,run=false,id=0,job=0;
+$('versions').innerHTML=Object.entries(SCENES).map(([k,s])=>`<button data-v="${k}">${s.label.slice(3)}</button>`).join('');
+$('looks').innerHTML=Object.entries(LOOKS).map(([k,v])=>`<button data-l="${k}">${v[0]}</button>`).join('');$('hairs').innerHTML=Object.entries(HAIR).map(([k,c])=>`<button data-h="${k}" title="${k}" aria-label="${k} hair" style="background:${c[1]}"></button>`).join('');
+const show=()=>{intro.draw(t);$('scrub').value=t/intro.duration;$('clock').textContent=t.toFixed(2)+' / '+intro.duration.toFixed(2)+' s'};
+const tick=n=>{if(!run)return;t+=Math.min(.05,(n-last)/1000)*speed;last=n;if(t>=intro.duration){t=intro.duration;run=false}show();if(run)id=requestAnimationFrame(tick)};
+const play=()=>{if(!intro)return;cancelAnimationFrame(id);t=0;show();run=true;last=performance.now();id=requestAnimationFrame(tick)};
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+async function load(){const my=++job;run=false;cancelAnimationFrame(id);$('wait').hidden=false;$('wait').textContent='Setting the scene';q('[data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==key));q('[data-l]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l==ver));q('[data-h]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.h==hair));$('about').textContent=LOOKS[ver][3];await new Promise(r=>setTimeout(r,40));if(my!=job)return;
+ intro?.dispose();intro=null;$('layers').innerHTML='<canvas></canvas><canvas aria-label="Opening animation preview"></canvas>';const[a,b]=$('layers').children;
+ try{const x=await createIntro(a,b,key,{hat:LOOKS[ver][1],hair});await x.ready;if(my!=job){x.dispose();return}intro=x;window.intro=x;t=still?.4:0;show();$('wait').hidden=true;if(!still)play()}catch(e){if(my!=job)return;$('wait').textContent='This browser could not start 3D graphics.';console.error(e)}}
+q('[data-v]').forEach(b=>b.onclick=()=>{key=b.dataset.v;load()});
+q('[data-l]').forEach(b=>b.onclick=()=>{ver=b.dataset.l;hair=LOOKS[ver][2];load()});q('[data-h]').forEach(b=>b.onclick=()=>{hair=b.dataset.h;load()});
+q('[data-s]').forEach(b=>b.onclick=()=>{speed=+b.dataset.s;q('[data-s]').forEach(x=>x.setAttribute('aria-pressed',x==b));play()});
+const shape=p=>{$('stage').classList.toggle('phone',p);$('phone').setAttribute('aria-pressed',p);$('desk').setAttribute('aria-pressed',!p);if(intro){intro.resize();play()}};
+$('phone').onclick=()=>shape(true);$('desk').onclick=()=>shape(false);$('play').onclick=play;
+$('scrub').oninput=e=>{if(!intro)return;run=false;cancelAnimationFrame(id);t=e.target.value*intro.duration;show()};
+addEventListener('resize',()=>{if(intro){intro.resize();show()}});load();
+</script></body></html>
