@@ -6,6 +6,7 @@
  */
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const isCompactMobile = matchMedia('(max-width: 899px), (pointer: coarse)');
 const noise = (i, k) => {
   const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
   return s - Math.floor(s);
@@ -98,18 +99,22 @@ class Film {
     }
   }
 
-  step(dt, ax, ay) {
+  step(dt, ax, ay, tight = false) {
     if (!this.hasBase) return;
     const { n, u, v, f, nx, ny } = this;
+    const kLap = tight ? 1200 : 1800;
+    const kRest = tight ? 640 : 85;
+    const cDamp = tight ? 48 : 7.5;
+    const cLap = tight ? 12 : 14;
     let mean = 0;
     for (let i = 0; i < n; i++) {
       const a = i === 0 ? n - 1 : i - 1;
       const b = i === n - 1 ? 0 : i + 1;
       f[i] =
-        1800 * (u[a] - 2 * u[i] + u[b]) -
-        85 * u[i] -
-        7.5 * v[i] +
-        14 * (v[a] - 2 * v[i] + v[b]) -
+        kLap * (u[a] - 2 * u[i] + u[b]) -
+        kRest * u[i] -
+        cDamp * v[i] +
+        cLap * (v[a] - 2 * v[i] + v[b]) -
         (ax * nx[i] + ay * ny[i]);
     }
     for (let i = 0; i < n; i++) {
@@ -162,10 +167,15 @@ const PAD = 44; // room round the bar for the bubble to rise into
 const DOCK_POS_EPS = 0.08;
 const DOCK_VEL_EPS = 0.05;
 const DOCK_SLEEP_MS = 180;
+const MOBILE_DOCK_POS_EPS = 0.6;
+const MOBILE_DOCK_VEL_EPS = 8.0;
+const MOBILE_DOCK_SLEEP_MS = 0;
 
 function initDock(dock) {
   const still = dock.querySelector('.dock-bubble');
   const buttons = [...dock.querySelectorAll('[data-tab]')];
+  const isBottomDock = dock.classList.contains('dock-bottom');
+  const isTight = () => isBottomDock || isCompactMobile.matches;
 
   const canvas = document.createElement('canvas');
   const g = canvas.getContext?.('2d');
@@ -339,53 +349,64 @@ function initDock(dock) {
 
   const isSettled = () => {
     if (away || !me || !goal) return false;
+    const tight = isTight();
+    const posEps = tight ? MOBILE_DOCK_POS_EPS : DOCK_POS_EPS;
+    const velEps = tight ? MOBILE_DOCK_VEL_EPS : DOCK_VEL_EPS;
     if (
-      Math.abs(goal.x - me.x) >= DOCK_POS_EPS ||
-      Math.abs(me.y) >= DOCK_POS_EPS ||
-      Math.abs(goal.w - me.w) >= DOCK_POS_EPS ||
-      Math.abs(me.vx) >= DOCK_VEL_EPS ||
-      Math.abs(me.vy) >= DOCK_VEL_EPS ||
-      Math.abs(me.vw) >= DOCK_VEL_EPS
+      Math.abs(goal.x - me.x) >= posEps ||
+      Math.abs(me.y) >= posEps ||
+      Math.abs(goal.w - me.w) >= posEps ||
+      Math.abs(me.vx) >= velEps ||
+      Math.abs(me.vy) >= velEps ||
+      Math.abs(me.vw) >= velEps
     ) {
       return false;
     }
-    if (!bar.isSettled(DOCK_POS_EPS, DOCK_VEL_EPS) || !orb.isSettled(DOCK_POS_EPS, DOCK_VEL_EPS)) {
+    if (!bar.isSettled(posEps, velEps) || !orb.isSettled(posEps, velEps)) {
       return false;
     }
     for (let i = 0; i < btnLayout.length; i++) {
-      if (Math.abs(btnLayout[i].lastY) >= DOCK_POS_EPS) return false;
+      if (Math.abs(btnLayout[i].lastY) >= posEps) return false;
     }
     return true;
   };
 
   const land = () => {
+    const tight = isTight();
     away = false;
-    me.vy += 55;
-    bar.poke(goal.x - size.w * 0.5, -size.h * 0.5, -140, 48);
-    bar.poke(goal.x - size.w * 0.5, size.h * 0.5, 120, 48);
-    if (dockRect) {
+    me.vy += tight ? 15 : 55;
+    bar.poke(goal.x - size.w * 0.5, -size.h * 0.5, tight ? -40 : -140, 48);
+    bar.poke(goal.x - size.w * 0.5, size.h * 0.5, tight ? 34 : 120, 48);
+    if (!tight && dockRect) {
       blow(dockRect.left + goal.x - goal.w * 0.36, dockRect.top + goal.y + goal.h * 0.34, 2);
       blow(dockRect.left + goal.x + goal.w * 0.36, dockRect.top + goal.y + goal.h * 0.34, 2);
     }
   };
 
   const advance = (dt) => {
+    const tight = isTight();
     const far = goal.x - me.x;
-    const ax = 110 * far - 16.5 * me.vx;
+    const kx = tight ? 2800 : 110;
+    const cx = tight ? 102 : 16.5;
+    const ky = tight ? 2800 : 120;
+    const cy = tight ? 102 : 14.5;
+    const kw = tight ? 2800 : 120;
+    const cw = tight ? 102 : 18;
+    const ax = kx * far - cx * me.vx;
     // Rises like a bubble while there is distance to cover, then sinks back in
-    const lift = away ? -Math.min(1, Math.abs(far) / 46) * 14 : 0;
-    const ay = 120 * (lift - me.y) - 14.5 * me.vy;
+    const lift = away ? -Math.min(1, Math.abs(far) / 46) * (tight ? 5 : 14) : 0;
+    const ay = ky * (lift - me.y) - cy * me.vy;
     me.vx += ax * dt;
     me.x += me.vx * dt;
     me.vy += ay * dt;
     me.y += me.vy * dt;
-    me.vw += (120 * (goal.w - me.w) - 18 * me.vw) * dt;
+    me.vw += (kw * (goal.w - me.w) - cw * me.vw) * dt;
     me.w += me.vw * dt;
     const cap = (v) => (v > 1500 ? 1500 : v < -1500 ? -1500 : v);
-    orb.step(dt, cap(ax * 0.24), cap(ay * 0.42));
-    bar.step(dt, 0, 0);
+    orb.step(dt, cap(ax * (tight ? 0.06 : 0.24)), cap(ay * (tight ? 0.1 : 0.42)), tight);
+    bar.step(dt, 0, 0, tight);
     if (away && Math.abs(far) < goal.w * 0.16) land();
-    if (away) bar.poke(me.x - size.w * 0.5, -size.h * 0.5, (-me.y * 16 + Math.abs(me.vx) * 0.1) * dt, 34);
+    if (away) bar.poke(me.x - size.w * 0.5, -size.h * 0.5, (-me.y * (tight ? 5 : 16) + Math.abs(me.vx) * (tight ? 0.02 : 0.1)) * dt, 34);
   };
 
   const draw = (settled = false) => {
@@ -399,11 +420,11 @@ function initDock(dock) {
     g.setTransform(d, 0, 0, d, 0, 0);
     g.clearRect(0, 0, w + PAD * 2, h + PAD * 2);
 
-    // The bar — crisp glass fill with subtle rim (zero canvas blur filter)
+    // The bar — crisp opaque-frosted glass fill with subtle rim (zero canvas blur filter)
     g.save();
     g.translate(PAD + w * 0.5, PAD + h * 0.5);
     bar.trace(g);
-    g.fillStyle = 'rgba(255, 248, 239, 0.94)';
+    g.fillStyle = isBottomDock ? 'rgba(255, 253, 250, 0.97)' : 'rgba(255, 248, 239, 0.94)';
     g.fill();
     g.save();
     g.clip();
@@ -416,7 +437,7 @@ function initDock(dock) {
     g.stroke();
     g.restore();
     g.lineWidth = 1;
-    g.strokeStyle = 'rgba(90, 70, 130, 0.14)';
+    g.strokeStyle = isBottomDock ? 'rgba(47, 39, 71, 0.12)' : 'rgba(90, 70, 130, 0.14)';
     g.stroke();
     g.restore();
 
@@ -478,14 +499,16 @@ function initDock(dock) {
       advance(Math.min(left, 1 / 120));
     }
 
-    if (away && Math.abs(me.vx) > 60 && (shed += dt) > 0.12 && dockRect) {
+    const tight = isTight();
+    if (!tight && away && Math.abs(me.vx) > 60 && (shed += dt) > 0.12 && dockRect) {
       shed = 0;
       blow(dockRect.left + me.x - Math.sign(me.vx) * me.w * 0.4, dockRect.top + goal.y + me.y + goal.h * 0.3, 1);
     }
 
+    const sleepMs = tight ? MOBILE_DOCK_SLEEP_MS : DOCK_SLEEP_MS;
     if (isSettled()) {
       quietMs += dtMs;
-      if (quietMs >= DOCK_SLEEP_MS) {
+      if (quietMs >= sleepMs) {
         me.x = goal.x;
         me.y = 0;
         me.w = goal.w;
@@ -518,12 +541,13 @@ function initDock(dock) {
     if (!dock.classList.contains('is-fluid')) park();
     if (!item || !me || !size) return;
     if (Math.abs(item.x - goal.x) < 1 && Math.abs(item.w - goal.w) < 1) return;
+    const tight = isTight();
     refreshDockRect();
     goal = { x: item.x, y: item.y, w: item.w, h: item.h };
     away = true;
     shed = 0;
-    me.vy -= 92; // lifts off
-    bar.poke(me.x - size.w * 0.5, -size.h * 0.5, 115, 44);
+    me.vy -= tight ? 30 : 92; // lifts off
+    bar.poke(me.x - size.w * 0.5, -size.h * 0.5, tight ? 40 : 115, 44);
     wake();
   };
 
@@ -562,10 +586,11 @@ function initDock(dock) {
   dock.addEventListener('pointerenter', refreshDockRect, { passive: true });
   dock.addEventListener('pointerdown', (e) => {
     if (!size || !me || calm.matches) return;
+    const tight = isTight();
     refreshDockRect();
     const [x, y] = local(e);
-    bar.poke(x, (Math.sign(y) || -1) * size.h * 0.5, -155, 38);
-    orb.poke(x + size.w * 0.5 - me.x, y, -185, 32);
+    bar.poke(x, (Math.sign(y) || -1) * size.h * 0.5, tight ? -55 : -155, 38);
+    orb.poke(x + size.w * 0.5 - me.x, y, tight ? -65 : -185, 32);
     wake();
   }, { passive: true });
   dock.addEventListener('pointermove', (e) => {
@@ -828,7 +853,7 @@ function initPress() {
     if (e.detail || calm.matches) return;
     const el = e.target.closest?.(PRESSABLE);
     if (el && !el.disabled) el.animate(RELEASE_KF[sizeBucket(el.offsetWidth)][1], RELEASE_OPT);
-  });
+  }, { passive: true });
 }
 
 function initPops() {
@@ -838,8 +863,8 @@ function initPops() {
     start.classList.add('is-popping');
     setTimeout(() => pop(start.getBoundingClientRect(), 'sun', 1.3), 110);
     setTimeout(() => start.classList.remove('is-popping'), 190);
-  });
-  document.getElementById('shutterBtn')?.addEventListener('click', (e) => pop(e.currentTarget.getBoundingClientRect(), 'film', 0.7));
+  }, { passive: true });
+  document.getElementById('shutterBtn')?.addEventListener('click', (e) => pop(e.currentTarget.getBoundingClientRect(), 'film', 0.7), { passive: true });
   // Capture phase: the card is removed from the list by the app's own click handler
   document.addEventListener(
     'click',
@@ -847,7 +872,7 @@ function initPops() {
       const btn = e.target.closest?.('[data-qaction="add-to-portfolio"], #addAllHighConfBtn, [data-role="apply-recommended"], [data-modal-apply]');
       if (btn && !btn.disabled) pop(btn.getBoundingClientRect(), 'sun', 0.8);
     },
-    true
+    { capture: true, passive: true }
   );
 }
 
@@ -856,21 +881,31 @@ function initPops() {
 function initMotes() {
   const box = document.getElementById('sceneMotes');
   if (!box) return;
-  const n = innerWidth < 700 ? 12 : 14;
-  const frag = document.createDocumentFragment();
-  for (let i = 0; i < n; i++) {
-    const el = document.createElement('i');
-    const bubble = i % 4 === 0;
-    const size = bubble ? 13 + noise(i, 1) * 16 : 5 + noise(i, 1) * 8;
-    const time = 18 + noise(i, 2) * 18;
-    const cls = [];
-    if (bubble) cls.push('is-bubble');
-    if (i % 2 === 1) cls.push('is-alt');
-    if (cls.length) el.className = cls.join(' ');
-    el.style.cssText = `left:${(noise(i, 3) * 96 + 2).toFixed(1)}%;width:${size.toFixed(1)}px;height:${size.toFixed(1)}px;animation-duration:${time.toFixed(1)}s;animation-delay:${(-noise(i, 4) * time).toFixed(1)}s`;
-    frag.append(el);
-  }
-  box.append(frag);
+  const syncMotes = () => {
+    if (isCompactMobile.matches || calm.matches) {
+      if (box.childElementCount) box.replaceChildren();
+      return;
+    }
+    if (box.childElementCount) return;
+    const n = innerWidth < 700 ? 12 : 14;
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < n; i++) {
+      const el = document.createElement('i');
+      const bubble = i % 4 === 0;
+      const size = bubble ? 13 + noise(i, 1) * 16 : 5 + noise(i, 1) * 8;
+      const time = 18 + noise(i, 2) * 18;
+      const cls = [];
+      if (bubble) cls.push('is-bubble');
+      if (i % 2 === 1) cls.push('is-alt');
+      if (cls.length) el.className = cls.join(' ');
+      el.style.cssText = `left:${(noise(i, 3) * 96 + 2).toFixed(1)}%;width:${size.toFixed(1)}px;height:${size.toFixed(1)}px;animation-duration:${time.toFixed(1)}s;animation-delay:${(-noise(i, 4) * time).toFixed(1)}s`;
+      frag.append(el);
+    }
+    box.append(frag);
+  };
+  syncMotes();
+  isCompactMobile.addEventListener?.('change', syncMotes);
+  calm.addEventListener?.('change', syncMotes);
 }
 
 function initGrass() {
@@ -950,7 +985,7 @@ function initGrass() {
   const FRAME_MS = 80; // ~12.5fps ambient wind sway: lush slow breeze with minimal BeginMainFrame wakeups
   const canRun = () => {
     const { view, camera } = document.body.dataset;
-    return Boolean(w) && !calm.matches && !document.hidden && view === 'scan' && camera !== 'live';
+    return Boolean(w) && !isCompactMobile.matches && !calm.matches && !document.hidden && view === 'scan' && camera !== 'live';
   };
   const scheduleNext = () => {
     if (!canRun() || timer || raf) return;
@@ -990,6 +1025,7 @@ function initGrass() {
   }).observe(c);
   document.addEventListener('visibilitychange', sync);
   calm.addEventListener?.('change', sync);
+  isCompactMobile.addEventListener?.('change', sync);
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['data-view', 'data-camera'] });
 }
 

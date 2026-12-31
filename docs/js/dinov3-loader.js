@@ -617,6 +617,9 @@ export async function loadDinov3Session({ onProgress, modelConfig, cacheName } =
 
       const createSession = async (onnxBytes, extBytes, totalBytes) => {
         emitProgress(makeProgressPayload('session', totalBytes, totalBytes));
+        // Yield 1 macrotask so progress UI paints ("Loading Model (99%)…") cleanly
+        // before synchronous WASM graph compilation runs on iPhone Safari.
+        await new Promise((r) => setTimeout(r, 0));
         return await ort.InferenceSession.create(onnxBytes, {
           executionProviders: ['wasm'],
           graphOptimizationLevel: 'all',

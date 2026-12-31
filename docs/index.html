@@ -14,10 +14,10 @@
   <link rel="icon" href="assets/icon-192.png" sizes="192x192" type="image/png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
   <link rel="preload" href="assets/fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="css/styles.css?v=13" />
-  <link rel="stylesheet" href="css/condition-lab.css?v=13" />
-  <link rel="stylesheet" href="css/bubble.css?v=13" />
-  <link rel="stylesheet" href="css/intro.css?v=13" />
+  <link rel="stylesheet" href="css/styles.css?v=14" />
+  <link rel="stylesheet" href="css/condition-lab.css?v=14" />
+  <link rel="stylesheet" href="css/bubble.css?v=14" />
+  <link rel="stylesheet" href="css/intro.css?v=14" />
 </head>
 <body data-view="scan">
   <!-- Opening animation: runs before the app so the app never flashes first -->
@@ -142,7 +142,7 @@
                 </label>
 
                 <div class="rig-main">
-                  <button class="start-bubble" id="startCameraHeroBtn" type="button"><svg width="50" height="50" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#fff6d8" stroke="#2f2747" stroke-width="3"/><path d="M6.5 27c6.5-8.5 11.5 4 17.5-2s11-8.5 17.5-3" stroke="#f29a2e" stroke-width="4.5" stroke-linecap="round"/><path d="M24 10v4M17.5 12l1.7 3.3M30.5 12l-1.7 3.3" stroke="#c9791f" stroke-width="2.8" stroke-linecap="round"/></svg><span>Start Camera</span></button>
+                  <button class="start-bubble" id="startCameraHeroBtn" type="button"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M6 15v-4a5 5 0 0 1 5-5h4M33 6h4a5 5 0 0 1 5 5v4M42 33v4a5 5 0 0 1-5 5h-4M15 42h-4a5 5 0 0 1-5-5v-4" stroke="#2f2747" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="24" r="10.2" fill="#fffdf9" fill-opacity=".92" stroke="#2f2747" stroke-width="2.8"/><circle cx="24" cy="24" r="5.5" fill="#2f2747"/><circle cx="22.1" cy="22.1" r="1.8" fill="#fffdf9"/><circle cx="35.5" cy="12.5" r="2.4" fill="#f59e0b" stroke="#2f2747" stroke-width="1.5"/></svg><span>Start Camera</span></button>
                   <div class="rig-wait" role="status"><i></i><i></i><i></i><span>Starting camera…</span></div>
                   <button class="shutter-btn" id="shutterBtn" type="button" title="Capture" aria-label="Capture card photo" disabled><svg width="58" height="58" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#fff6d8" stroke="#2f2747" stroke-width="3"/><path d="M6.5 27c6.5-8.5 11.5 4 17.5-2s11-8.5 17.5-3" stroke="#f29a2e" stroke-width="4.5" stroke-linecap="round"/><path d="M24 10v4M17.5 12l1.7 3.3M30.5 12l-1.7 3.3" stroke="#c9791f" stroke-width="2.8" stroke-linecap="round"/></svg></button>
                   <button class="stop-bubble" id="toggleCameraBtn" type="button" title="Stop camera" aria-label="Start or stop camera"><span id="toggleCameraLabel">Start</span></button>
@@ -172,7 +172,7 @@
             </div>
 
             <!-- Scan Review Queue -->
-            <div class="scan-queue-col" id="scanQueueSection">
+            <div class="scan-queue-col is-empty" id="scanQueueSection">
               <div class="section-head">
                 <h2 class="section-title">Review Queue <span class="count-pill" id="queueCountPill">0</span></h2>
                 <div class="section-actions">
@@ -229,28 +229,32 @@
 
           <!-- Sparkline + Valuation Controls -->
           <div class="portfolio-top-row">
-            <div class="panel-card sparkline-panel" id="portfolioSparkline"></div>
+            <div class="panel-card sparkline-panel is-empty" id="portfolioSparkline"></div>
 
-            <div class="panel-card controls-panel">
-              <div class="control-block">
-                <div class="control-label-row">
-                  <span class="control-label">Price Sources</span>
-                  <select id="portfolioBasisSelect" class="mini-select" aria-label="Valuation basis mode">
-                    <option value="blendedAvg">Blended Avg</option>
-                    <option value="blendedMedian">Blended Median</option>
-                    <option value="rangeMin">Range Low</option>
-                    <option value="rangeMax">Range High</option>
-                  </select>
-                </div>
-                <div class="pill-group" id="portfolioPlatformPills" role="group" aria-label="Price Sources"></div>
-              </div>
-
+            <div class="panel-card controls-panel is-sources-collapsed">
               <div class="control-block">
                 <div class="control-label-row">
                   <span class="control-label">Payout Preset</span>
                   <span class="control-hint" id="activePresetHint"></span>
                 </div>
                 <div class="pill-group" id="portfolioPresetPills" role="group" aria-label="Payout Preset"></div>
+              </div>
+
+              <button type="button" id="mobileControlsToggle" class="mobile-controls-toggle" aria-expanded="false" aria-controls="mobileCollapsibleSources">Price Sources · Blended Avg ▾</button>
+
+              <div id="mobileCollapsibleSources" class="mobile-collapsible-sources">
+                <div class="control-block">
+                  <div class="control-label-row">
+                    <span class="control-label">Price Sources</span>
+                    <select id="portfolioBasisSelect" class="mini-select" aria-label="Valuation basis mode">
+                      <option value="blendedAvg">Blended Avg</option>
+                      <option value="blendedMedian">Blended Median</option>
+                      <option value="rangeMin">Range Low</option>
+                      <option value="rangeMax">Range High</option>
+                    </select>
+                  </div>
+                  <div class="pill-group" id="portfolioPlatformPills" role="group" aria-label="Price Sources"></div>
+                </div>
               </div>
             </div>
           </div>
@@ -516,7 +520,7 @@
       });
     })();
   </script>
-  <script type="module" src="js/app.js?v=13"></script>
-  <script type="module" src="js/bubble-ui.js?v=13"></script>
+  <script type="module" src="js/app.js?v=14"></script>
+  <script type="module" src="js/bubble-ui.js?v=14"></script>
 </body>
 </html>
