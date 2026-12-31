@@ -15,10 +15,15 @@
 
 const SAMPLE_W = 160;
 const SAMPLE_H = 224; // exact 2.5:3.5 ratio (160 / 224 = 0.7143)
-const SAMPLE_INTERVAL_MS = 200; // ~5 Hz
-const AUTO_CAPTURE_STREAK = 3; // ~600ms steady lock
+const SAMPLE_INTERVAL_MS = 75; // ~13.3 Hz capped analysis cadence (12-15 Hz) while <video> renders at 60 FPS
+const AUTO_CAPTURE_STREAK = 6; // ~450-550ms steady lock at ~13.3 Hz
+const LOCK_READY_STREAK = 4; // ~300ms steady lock before showing Locked
+const BLUR_WARN_STREAK = 6; // ~450ms blurry before blur coach warning
 const AUTO_CAPTURE_COOLDOWN_MS = 2500;
 const MAX_UPLOAD_LONG_EDGE = 2400;
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_UPLOAD_PIXELS = 64e6;
+const IMAGE_FILE_EXT_RE = /\.(jpe?g|png|webp|heic|heif|gif)$/i;
 const BURST_FRAME_COUNT = 8;
 const BURST_DURATION_MS = 500;
 const BURST_TOP_STACK_COUNT = 4;
@@ -26,6 +31,30 @@ const STILL_CAPTURE_TIMEOUT_MS = 2500;
 const BLUR_SHARPNESS_HARD_MIN = 55;
 const BLUR_SHARPNESS_SOFT_MIN = 80;
 const BLUR_TENENGRAD_SOFT_MIN = 220;
+
+// Persistent reusable analysis scratch buffers (zero per-frame GC churn)
+let _ringGrayBuf = null;
+let _qualityCanvas = null;
+let _qualityCtx = null;
+
+function getRingGrayBuf(n) {
+  if (!_ringGrayBuf || _ringGrayBuf.length < n) {
+    _ringGrayBuf = new Float32Array(n);
+  }
+  return _ringGrayBuf;
+}
+
+function getQualityCanvas() {
+  if (!_qualityCanvas) {
+    _qualityCanvas = document.createElement('canvas');
+    _qualityCanvas.width = SAMPLE_W;
+    _qualityCanvas.height = SAMPLE_H;
+    _qualityCtx = _qualityCanvas.getContext('2d', { willReadFrequently: true });
+    _qualityCtx.imageSmoothingEnabled = true;
+    _qualityCtx.imageSmoothingQuality = 'medium';
+  }
+  return _qualityCtx;
+}
 
 function defaultZoomCapabilities() {
   return { supported: false, min: 1, max: 1, step: 0.1, current: 1 };
@@ -81,7 +110,16 @@ export class GreenRingCamera {
     this.blurStreak = 0;
     this.lastAutoCaptureTs = 0;
     this.sampleTimer = null;
+    this._rafId = null;
+    this._lastSampleTs = 0;
+    this._samplingFrame = false;
+    this._lastVisualState = '';
+    this._lastStatusMessage = '';
     this._capturingBurst = false;
+    this._sessionId = 0;
+    this._boundTrack = null;
+    this._boundTrackEnded = null;
+    this._boundVisibilityChange = null;
 
     this.sampleCanvas = document.createElement('canvas');
     this.sampleCanvas.width = SAMPLE_W;
@@ -96,6 +134,18 @@ export class GreenRingCamera {
 
   async start() {
     this.stop();
+    const sessionId = ++this._sessionId;
+
+    const stopLocalStream = (s) => {
+      if (!s) return;
+      for (const t of s.getTracks()) {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       this._showFallback('Camera API unavailable in this browser or context (HTTPS required on mobile). Use Upload, Drag & Drop, or Ctrl+V Paste below.');
@@ -122,44 +172,115 @@ export class GreenRingCamera {
       { video: true, audio: false },
     ];
 
+    let stream = null;
     let lastErr = null;
     for (const constraints of constraintAttempts) {
+      if (sessionId !== this._sessionId) return false;
       try {
-        this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+        const candidate = await navigator.mediaDevices.getUserMedia(constraints);
+        if (sessionId !== this._sessionId) {
+          stopLocalStream(candidate);
+          return false;
+        }
+        stream = candidate;
         lastErr = null;
         break;
       } catch (err) {
+        if (sessionId !== this._sessionId) return false;
         lastErr = err;
-        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        if (
+          err?.name === 'NotAllowedError' ||
+          err?.name === 'PermissionDeniedError' ||
+          err?.name === 'SecurityError' ||
+          err?.name === 'NotReadableError' ||
+          err?.name === 'TrackStartError'
+        ) {
           break;
         }
       }
     }
 
-    if (!this.stream) {
-      const msg =
-        lastErr?.name === 'NotAllowedError' || lastErr?.name === 'PermissionDeniedError'
-          ? 'Camera permission denied. Allow camera access or use Upload / Drag & Drop / Ctrl+V below.'
-          : 'No camera detected on this device. Use Photo Upload, Drag & Drop, or Ctrl+V Paste below.';
+    if (sessionId !== this._sessionId) {
+      stopLocalStream(stream);
+      return false;
+    }
+
+    if (!stream) {
+      let msg;
+      if (lastErr?.name === 'NotAllowedError' || lastErr?.name === 'PermissionDeniedError') {
+        msg = 'Camera permission denied. Allow camera access or use Upload / Drag & Drop / Ctrl+V below.';
+      } else if (lastErr?.name === 'SecurityError') {
+        msg = 'Camera access requires a secure HTTPS connection. Use Photo Upload, Drag & Drop, or Ctrl+V Paste below.';
+      } else if (lastErr?.name === 'NotReadableError' || lastErr?.name === 'TrackStartError') {
+        msg = 'Camera is currently in use by another app or tab. Close it and retry, or use Photo Upload below.';
+      } else {
+        msg = 'No camera detected on this device. Use Photo Upload, Drag & Drop, or Ctrl+V Paste below.';
+      }
       this._showFallback(msg);
       return false;
     }
 
+    this.videoEl.playsInline = true;
+    this.videoEl.defaultMuted = true;
+    this.videoEl.muted = true;
     this.videoEl.setAttribute('playsinline', '');
+    this.videoEl.setAttribute('webkit-playsinline', '');
     this.videoEl.setAttribute('autoplay', '');
     this.videoEl.setAttribute('muted', '');
-    this.videoEl.muted = true;
-    this.videoEl.srcObject = this.stream;
+    this.videoEl.srcObject = stream;
 
+    let playFailed = false;
     try {
       await this.videoEl.play();
     } catch {
-      // Autoplay handled on user gesture
+      playFailed = true;
     }
 
-    this.track = this.stream.getVideoTracks()[0] || null;
+    if (sessionId !== this._sessionId) {
+      stopLocalStream(stream);
+      if (this.videoEl && this.videoEl.srcObject === stream) {
+        this.videoEl.srcObject = null;
+      }
+      return false;
+    }
+
+    if (playFailed || this.videoEl.paused) {
+      stopLocalStream(stream);
+      if (this.videoEl && this.videoEl.srcObject === stream) {
+        this.videoEl.srcObject = null;
+      }
+      this._showFallback('Camera preview could not autoplay. Tap Start Camera to resume or use Upload Photos below.');
+      return false;
+    }
+
+    this.stream = stream;
+    this.track = stream.getVideoTracks()[0] || null;
     this.torchOn = false;
     await this._applyContinuousControls();
+
+    if (sessionId !== this._sessionId) {
+      stopLocalStream(stream);
+      if (this.stream === stream) {
+        this.stream = null;
+        this.track = null;
+      }
+      if (this.videoEl && this.videoEl.srcObject === stream) {
+        this.videoEl.srcObject = null;
+      }
+      return false;
+    }
+
+    if (!this.track || this.track.readyState === 'ended') {
+      stopLocalStream(stream);
+      this.stream = null;
+      this.track = null;
+      if (this.videoEl && this.videoEl.srcObject === stream) {
+        this.videoEl.srcObject = null;
+      }
+      this._showFallback('Camera stream ended unexpectedly. Tap Start Camera to retry or use Upload Photos below.');
+      return false;
+    }
+
     this._detectTorchSupport();
     this._detectZoomCapabilities();
     this._hideFallback();
@@ -167,10 +288,141 @@ export class GreenRingCamera {
     this.lockStreak = 0;
     this.blurStreak = 0;
     this._capturingBurst = false;
+    this._samplingFrame = false;
+    this._lastSampleTs = 0;
+    this._attachLifecycleListeners(sessionId);
     this._setRingState('searching', 'Center card in ring');
 
-    this.sampleTimer = window.setInterval(() => this._sampleFrame(), SAMPLE_INTERVAL_MS);
+    this._scheduleAnalysisLoop();
     return true;
+  }
+
+  _attachLifecycleListeners(sessionId) {
+    this._detachLifecycleListeners();
+
+    if (this.track && typeof this.track.addEventListener === 'function') {
+      const boundTrack = this.track;
+      this._boundTrack = boundTrack;
+      this._boundTrackEnded = () => {
+        if (sessionId !== this._sessionId || !this.active) return;
+        this.stop();
+        this._showFallback('Camera stream ended. Tap Start Camera to resume or use Upload Photos below.');
+      };
+      boundTrack.addEventListener('ended', this._boundTrackEnded, { once: true });
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      this._boundVisibilityChange = () => {
+        if (sessionId !== this._sessionId || !this.active) return;
+        if (document.hidden) {
+          this.lockStreak = 0;
+          this.blurStreak = 0;
+          return;
+        }
+        if (!this.track || this.track.readyState === 'ended') {
+          this.stop();
+          this._showFallback('Camera paused in background. Tap Start Camera to resume or use Upload Photos below.');
+          return;
+        }
+        if (this.videoEl && this.videoEl.paused) {
+          Promise.resolve(this.videoEl.play()).catch(() => {
+            if (sessionId !== this._sessionId || !this.active) return;
+            this.stop();
+            this._showFallback('Camera paused in background. Tap Start Camera to resume or use Upload Photos below.');
+          });
+        }
+      };
+      document.addEventListener('visibilitychange', this._boundVisibilityChange);
+    }
+  }
+
+  _detachLifecycleListeners() {
+    if (this._boundTrack && this._boundTrackEnded) {
+      try {
+        this._boundTrack.removeEventListener('ended', this._boundTrackEnded);
+      } catch {
+        // ignore
+      }
+    }
+    this._boundTrack = null;
+    this._boundTrackEnded = null;
+
+    if (this._boundVisibilityChange && typeof document !== 'undefined') {
+      try {
+        document.removeEventListener('visibilitychange', this._boundVisibilityChange);
+      } catch {
+        // ignore
+      }
+    }
+    this._boundVisibilityChange = null;
+  }
+
+  _scheduleAnalysisLoop() {
+    this._cancelAnalysisLoop();
+    const sessionId = this._sessionId;
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      const tick = (now) => {
+        this._rafId = null;
+        if (!this.active || sessionId !== this._sessionId) return;
+        try {
+          if (typeof document !== 'undefined' && document.hidden) {
+            this.lockStreak = 0;
+            this.blurStreak = 0;
+          } else if (
+            !this._samplingFrame &&
+            !this._capturingBurst &&
+            (this._lastSampleTs === 0 || now - this._lastSampleTs >= SAMPLE_INTERVAL_MS)
+          ) {
+            if (this._lastSampleTs > 0 && now - this._lastSampleTs > 500) {
+              this.lockStreak = 0;
+              this.blurStreak = 0;
+            }
+            this._lastSampleTs = now;
+            this._sampleFrame();
+          }
+        } catch {
+          // Never allow a transient mobile frame read error (e.g. InvalidStateError) to kill the rAF loop
+        } finally {
+          if (this.active && sessionId === this._sessionId) {
+            this._rafId = window.requestAnimationFrame(tick);
+          }
+        }
+      };
+      this._rafId = window.requestAnimationFrame(tick);
+    } else {
+      this.sampleTimer = window.setInterval(() => {
+        if (!this.active || sessionId !== this._sessionId) return;
+        if (typeof document !== 'undefined' && document.hidden) {
+          this.lockStreak = 0;
+          this.blurStreak = 0;
+          return;
+        }
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (this._lastSampleTs > 0 && now - this._lastSampleTs > 500) {
+          this.lockStreak = 0;
+          this.blurStreak = 0;
+        }
+        if (!this._samplingFrame && !this._capturingBurst) {
+          this._lastSampleTs = now;
+          try {
+            this._sampleFrame();
+          } catch {
+            // ignore transient frame read errors
+          }
+        }
+      }, SAMPLE_INTERVAL_MS);
+    }
+  }
+
+  _cancelAnalysisLoop() {
+    if (this._rafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+    if (this.sampleTimer !== null) {
+      window.clearInterval(this.sampleTimer);
+      this.sampleTimer = null;
+    }
   }
 
   getZoomCapabilities() {
@@ -247,10 +499,9 @@ export class GreenRingCamera {
   }
 
   stop() {
-    if (this.sampleTimer) {
-      window.clearInterval(this.sampleTimer);
-      this.sampleTimer = null;
-    }
+    this._sessionId += 1;
+    this._detachLifecycleListeners();
+    this._cancelAnalysisLoop();
     if (this.stream) {
       for (const t of this.stream.getTracks()) {
         try {
@@ -272,6 +523,8 @@ export class GreenRingCamera {
     this.lockStreak = 0;
     this.blurStreak = 0;
     this._capturingBurst = false;
+    this._samplingFrame = false;
+    this._lastSampleTs = 0;
     this._updateTorchButton();
     this._setRingState('idle', 'Camera paused');
   }
@@ -309,6 +562,10 @@ export class GreenRingCamera {
     if (!this.active || !this.videoEl || this.videoEl.videoWidth < 32) return null;
     if (this._capturingBurst) return null;
 
+    const sessionId = this._sessionId;
+    this.lockStreak = 0;
+    this.blurStreak = 0;
+
     const burstCount = Math.max(1, Math.min(12, Number(opts.burstFrames) || BURST_FRAME_COUNT));
     const totalMs = Math.max(0, Number(opts.burstDurationMs ?? BURST_DURATION_MS));
     const stepMs = burstCount > 1 ? Math.max(30, Math.round(totalMs / (burstCount - 1))) : 0;
@@ -316,16 +573,16 @@ export class GreenRingCamera {
     this._capturingBurst = true;
     if (this.shutterBtnEl) this.shutterBtnEl.disabled = true;
 
-    const buffer = [];
     const topEntries = [];
+    let totalCaptured = 0;
     try {
       // Path 1: Hardware full-sensor still capture via ImageCapture.takePhoto()
-      const stillCanvas = await this._tryTakePhotoStill(sourceLabel, opts);
+      const stillCanvas = await this._tryTakePhotoStill(sourceLabel, opts, sessionId);
       if (stillCanvas) {
         return stillCanvas;
       }
 
-      if (!this.active || !this.videoEl || this.videoEl.videoWidth < 32) {
+      if (sessionId !== this._sessionId || !this.active || !this.videoEl || this.videoEl.videoWidth < 32) {
         return null;
       }
 
@@ -334,25 +591,47 @@ export class GreenRingCamera {
         this._setRingState('capturing', 'Picking sharpest frames…');
       }
 
+      let lockedRoi = null;
+      let lockedInnerRoi = null;
+      let lockedOutW = 0;
+      let lockedOutH = 0;
+
       for (let i = 0; i < burstCount; i++) {
-        if (!this.active || !this.videoEl || this.videoEl.readyState < 2 || this.videoEl.videoWidth < 32) {
+        if (
+          sessionId !== this._sessionId ||
+          !this.active ||
+          !this.videoEl ||
+          this.videoEl.readyState < 2 ||
+          this.videoEl.videoWidth < 32
+        ) {
           break;
         }
 
-        const roi = this._computeVideoRingRect(0.10);
+        if (!lockedRoi) {
+          lockedRoi = this._computeVideoRingRect(0.10);
+          lockedInnerRoi = this._computeVideoRingRect(0.03);
+          const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(lockedRoi.w, lockedRoi.h));
+          lockedOutW = Math.max(120, Math.round(lockedRoi.w * scale));
+          lockedOutH = Math.max(168, Math.round(lockedRoi.h * scale));
+        }
+
         const outCanvas = document.createElement('canvas');
-        const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(roi.w, roi.h));
-        outCanvas.width = Math.max(120, Math.round(roi.w * scale));
-        outCanvas.height = Math.max(168, Math.round(roi.h * scale));
-        const ctx = outCanvas.getContext('2d');
+        outCanvas.width = lockedOutW;
+        outCanvas.height = lockedOutH;
+        const ctx = outCanvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx || !this.sampleCtx) {
+          outCanvas.width = 0;
+          outCanvas.height = 0;
+          continue;
+        }
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(
           this.videoEl,
-          roi.x,
-          roi.y,
-          roi.w,
-          roi.h,
+          lockedRoi.x,
+          lockedRoi.y,
+          lockedRoi.w,
+          lockedRoi.h,
           0,
           0,
           outCanvas.width,
@@ -360,13 +639,12 @@ export class GreenRingCamera {
         );
 
         // Score the inner card ring region for sharpness (Laplacian + Tenengrad) & glare
-        const innerRoi = this._computeVideoRingRect(0.03);
         this.sampleCtx.drawImage(
           this.videoEl,
-          innerRoi.x,
-          innerRoi.y,
-          innerRoi.w,
-          innerRoi.h,
+          lockedInnerRoi.x,
+          lockedInnerRoi.y,
+          lockedInnerRoi.w,
+          lockedInnerRoi.h,
           0,
           0,
           SAMPLE_W,
@@ -377,35 +655,33 @@ export class GreenRingCamera {
         const glarePenalty = Math.max(0.15, 1 - 2.0 * metrics.glareRatio);
         const score = (metrics.sharpness + 0.5 * metrics.tenengrad) * glarePenalty;
 
-        buffer.push({ canvas: outCanvas, metrics, score });
+        totalCaptured += 1;
+        const entry = { canvas: outCanvas, metrics, score };
+        // Keep only the top BURST_TOP_STACK_COUNT (4) canvases alive to avoid mobile RAM spikes
+        if (topEntries.length < BURST_TOP_STACK_COUNT) {
+          topEntries.push(entry);
+          topEntries.sort((a, b) => b.score - a.score);
+        } else if (score > topEntries[topEntries.length - 1].score) {
+          const evicted = topEntries.pop();
+          if (evicted?.canvas) {
+            evicted.canvas.width = 0;
+            evicted.canvas.height = 0;
+          }
+          topEntries.push(entry);
+          topEntries.sort((a, b) => b.score - a.score);
+        } else {
+          outCanvas.width = 0;
+          outCanvas.height = 0;
+        }
 
         if (i < burstCount - 1 && stepMs > 0) {
           await new Promise((r) => window.setTimeout(r, stepMs));
         }
       }
 
-      if (!buffer.length || !this.active) {
-        for (const entry of buffer) {
-          entry.canvas.width = 0;
-          entry.canvas.height = 0;
-        }
-        buffer.length = 0;
+      if (!topEntries.length || !this.active || sessionId !== this._sessionId) {
         return null;
       }
-
-      const totalCaptured = buffer.length;
-      buffer.sort((a, b) => b.score - a.score);
-
-      const keepCount = Math.min(BURST_TOP_STACK_COUNT, buffer.length);
-      for (let i = 0; i < keepCount; i++) {
-        topEntries.push(buffer[i]);
-      }
-      // Free bottom frames immediately to keep mobile memory lean
-      for (let i = keepCount; i < buffer.length; i++) {
-        buffer[i].canvas.width = 0;
-        buffer[i].canvas.height = 0;
-      }
-      buffer.length = 0;
 
       const best = topEntries[0];
       let resultCanvas = best.canvas;
@@ -420,6 +696,9 @@ export class GreenRingCamera {
 
       if (topEntries.length >= 2) {
         const fuseFn = await this._loadBurstFuser(opts);
+        if (sessionId !== this._sessionId || !this.active) {
+          return null;
+        }
         if (typeof fuseFn === 'function') {
           this._setRingState('capturing', 'Stacking sharpest frames…');
           try {
@@ -430,6 +709,13 @@ export class GreenRingCamera {
               typeof opts.fuseBurstFrames === 'function' && opts.fuseBurstFrames.length === 2
                 ? await fuseFn(topCanvases, stackOpts)
                 : await fuseFn(topCanvases, topMetrics, stackOpts);
+            if (sessionId !== this._sessionId || !this.active) {
+              if (fused?.canvas && fused.canvas !== best.canvas) {
+                fused.canvas.width = 0;
+                fused.canvas.height = 0;
+              }
+              return null;
+            }
             const fusedCount = Number(fused?.framesUsed ?? 0);
             if (
               fused &&
@@ -469,12 +755,13 @@ export class GreenRingCamera {
       }
       topEntries.length = 0;
 
-      if (!this.active) {
+      if (!this.active || sessionId !== this._sessionId) {
         resultCanvas.width = 0;
         resultCanvas.height = 0;
         return null;
       }
 
+      this.lastAutoCaptureTs = Date.now();
       this._triggerShutterFlash();
       this._vibrate(30);
 
@@ -495,13 +782,6 @@ export class GreenRingCamera {
       }
       return resultCanvas;
     } finally {
-      for (const entry of buffer) {
-        if (entry?.canvas) {
-          entry.canvas.width = 0;
-          entry.canvas.height = 0;
-        }
-      }
-      buffer.length = 0;
       for (const entry of topEntries) {
         if (entry?.canvas) {
           entry.canvas.width = 0;
@@ -509,22 +789,25 @@ export class GreenRingCamera {
         }
       }
       topEntries.length = 0;
-      this._capturingBurst = false;
-      if (this.shutterBtnEl && this.active) {
-        this.shutterBtnEl.disabled = false;
-      }
-      if (this.active) {
-        this._setRingState('searching', 'Center card in ring');
+      if (sessionId === this._sessionId) {
+        this._capturingBurst = false;
+        if (this.shutterBtnEl && this.active) {
+          this.shutterBtnEl.disabled = false;
+        }
+        if (this.active) {
+          this._setRingState('searching', 'Center card in ring');
+        }
       }
     }
   }
 
-  async _tryTakePhotoStill(sourceLabel, opts = {}) {
+  async _tryTakePhotoStill(sourceLabel, opts = {}, sessionId = this._sessionId) {
     const ImageCaptureCtor =
       (typeof window !== 'undefined' && window.ImageCapture) ||
       (typeof globalThis !== 'undefined' && globalThis.ImageCapture) ||
       null;
     if (
+      sessionId !== this._sessionId ||
       opts.preferStill === false ||
       typeof ImageCaptureCtor !== 'function' ||
       !this.track ||
@@ -536,6 +819,7 @@ export class GreenRingCamera {
     this._setRingState('capturing', 'Snapping HD photo…');
 
     let decoded = null;
+    let outCanvas = null;
     try {
       const ic = new ImageCaptureCtor(this.track);
       if (!ic || typeof ic.takePhoto !== 'function') return null;
@@ -546,19 +830,25 @@ export class GreenRingCamera {
         timeoutMs,
         'ImageCapture.takePhoto'
       );
-      if (!blob || !this.active) return null;
+      if (!blob || !this.active || sessionId !== this._sessionId) return null;
 
       decoded = await this._decodeBlobSource(blob);
-      if (!decoded || decoded.width < 32 || decoded.height < 32 || !this.active) {
+      if (!decoded || decoded.width < 32 || decoded.height < 32 || !this.active || sessionId !== this._sessionId) {
         return null;
       }
 
       const stillRoi = this._computeStillRingRect(decoded.width, decoded.height, 0.10);
       const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(stillRoi.w, stillRoi.h));
-      const outCanvas = document.createElement('canvas');
+      outCanvas = document.createElement('canvas');
       outCanvas.width = Math.max(120, Math.round(stillRoi.w * scale));
       outCanvas.height = Math.max(168, Math.round(stillRoi.h * scale));
       const ctx = outCanvas.getContext('2d');
+      if (!ctx) {
+        outCanvas.width = 0;
+        outCanvas.height = 0;
+        outCanvas = null;
+        return null;
+      }
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(
@@ -574,27 +864,42 @@ export class GreenRingCamera {
       );
 
       const qualityMetrics = analyzeCanvasQuality(outCanvas);
+      if (!this.active || sessionId !== this._sessionId) {
+        outCanvas.width = 0;
+        outCanvas.height = 0;
+        outCanvas = null;
+        return null;
+      }
+
+      this.lastAutoCaptureTs = Date.now();
       this._triggerShutterFlash();
       this._vibrate(30);
 
+      const result = outCanvas;
+      outCanvas = null;
       if (typeof this.onCapture === 'function') {
-        this.onCapture(outCanvas, {
+        this.onCapture(result, {
           source: 'camera-still-hd',
           assumeSingleCard: true,
           ringAligned: true,
           qualityMetrics,
           captureMeta: {
             method: 'takePhoto',
-            width: outCanvas.width,
-            height: outCanvas.height,
+            width: result.width,
+            height: result.height,
             sensorWidth: decoded.width,
             sensorHeight: decoded.height,
             trigger: sourceLabel,
           },
         });
       }
-      return outCanvas;
+      return result;
     } catch {
+      if (outCanvas) {
+        outCanvas.width = 0;
+        outCanvas.height = 0;
+        outCanvas = null;
+      }
       // Unsupported or failed on this device/browser — fall through silently to burst path
       return null;
     } finally {
@@ -702,13 +1007,19 @@ export class GreenRingCamera {
       this.fallbackEl.hidden = false;
       const msgEl = this.fallbackEl.querySelector('[data-camera-fallback-msg]');
       if (msgEl) msgEl.textContent = message;
+      const uploadBtn = this.fallbackEl.querySelector('#heroUploadBtn');
+      if (uploadBtn) uploadBtn.hidden = false;
     }
     if (this.shutterBtnEl) this.shutterBtnEl.disabled = true;
     this._setRingState('idle', 'Camera unavailable');
   }
 
   _hideFallback() {
-    if (this.fallbackEl) this.fallbackEl.hidden = true;
+    if (this.fallbackEl) {
+      this.fallbackEl.hidden = true;
+      const uploadBtn = this.fallbackEl.querySelector('#heroUploadBtn');
+      if (uploadBtn) uploadBtn.hidden = true;
+    }
     if (this.shutterBtnEl) this.shutterBtnEl.disabled = false;
   }
 
@@ -805,78 +1116,91 @@ export class GreenRingCamera {
   }
 
   _sampleFrame() {
-    if (this._capturingBurst || !this.active || !this.videoEl || this.videoEl.readyState < 2 || this.videoEl.videoWidth < 32) {
+    if (
+      this._samplingFrame ||
+      this._capturingBurst ||
+      !this.active ||
+      !this.sampleCtx ||
+      !this.videoEl ||
+      this.videoEl.readyState < 2 ||
+      this.videoEl.videoWidth < 32
+    ) {
       return;
     }
 
-    const roi = this._computeVideoRingRect(0.03);
-    this.sampleCtx.drawImage(
-      this.videoEl,
-      roi.x,
-      roi.y,
-      roi.w,
-      roi.h,
-      0,
-      0,
-      SAMPLE_W,
-      SAMPLE_H
-    );
+    this._samplingFrame = true;
+    try {
+      const roi = this._computeVideoRingRect(0.03);
+      this.sampleCtx.drawImage(
+        this.videoEl,
+        roi.x,
+        roi.y,
+        roi.w,
+        roi.h,
+        0,
+        0,
+        SAMPLE_W,
+        SAMPLE_H
+      );
 
-    const img = this.sampleCtx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
-    const metrics = analyzeCardRingFrame(img.data, SAMPLE_W, SAMPLE_H);
+      const img = this.sampleCtx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
+      const metrics = analyzeCardRingFrame(img.data, SAMPLE_W, SAMPLE_H);
 
-    // Evaluate ring quality state + Focus / Blur Coach
-    let nextState = 'searching';
-    let message = 'Center card in ring';
+      // Evaluate ring quality state + Focus / Blur Coach
+      let nextState = 'searching';
+      let message = 'Center card in ring';
 
-    if (metrics.glareRatio > 0.22) {
-      nextState = 'glare';
-      message = 'Tilt slightly to cut glare';
-      this.lockStreak = 0;
-      this.blurStreak = 0;
-    } else if (metrics.isBlurry && metrics.interiorStd >= 14) {
-      this.blurStreak += 1;
-      this.lockStreak = 0;
-      if (this.blurStreak >= 3 || metrics.sharpness < 35) {
-        nextState = 'blurry';
-        message = 'Too blurry / too close — pull card back 2–4 in & hold steady';
-      } else {
+      if (metrics.glareRatio > 0.22) {
+        nextState = 'glare';
+        message = 'Tilt slightly to cut glare';
+        this.lockStreak = 0;
+        this.blurStreak = 0;
+      } else if (metrics.isBlurry && metrics.interiorStd >= 14) {
+        this.blurStreak += 1;
+        this.lockStreak = 0;
+        if (this.blurStreak >= BLUR_WARN_STREAK || metrics.sharpness < 35) {
+          nextState = 'blurry';
+          message = 'Too blurry / too close — pull card back 2–4 in & hold steady';
+        } else {
+          nextState = 'aligning';
+          message = 'Focus sharpening — hold steady';
+        }
+      } else if (metrics.edgeContrast >= 14 && metrics.sharpness >= 65 && !metrics.isBlurry && metrics.interiorStd >= 22) {
+        this.blurStreak = 0;
+        this.lockStreak += 1;
+        if (this.lockStreak >= LOCK_READY_STREAK) {
+          nextState = 'locked';
+          message = this.autoCapture ? 'Locked — Auto-capturing…' : 'Locked — Ready!';
+        } else {
+          nextState = 'aligning';
+          message = 'Hold steady…';
+        }
+      } else if (metrics.edgeContrast >= 10 && metrics.interiorStd >= 18) {
+        this.blurStreak = 0;
         nextState = 'aligning';
-        message = 'Focus sharpening — hold steady';
-      }
-    } else if (metrics.edgeContrast >= 14 && metrics.sharpness >= 65 && !metrics.isBlurry && metrics.interiorStd >= 22) {
-      this.blurStreak = 0;
-      this.lockStreak += 1;
-      if (this.lockStreak >= 2) {
-        nextState = 'locked';
-        message = this.autoCapture ? 'Locked — Auto-capturing…' : 'Locked — Ready!';
+        message = metrics.sharpness < 65 ? 'Focus sharpening — hold steady' : 'Align card edges inside ring';
+        this.lockStreak = 0;
       } else {
-        nextState = 'aligning';
-        message = 'Hold steady…';
+        this.blurStreak = 0;
+        nextState = 'searching';
+        message = 'Center card in ring';
+        this.lockStreak = 0;
       }
-    } else if (metrics.edgeContrast >= 10 && metrics.interiorStd >= 18) {
-      this.blurStreak = 0;
-      nextState = 'aligning';
-      message = metrics.sharpness < 65 ? 'Focus sharpening — hold steady' : 'Align card edges inside ring';
-      this.lockStreak = 0;
-    } else {
-      this.blurStreak = 0;
-      nextState = 'searching';
-      message = 'Center card in ring';
-      this.lockStreak = 0;
-    }
 
-    this._setRingState(nextState, message, metrics);
+      this._setRingState(nextState, message, metrics);
 
-    if (
-      this.autoCapture &&
-      nextState === 'locked' &&
-      this.lockStreak >= AUTO_CAPTURE_STREAK &&
-      Date.now() - this.lastAutoCaptureTs >= AUTO_CAPTURE_COOLDOWN_MS
-    ) {
-      this.lastAutoCaptureTs = Date.now();
-      this.lockStreak = 0;
-      this.captureFrame('camera-auto');
+      if (
+        this.autoCapture &&
+        nextState === 'locked' &&
+        this.lockStreak >= AUTO_CAPTURE_STREAK &&
+        Date.now() - this.lastAutoCaptureTs >= AUTO_CAPTURE_COOLDOWN_MS
+      ) {
+        this.lastAutoCaptureTs = Date.now();
+        this.lockStreak = 0;
+        this.captureFrame('camera-auto').catch(() => {});
+      }
+    } finally {
+      this._samplingFrame = false;
     }
   }
 
@@ -884,13 +1208,19 @@ export class GreenRingCamera {
     this.qualityState = state;
     // Map extended states onto existing ring CSS visual states cleanly
     const visualState = state === 'blurry' ? 'glare' : state === 'capturing' ? 'locked' : state;
-    if (this.overlayEl) {
+    if (this.overlayEl && visualState !== this._lastVisualState) {
       this.overlayEl.dataset.ringState = visualState;
     }
     if (this.statusPillEl) {
-      this.statusPillEl.textContent = message;
-      this.statusPillEl.dataset.ringState = visualState;
+      if (message !== this._lastStatusMessage) {
+        this.statusPillEl.textContent = message;
+      }
+      if (visualState !== this._lastVisualState) {
+        this.statusPillEl.dataset.ringState = visualState;
+      }
     }
+    this._lastVisualState = visualState;
+    this._lastStatusMessage = message;
     if (typeof this.onStateChange === 'function') {
       this.onStateChange({
         active: this.active,
@@ -914,7 +1244,7 @@ export class GreenRingCamera {
  */
 export function analyzeCardRingFrame(rgba, w, h) {
   const n = w * h;
-  const gray = new Float32Array(n);
+  const gray = getRingGrayBuf(n);
   let glareCount = 0;
 
   for (let i = 0, p = 0; i < n; i++, p += 4) {
@@ -1023,12 +1353,8 @@ export function analyzeCardRingFrame(rgba, w, h) {
  */
 export function analyzeCanvasQuality(canvas) {
   if (!canvas || !canvas.width || !canvas.height) return null;
-  const tmp = document.createElement('canvas');
-  tmp.width = SAMPLE_W;
-  tmp.height = SAMPLE_H;
-  const ctx = tmp.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'medium';
+  const ctx = getQualityCanvas();
+  ctx.clearRect(0, 0, SAMPLE_W, SAMPLE_H);
   ctx.drawImage(canvas, 0, 0, SAMPLE_W, SAMPLE_H);
   const img = ctx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
   return analyzeCardRingFrame(img.data, SAMPLE_W, SAMPLE_H);
@@ -1040,6 +1366,13 @@ export function analyzeCanvasQuality(canvas) {
  * Loads an image File/Blob into a memory-safe HTMLCanvasElement.
  */
 export async function imageBlobToCanvas(blob) {
+  if (!blob) {
+    throw new Error('No image blob provided');
+  }
+  if (typeof blob.size === 'number' && blob.size > MAX_UPLOAD_BYTES) {
+    throw new Error(`Image file too large (${(blob.size / (1024 * 1024)).toFixed(1)} MB; max 25 MB)`);
+  }
+
   let bitmap = null;
   if (typeof createImageBitmap === 'function') {
     try {
@@ -1050,14 +1383,32 @@ export async function imageBlobToCanvas(blob) {
   }
 
   if (bitmap) {
-    const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    return canvas;
+    try {
+      const w = bitmap.width;
+      const h = bitmap.height;
+      if (!(w > 0 && h > 0)) {
+        throw new Error(`Invalid image dimensions (${w}x${h})`);
+      }
+      if (w * h > MAX_UPLOAD_PIXELS) {
+        throw new Error(`Image resolution too large (${w}x${h}; max 64MP)`);
+      }
+      const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(w, h));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        canvas.width = 0;
+        canvas.height = 0;
+        throw new Error('Could not acquire 2D canvas context');
+      }
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      return canvas;
+    } finally {
+      if (typeof bitmap.close === 'function') {
+        bitmap.close();
+      }
+    }
   }
 
   const url = URL.createObjectURL(blob);
@@ -1068,16 +1419,36 @@ export async function imageBlobToCanvas(blob) {
       el.onerror = reject;
       el.src = url;
     });
-    const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!(w > 0 && h > 0)) {
+      throw new Error(`Invalid image dimensions (${w}x${h})`);
+    }
+    if (w * h > MAX_UPLOAD_PIXELS) {
+      throw new Error(`Image resolution too large (${w}x${h}; max 64MP)`);
+    }
+    const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(w, h));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
     const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      canvas.width = 0;
+      canvas.height = 0;
+      throw new Error('Could not acquire 2D canvas context');
+    }
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     return canvas;
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+function isAcceptedImageFile(file) {
+  if (!file) return false;
+  if (file.type && file.type.startsWith('image/')) return true;
+  if (!file.type && typeof file.name === 'string' && IMAGE_FILE_EXT_RE.test(file.name)) return true;
+  return false;
 }
 
 /**
@@ -1086,12 +1457,13 @@ export async function imageBlobToCanvas(blob) {
  *   fileInputEl: HTMLInputElement,
  *   dropZoneEl: HTMLElement,
  *   isPasteEnabled: () => boolean,
- *   onImages: (items: Array<{ canvas: HTMLCanvasElement, filename: string, source: string }>) => void
+ *   onImages: (items: Array<{ canvas: HTMLCanvasElement, filename: string, source: string }>) => void,
+ *   onError?: (err: Error, file: File, source: string) => void
  * }} opts
  */
-export function wireBatchImageInputs({ fileInputEl, dropZoneEl, isPasteEnabled, onImages }) {
+export function wireBatchImageInputs({ fileInputEl, dropZoneEl, isPasteEnabled, onImages, onError }) {
   async function handleFiles(fileList, source) {
-    const files = Array.from(fileList || []).filter((f) => f && f.type.startsWith('image/'));
+    const files = Array.from(fileList || []).filter(isAcceptedImageFile);
     if (!files.length) return;
     const loaded = [];
     for (const file of files) {
@@ -1100,6 +1472,13 @@ export function wireBatchImageInputs({ fileInputEl, dropZoneEl, isPasteEnabled, 
         loaded.push({ canvas, filename: file.name || `${source}.jpg`, source });
       } catch (err) {
         console.warn('[camera] Could not decode image file:', file.name, err);
+        if (typeof onError === 'function') {
+          try {
+            onError(err, file, source);
+          } catch {
+            // ignore user onError callback errors
+          }
+        }
       }
     }
     if (loaded.length) {
@@ -1109,9 +1488,9 @@ export function wireBatchImageInputs({ fileInputEl, dropZoneEl, isPasteEnabled, 
 
   if (fileInputEl) {
     fileInputEl.addEventListener('change', async (ev) => {
-      const files = ev.target.files;
-      await handleFiles(files, 'upload');
+      const files = Array.from(ev.target.files || []);
       fileInputEl.value = '';
+      await handleFiles(files, 'upload');
     });
   }
 
@@ -1126,15 +1505,18 @@ export function wireBatchImageInputs({ fileInputEl, dropZoneEl, isPasteEnabled, 
         dropZoneEl.classList.add('is-dragover');
       });
     });
-    ['dragleave', 'drop'].forEach((evt) => {
-      dropZoneEl.addEventListener(evt, (e) => {
-        prevent(e);
-        dropZoneEl.classList.remove('is-dragover');
-      });
+    dropZoneEl.addEventListener('dragleave', (e) => {
+      prevent(e);
+      if (e.relatedTarget && dropZoneEl.contains(e.relatedTarget)) {
+        return;
+      }
+      dropZoneEl.classList.remove('is-dragover');
     });
     dropZoneEl.addEventListener('drop', (e) => {
+      prevent(e);
+      dropZoneEl.classList.remove('is-dragover');
       if (e.dataTransfer?.files?.length) {
-        handleFiles(e.dataTransfer.files, 'drop');
+        handleFiles(Array.from(e.dataTransfer.files), 'drop');
       }
     });
   }
@@ -1151,6 +1533,9 @@ export function wireBatchImageInputs({ fileInputEl, dropZoneEl, isPasteEnabled, 
       if (item.type && item.type.startsWith('image/')) {
         const blob = item.getAsFile();
         if (blob) imageFiles.push(blob);
+      } else if (item.kind === 'file' && !item.type) {
+        const blob = item.getAsFile();
+        if (isAcceptedImageFile(blob)) imageFiles.push(blob);
       }
     }
     if (imageFiles.length) {

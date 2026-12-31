@@ -671,6 +671,7 @@ const state = {
   phash: null,             // Uint8Array (count * 28)
   finishes: null,          // Uint8Array (count) - optional V5 1-byte per-card finish bitmask
   isPocket: null,          // Uint8Array (count) - 1 if digital TCG Pocket card
+  hasPocketCards: false,   // Fast-path flag: true only if at least one catalog card is Pocket
   idToIdx: null,           // Map<string, number>
   speciesLookup: null,     // Map<string, number[]>
   rootSpeciesLookup: null, // Map<string, number[]> - V5 contextual sibling root-species index
@@ -678,11 +679,13 @@ const state = {
   localIdLookup: null,     // Map<string, number[]> - O(1) partial localId lookup for refineCardMatch()
   baseNames: null,         // Array<string> - precomputed basePokemonName per catalog card
   rootNames: null,         // Array<string> - precomputed speciesRootName per catalog card
+  searchIndex: null,       // Lazy pre-normalized catalog search + CSR trigram inverted index
   count: 0,
   dim: 384,
   indexLoaded: false,
   modelReady: false,
   modelLoading: false,
+  modelFailed: false,
   modelBackend: null,
   model: null,
   mode: 'loading',         // 'loading' | 'phash-ready' | 'full-ready' | 'error'
@@ -692,14 +695,114 @@ const state = {
   listeners: new Set(),
 };
 
+// --- Reusable Scratch Buffers & Float32Array Pool (zero GC churn, zero cross-call aliasing) ---
+
+const _scratch = {
+  // Synchronous-only intermediates inside scoreVisualDomains() (never returned/escaped)
+  zSharp: null,
+  zBlur: null,
+  zSp: null,
+  zRaw: null,
+  // Synchronous-only buffers inside rankSingleOrientation() (never returned/escaped)
+  baseScores: null,
+  heapIdx: null,
+  heapVal: null,
+  // Synchronous-only internal buffers inside applyContrastiveAdapter() / dotInt8Matrix()
+  adapterX: null,
+  adapterH: null,
+  q64: null,
+  // Persistent canonical scratch canvases (willReadFrequently: true)
+  spatialCanonCanvas: null,
+  spatialCanonCtx: null,
+  phashCanonCanvas: null,
+  phashCanonCtx: null,
+  ttaCanvas: null,
+  ttaCtx: null,
+};
+
+let _f32PoolLen = 0;
+const _f32Pool = [];
+const F32_POOL_MAX = 28;
+
+function ensureScratchF32(key, len) {
+  let buf = _scratch[key];
+  if (!buf || buf.length !== len) {
+    buf = new Float32Array(len);
+    _scratch[key] = buf;
+  }
+  return buf;
+}
+
+function acquireF32(len) {
+  if (_f32PoolLen !== len) {
+    _f32Pool.length = 0;
+    _f32PoolLen = len;
+  }
+  return _f32Pool.length > 0 ? _f32Pool.pop() : new Float32Array(len);
+}
+
+function releaseF32(buf) {
+  if (!buf || buf.length !== _f32PoolLen || _f32Pool.length >= F32_POOL_MAX) return;
+  _f32Pool.push(buf);
+}
+
+function releaseRankCtx(ctx) {
+  if (!ctx || ctx._released) return;
+  ctx._released = true;
+  releaseF32(ctx.visualScores);
+  releaseF32(ctx.zVis);
+  releaseF32(ctx.sSharp);
+  releaseF32(ctx.sBlur);
+  releaseF32(ctx.sSpatial);
+  releaseF32(ctx.phashScores);
+  releaseF32(ctx.colorScores);
+}
+
+function getCanonScratchCtx(canvasKey, ctxKey, smoothingQuality = 'high') {
+  let canvas = _scratch[canvasKey];
+  let ctx = _scratch[ctxKey];
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = CANONICAL_W;
+    canvas.height = CANONICAL_H;
+    ctx = canvas.getContext('2d', { willReadFrequently: true });
+    _scratch[canvasKey] = canvas;
+    _scratch[ctxKey] = ctx;
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = smoothingQuality;
+  return ctx;
+}
+
+// Base-36 ASCII lookup table for fast normalizeAlnum & CSR trigram indexing
+const ALNUM_CODE = new Int8Array(128);
+ALNUM_CODE.fill(-1);
+for (let c = 48; c <= 57; c++) ALNUM_CODE[c] = c - 48;       // '0'-'9' -> 0..9
+for (let c = 97; c <= 122; c++) ALNUM_CODE[c] = c - 87;      // 'a'-'z' -> 10..35
+const TRIGRAM_SPACE = 36 * 36 * 36; // 46656
+
+function fastAlnumFromLower(str) {
+  let out = '';
+  for (let i = 0; i < str.length; i++) {
+    const cc = str.charCodeAt(i);
+    if (cc < 128 && ALNUM_CODE[cc] >= 0) {
+      out += str[i];
+    }
+  }
+  return out;
+}
+
 function emitProgress(stage, message, progress, mode = state.mode) {
   const payload = { stage, message, progress, mode };
-  for (const fn of state.listeners) {
+  for (const fn of [...state.listeners]) {
     try {
       fn(payload);
     } catch (_) {
       // ignore listener errors
     }
+  }
+  if (stage === 'ready' || stage === 'phash-only' || stage === 'error') {
+    state.listeners.clear();
   }
 }
 
@@ -710,8 +813,11 @@ function resolveDataUrl(relPath) {
 
 // --- IndexedDB Helpers ---
 
+let _idbPromise = null;
+
 function openIndexDB() {
-  return new Promise((resolve, reject) => {
+  if (_idbPromise) return _idbPromise;
+  _idbPromise = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       resolve(null);
       return;
@@ -723,9 +829,27 @@ function openIndexDB() {
         db.createObjectStore(IDB_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        _idbPromise = null;
+      };
+      db.onversionchange = () => {
+        try {
+          db.close();
+        } catch (_) {
+          // ignore
+        }
+        _idbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      _idbPromise = null;
+      reject(req.error);
+    };
   });
+  return _idbPromise;
 }
 
 async function idbGet(key) {
@@ -758,6 +882,21 @@ async function idbSet(key, value) {
   }
 }
 
+async function idbDelete(key) {
+  try {
+    const db = await openIndexDB();
+    if (!db) return;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (_) {
+    // non-fatal corrupt cache eviction
+  }
+}
+
 async function idbPruneOtherKeys(keepKey) {
   try {
     const db = await openIndexDB();
@@ -783,33 +922,130 @@ async function idbPruneOtherKeys(keepKey) {
   }
 }
 
-async function fetchAndDecompressGzip(url) {
+async function openDecompressedResponse(url) {
   const resp = await fetch(url);
   if (!resp.ok) {
     throw new Error(`Failed to fetch ${url} (HTTP ${resp.status})`);
   }
-  const rawBuf = await resp.arrayBuffer();
 
+  // Stream directly from resp.body into DecompressionStream('gzip') without
+  // buffering the compressed payload into an intermediate ArrayBuffer + Blob copy.
+  if (resp.body && typeof resp.body.getReader === 'function') {
+    const reader = resp.body.getReader();
+    const headChunks = [];
+    let headLen = 0;
+    let done = false;
+    while (headLen < 2) {
+      const step = await reader.read();
+      if (step.done) {
+        done = true;
+        break;
+      }
+      if (step.value && step.value.byteLength > 0) {
+        headChunks.push(step.value);
+        headLen += step.value.byteLength;
+      }
+    }
+
+    if (headLen === 0) {
+      return new Response(new ArrayBuffer(0));
+    }
+
+    const b0 = headChunks[0][0];
+    const b1 = headChunks[0].byteLength >= 2
+      ? headChunks[0][1]
+      : (headChunks.length >= 2 ? headChunks[1][0] : -1);
+    const isGzip = headLen >= 2 && b0 === 0x1f && b1 === 0x8b;
+    if (isGzip && typeof DecompressionStream === 'undefined') {
+      reader.cancel().catch(() => {});
+      throw new Error('Browser does not support native DecompressionStream("gzip")');
+    }
+
+    let headIdx = 0;
+    const rawStream = new ReadableStream({
+      async pull(controller) {
+        if (headIdx < headChunks.length) {
+          controller.enqueue(headChunks[headIdx++]);
+          return;
+        }
+        if (done) {
+          controller.close();
+          return;
+        }
+        while (true) {
+          const step = await reader.read();
+          if (step.done) {
+            done = true;
+            controller.close();
+            return;
+          }
+          if (step.value && step.value.byteLength > 0) {
+            controller.enqueue(step.value);
+            return;
+          }
+        }
+      },
+      cancel(reason) {
+        return reader.cancel(reason);
+      },
+    });
+
+    const outStream = isGzip ? rawStream.pipeThrough(new DecompressionStream('gzip')) : rawStream;
+    return new Response(outStream);
+  }
+
+  // Fallback for environments without streaming resp.body
+  const rawBuf = await resp.arrayBuffer();
   const head = new Uint8Array(rawBuf, 0, Math.min(2, rawBuf.byteLength));
   const isGzip = head.length >= 2 && head[0] === 0x1f && head[1] === 0x8b;
   if (!isGzip) {
-    return rawBuf;
+    return new Response(rawBuf);
   }
-
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('Browser does not support native DecompressionStream("gzip")');
   }
   const ds = new DecompressionStream('gzip');
   const stream = new Blob([rawBuf]).stream().pipeThrough(ds);
-  return await new Response(stream).arrayBuffer();
+  return new Response(stream);
+}
+
+async function fetchAndDecompressGzip(url) {
+  const resp = await openDecompressedResponse(url);
+  return await resp.arrayBuffer();
+}
+
+async function fetchAndDecompressGzipJson(url) {
+  const resp = await openDecompressedResponse(url);
+  return await resp.json();
 }
 
 function computeRowNormsInt8(arr, count, dim) {
   const norms = new Float32Array(count);
+  const dim8 = dim & ~7;
   for (let i = 0; i < count; i++) {
     const off = i * dim;
-    let sumSq = 0;
-    for (let d = 0; d < dim; d++) {
+    let s0 = 0;
+    let s1 = 0;
+    let s2 = 0;
+    let s3 = 0;
+    let d = 0;
+    for (; d < dim8; d += 8) {
+      const o = off + d;
+      const v0 = arr[o];
+      const v1 = arr[o + 1];
+      const v2 = arr[o + 2];
+      const v3 = arr[o + 3];
+      const v4 = arr[o + 4];
+      const v5 = arr[o + 5];
+      const v6 = arr[o + 6];
+      const v7 = arr[o + 7];
+      s0 += v0 * v0 + v4 * v4;
+      s1 += v1 * v1 + v5 * v5;
+      s2 += v2 * v2 + v6 * v6;
+      s3 += v3 * v3 + v7 * v7;
+    }
+    let sumSq = (s0 + s1) + (s2 + s3);
+    for (; d < dim; d++) {
       const v = arr[off + d];
       sumSq += v * v;
     }
@@ -818,17 +1054,24 @@ function computeRowNormsInt8(arr, count, dim) {
   return norms;
 }
 
-function buildAuxLookups() {
+function buildAuxLookups(precomputed = null) {
   const count = state.count;
-  state.embNorms = computeRowNormsInt8(state.embeddings, count, state.dim);
+  state.embNorms = (precomputed?.embNorms && precomputed.embNorms.length === count)
+    ? precomputed.embNorms
+    : computeRowNormsInt8(state.embeddings, count, state.dim);
   state.embBlurNorms = state.embeddingsBlur
-    ? computeRowNormsInt8(state.embeddingsBlur, count, state.dim)
+    ? ((precomputed?.embBlurNorms && precomputed.embBlurNorms.length === count)
+      ? precomputed.embBlurNorms
+      : computeRowNormsInt8(state.embeddingsBlur, count, state.dim))
     : null;
   state.spatialNorms = state.spatialLayout
-    ? computeRowNormsInt8(state.spatialLayout, count, state.spatialDim)
+    ? ((precomputed?.spatialNorms && precomputed.spatialNorms.length === count)
+      ? precomputed.spatialNorms
+      : computeRowNormsInt8(state.spatialLayout, count, state.spatialDim))
     : null;
 
   const pocketMask = new Uint8Array(count);
+  let pocketCount = 0;
   const idMap = new Map();
   const speciesMap = new Map();
   const rootSpeciesMap = new Map();
@@ -854,6 +1097,7 @@ function buildAuxLookups() {
     const isPkt = isPocketCard(row[3], row[6]);
     if (isPkt) {
       pocketMask[i] = 1;
+      pocketCount++;
     } else if (bname.length >= 3) {
       addKey(speciesMap, bname, i);
     }
@@ -875,6 +1119,7 @@ function buildAuxLookups() {
     }
   }
   state.isPocket = pocketMask;
+  state.hasPocketCards = pocketCount > 0;
   state.idToIdx = idMap;
   state.speciesLookup = speciesMap;
   state.rootSpeciesLookup = rootSpeciesMap;
@@ -882,6 +1127,7 @@ function buildAuxLookups() {
   state.localIdLookup = localMap;
   state.baseNames = baseNames;
   state.rootNames = rootNames;
+  state.searchIndex = null;
 }
 
 // --- Bit-Exact 366-D Blur-Immune Spatial Color Layout (mirrors ml/spatial_layout.py verbatim) ---
@@ -1012,18 +1258,13 @@ export function computeSpatialFloat(cropCanvasOrRgba, cfg = state.spatialConfig 
     cropCanvasOrRgba.height === h
   ) {
     rgba = cropCanvasOrRgba.data;
+  } else if (cropCanvasOrRgba.width !== w || cropCanvasOrRgba.height !== h) {
+    const cctx = getCanonScratchCtx('spatialCanonCanvas', 'spatialCanonCtx', 'medium');
+    cctx.clearRect(0, 0, w, h);
+    cctx.drawImage(cropCanvasOrRgba, 0, 0, w, h);
+    rgba = cctx.getImageData(0, 0, w, h).data;
   } else {
-    let canon = cropCanvasOrRgba;
-    if (canon.width !== w || canon.height !== h) {
-      canon = document.createElement('canvas');
-      canon.width = w;
-      canon.height = h;
-      const cctx = canon.getContext('2d', { willReadFrequently: true });
-      cctx.imageSmoothingEnabled = true;
-      cctx.imageSmoothingQuality = 'medium';
-      cctx.drawImage(cropCanvasOrRgba, 0, 0, w, h);
-    }
-    rgba = canon.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+    rgba = cropCanvasOrRgba.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
   }
 
   const [fw, fh] = cfg.fullGrid || [8, 12];
@@ -1114,20 +1355,19 @@ function dhashRegionRgba(rgba, w, h, x0, y0, x1, y1) {
 }
 
 export function computePhashBytes(cropCanvas) {
-  let canon = cropCanvas;
-  if (cropCanvas.width !== CANONICAL_W || cropCanvas.height !== CANONICAL_H) {
-    canon = document.createElement('canvas');
-    canon.width = CANONICAL_W;
-    canon.height = CANONICAL_H;
-    const cctx = canon.getContext('2d', { willReadFrequently: true });
-    cctx.imageSmoothingEnabled = true;
-    cctx.imageSmoothingQuality = 'high';
-    cctx.drawImage(cropCanvas, 0, 0, CANONICAL_W, CANONICAL_H);
-  }
-  const ctx = canon.getContext('2d', { willReadFrequently: true });
-  const rgba = ctx.getImageData(0, 0, CANONICAL_W, CANONICAL_H).data;
   const w = CANONICAL_W;
   const h = CANONICAL_H;
+  let rgba;
+  if (cropCanvas && cropCanvas.data && cropCanvas.width === w && cropCanvas.height === h) {
+    rgba = cropCanvas.data;
+  } else if (cropCanvas.width !== w || cropCanvas.height !== h) {
+    const cctx = getCanonScratchCtx('phashCanonCanvas', 'phashCanonCtx', 'high');
+    cctx.clearRect(0, 0, w, h);
+    cctx.drawImage(cropCanvas, 0, 0, w, h);
+    rgba = cctx.getImageData(0, 0, w, h).data;
+  } else {
+    rgba = cropCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  }
 
   const out = new Uint8Array(28);
   out.set(dhashRegionRgba(rgba, w, h, 0, 0, w, h), 0);
@@ -1170,10 +1410,12 @@ export function computePhashBytes(cropCanvas) {
 // --- Lazy DINOv3 ViT-S+/16 Q4 Direct ONNX Loader & Single-Pass Dual-Domain Inference ---
 
 async function loadDinov3ModelBackground() {
-  if (state.modelReady || state.modelLoading) return state.modelPromise;
+  if (state.modelReady) return true;
+  if (state.modelPromise) return state.modelPromise;
   state.modelLoading = true;
+  state.modelFailed = false;
 
-  state.modelPromise = (async () => {
+  const promise = (async () => {
     try {
       emitProgress('model-import', 'Loading DINOv3 ViT-S+/16 vision runtime...', 0.68, 'phash-ready');
       const modelId = state.manifest?.modelId || DINOV3_MODEL_CONFIG.modelId;
@@ -1219,24 +1461,33 @@ async function loadDinov3ModelBackground() {
       state.modelBackend = backend;
       state.modelReady = Boolean(loaded.ready && isDinov3Ready());
       state.modelLoading = false;
+      state.modelFailed = !state.modelReady;
       state.mode = state.modelReady ? 'full-ready' : 'phash-ready';
       if (state.modelReady) {
         emitProgress('ready', `DINOv3 ViT-S+/16 V7 ready (${backend.toUpperCase()})`, 1.0, 'full-ready');
+      } else if (state.indexLoaded) {
+        emitProgress('phash-only', 'Offline/light mode: pHash + OCR ready', 1.0, 'phash-ready');
       }
       return state.modelReady;
     } catch (err) {
       console.warn('[scanner-engine] DINOv3 ViT-S+/16 unavailable; continuing in pHash+OCR mode:', err);
       state.modelLoading = false;
       state.modelReady = false;
+      state.modelFailed = true;
       if (state.indexLoaded) {
         state.mode = 'phash-ready';
         emitProgress('phash-only', 'Offline/light mode: pHash + OCR ready', 1.0, 'phash-ready');
       }
       return false;
+    } finally {
+      if (state.modelPromise === promise) {
+        state.modelPromise = null;
+      }
     }
   })();
 
-  return state.modelPromise;
+  state.modelPromise = promise;
+  return promise;
 }
 
 /**
@@ -1259,40 +1510,188 @@ async function computeVisualEmbeddings(cropCanvas) {
 
 // --- Per-Query Z-Score & Multi-Domain Scoring Helpers (mirrors ml/recognizer.py) ---
 
-function dotInt8Matrix(mat, norms, qVec, count, dim) {
-  const out = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    const off = i * dim;
-    let dot = 0;
-    for (let d = 0; d < dim; d++) {
-      dot += mat[off + d] * qVec[d];
+function dotInt8Pair(mat, offA, offB, dim) {
+  let s0 = 0;
+  let s1 = 0;
+  let s2 = 0;
+  let s3 = 0;
+  let d = 0;
+  const dim8 = dim & ~7;
+  for (; d < dim8; d += 8) {
+    const a = offA + d;
+    const b = offB + d;
+    s0 += mat[a] * mat[b] + mat[a + 4] * mat[b + 4];
+    s1 += mat[a + 1] * mat[b + 1] + mat[a + 5] * mat[b + 5];
+    s2 += mat[a + 2] * mat[b + 2] + mat[a + 6] * mat[b + 6];
+    s3 += mat[a + 3] * mat[b + 3] + mat[a + 7] * mat[b + 7];
+  }
+  let dot = (s0 + s1) + (s2 + s3);
+  for (; d < dim; d++) {
+    dot += mat[offA + d] * mat[offB + d];
+  }
+  return dot;
+}
+
+function dotInt8Matrix(mat, norms, qVec, count, dim, outBuf = null) {
+  const out = (outBuf && outBuf.length >= count) ? outBuf : new Float32Array(count);
+  let q64 = _scratch.q64;
+  if (!q64 || q64.length < dim) {
+    q64 = new Float64Array(dim);
+    _scratch.q64 = q64;
+  }
+  for (let d = 0; d < dim; d++) q64[d] = qVec[d];
+
+  const dim8 = dim & ~7;
+  const count4 = count & ~3;
+  let i = 0;
+  for (; i < count4; i += 4) {
+    const off0 = i * dim;
+    const off1 = off0 + dim;
+    const off2 = off1 + dim;
+    const off3 = off2 + dim;
+    let r0 = 0;
+    let r1 = 0;
+    let r2 = 0;
+    let r3 = 0;
+    let d = 0;
+    for (; d < dim8; d += 8) {
+      const q0 = q64[d];
+      const q1 = q64[d + 1];
+      const q2 = q64[d + 2];
+      const q3 = q64[d + 3];
+      const q4 = q64[d + 4];
+      const q5 = q64[d + 5];
+      const q6 = q64[d + 6];
+      const q7 = q64[d + 7];
+      const a = off0 + d;
+      r0 +=
+        mat[a] * q0 + mat[a + 1] * q1 + mat[a + 2] * q2 + mat[a + 3] * q3 +
+        mat[a + 4] * q4 + mat[a + 5] * q5 + mat[a + 6] * q6 + mat[a + 7] * q7;
+      const b = off1 + d;
+      r1 +=
+        mat[b] * q0 + mat[b + 1] * q1 + mat[b + 2] * q2 + mat[b + 3] * q3 +
+        mat[b + 4] * q4 + mat[b + 5] * q5 + mat[b + 6] * q6 + mat[b + 7] * q7;
+      const c = off2 + d;
+      r2 +=
+        mat[c] * q0 + mat[c + 1] * q1 + mat[c + 2] * q2 + mat[c + 3] * q3 +
+        mat[c + 4] * q4 + mat[c + 5] * q5 + mat[c + 6] * q6 + mat[c + 7] * q7;
+      const e = off3 + d;
+      r3 +=
+        mat[e] * q0 + mat[e + 1] * q1 + mat[e + 2] * q2 + mat[e + 3] * q3 +
+        mat[e + 4] * q4 + mat[e + 5] * q5 + mat[e + 6] * q6 + mat[e + 7] * q7;
     }
-    out[i] = dot / norms[i];
+    for (; d < dim; d++) {
+      const qd = q64[d];
+      r0 += mat[off0 + d] * qd;
+      r1 += mat[off1 + d] * qd;
+      r2 += mat[off2 + d] * qd;
+      r3 += mat[off3 + d] * qd;
+    }
+    out[i] = r0 / norms[i];
+    out[i + 1] = r1 / norms[i + 1];
+    out[i + 2] = r2 / norms[i + 2];
+    out[i + 3] = r3 / norms[i + 3];
+  }
+  for (; i < count; i++) {
+    const off = i * dim;
+    let r = 0;
+    let d = 0;
+    for (; d < dim8; d += 8) {
+      const a = off + d;
+      r +=
+        mat[a] * q64[d] + mat[a + 1] * q64[d + 1] + mat[a + 2] * q64[d + 2] + mat[a + 3] * q64[d + 3] +
+        mat[a + 4] * q64[d + 4] + mat[a + 5] * q64[d + 5] + mat[a + 6] * q64[d + 6] + mat[a + 7] * q64[d + 7];
+    }
+    for (; d < dim; d++) {
+      r += mat[off + d] * q64[d];
+    }
+    out[i] = r / norms[i];
   }
   return out;
 }
 
-function znormActive(scores, excludePocket) {
+function znormActive(scores, excludePocket, outBuf = null) {
   const n = scores.length;
-  const pkt = state.isPocket;
+  const pkt = (excludePocket && state.hasPocketCards) ? state.isPocket : null;
   let sum = 0;
   let cnt = 0;
-  for (let i = 0; i < n; i++) {
-    if (excludePocket && pkt && pkt[i]) continue;
-    sum += scores[i];
-    cnt++;
+  if (pkt) {
+    for (let i = 0; i < n; i++) {
+      if (pkt[i]) continue;
+      sum += scores[i];
+      cnt++;
+    }
+  } else {
+    let s0 = 0;
+    let s1 = 0;
+    let s2 = 0;
+    let s3 = 0;
+    let i = 0;
+    const n8 = n & ~7;
+    for (; i < n8; i += 8) {
+      s0 += scores[i] + scores[i + 4];
+      s1 += scores[i + 1] + scores[i + 5];
+      s2 += scores[i + 2] + scores[i + 6];
+      s3 += scores[i + 3] + scores[i + 7];
+    }
+    sum = (s0 + s1) + (s2 + s3);
+    for (; i < n; i++) sum += scores[i];
+    cnt = n;
   }
-  const out = new Float32Array(n);
-  if (cnt <= 0) return out;
+  const out = (outBuf && outBuf.length >= n) ? outBuf : new Float32Array(n);
+  if (cnt <= 0) {
+    if (outBuf) out.fill(0, 0, n);
+    return out;
+  }
   const mu = sum / cnt;
   let varSum = 0;
-  for (let i = 0; i < n; i++) {
-    if (excludePocket && pkt && pkt[i]) continue;
-    const d = scores[i] - mu;
-    varSum += d * d;
+  if (pkt) {
+    for (let i = 0; i < n; i++) {
+      if (pkt[i]) continue;
+      const d = scores[i] - mu;
+      varSum += d * d;
+    }
+  } else {
+    let v0 = 0;
+    let v1 = 0;
+    let v2 = 0;
+    let v3 = 0;
+    let i = 0;
+    const n8 = n & ~7;
+    for (; i < n8; i += 8) {
+      const d0 = scores[i] - mu;
+      const d1 = scores[i + 1] - mu;
+      const d2 = scores[i + 2] - mu;
+      const d3 = scores[i + 3] - mu;
+      const d4 = scores[i + 4] - mu;
+      const d5 = scores[i + 5] - mu;
+      const d6 = scores[i + 6] - mu;
+      const d7 = scores[i + 7] - mu;
+      v0 += d0 * d0 + d4 * d4;
+      v1 += d1 * d1 + d5 * d5;
+      v2 += d2 * d2 + d6 * d6;
+      v3 += d3 * d3 + d7 * d7;
+    }
+    varSum = (v0 + v1) + (v2 + v3);
+    for (; i < n; i++) {
+      const d = scores[i] - mu;
+      varSum += d * d;
+    }
   }
   const invSd = 1 / Math.max(Math.sqrt(varSum / cnt), 1e-4);
-  for (let i = 0; i < n; i++) {
+  let i = 0;
+  const n8 = n & ~7;
+  for (; i < n8; i += 8) {
+    out[i] = (scores[i] - mu) * invSd;
+    out[i + 1] = (scores[i + 1] - mu) * invSd;
+    out[i + 2] = (scores[i + 2] - mu) * invSd;
+    out[i + 3] = (scores[i + 3] - mu) * invSd;
+    out[i + 4] = (scores[i + 4] - mu) * invSd;
+    out[i + 5] = (scores[i + 5] - mu) * invSd;
+    out[i + 6] = (scores[i + 6] - mu) * invSd;
+    out[i + 7] = (scores[i + 7] - mu) * invSd;
+  }
+  for (; i < n; i++) {
     out[i] = (scores[i] - mu) * invSd;
   }
   return out;
@@ -1303,15 +1702,85 @@ function zToCalibratedVisualScalar(z, zMid, zScale) {
   return 1 / (1 + Math.exp(-s));
 }
 
-function zToCalibratedVisualArray(zScores, zMid, zScale) {
+function zToCalibratedVisualArray(zScores, zMid, zScale, outBuf = null) {
   const n = zScores.length;
-  const out = new Float32Array(n);
+  const out = (outBuf && outBuf.length >= n) ? outBuf : new Float32Array(n);
   const invScale = 1 / Math.max(zScale, 1e-4);
   for (let i = 0; i < n; i++) {
-    const s = Math.max(-20, Math.min(20, (zScores[i] - zMid) * invScale));
+    let s = (zScores[i] - zMid) * invScale;
+    if (s < -20) s = -20;
+    else if (s > 20) s = 20;
     out[i] = 1 / (1 + Math.exp(-s));
   }
   return out;
+}
+
+/**
+ * Bounded O(N + M log K) binary min-heap Top-K index selection over typed scores (scores > -1).
+ * Reuses caller-provided heapIdx/heapVal typed arrays for zero allocations.
+ */
+function selectTopKIndices(scores, count, k, heapIdx, heapVal) {
+  let size = 0;
+  let i = 0;
+  for (; i < count && size < k; i++) {
+    const s = scores[i];
+    if (s > -1) {
+      heapIdx[size] = i;
+      heapVal[size] = s;
+      size++;
+    }
+  }
+  if (size < k) {
+    return size;
+  }
+
+  // Bottom-up Floyd min-heapify in O(k)
+  for (let p = (size >> 1) - 1; p >= 0; p--) {
+    let cur = p;
+    const v = heapVal[cur];
+    const idx = heapIdx[cur];
+    while (true) {
+      let left = (cur << 1) + 1;
+      if (left >= size) break;
+      let smallest = left;
+      const right = left + 1;
+      if (right < size && heapVal[right] < heapVal[left]) {
+        smallest = right;
+      }
+      if (heapVal[smallest] >= v) break;
+      heapVal[cur] = heapVal[smallest];
+      heapIdx[cur] = heapIdx[smallest];
+      cur = smallest;
+    }
+    heapVal[cur] = v;
+    heapIdx[cur] = idx;
+  }
+
+  // Threshold sweep with O(log k) sift-down only on entries exceeding current min
+  let minVal = heapVal[0];
+  for (; i < count; i++) {
+    const s = scores[i];
+    if (s > minVal) {
+      let cur = 0;
+      while (true) {
+        let left = (cur << 1) + 1;
+        if (left >= size) break;
+        let smallest = left;
+        const right = left + 1;
+        if (right < size && heapVal[right] < heapVal[left]) {
+          smallest = right;
+        }
+        if (heapVal[smallest] >= s) break;
+        heapVal[cur] = heapVal[smallest];
+        heapIdx[cur] = heapIdx[smallest];
+        cur = smallest;
+      }
+      heapVal[cur] = s;
+      heapIdx[cur] = i;
+      minVal = heapVal[0];
+    }
+  }
+  return size;
 }
 
 function getDomainWeights(sharpnessScore) {
@@ -1357,7 +1826,7 @@ function ensureCanonicalCanvas(canvas) {
   return out;
 }
 
-function centerCropCanonical(canvas, frac = 0.88) {
+function centerCropCanonicalImageData(canvas, frac = 0.88) {
   const w = canvas.width;
   const h = canvas.height;
   const mx = Math.max(1, Math.round(w * (1 - frac) * 0.5));
@@ -1365,14 +1834,10 @@ function centerCropCanonical(canvas, frac = 0.88) {
   const cw = Math.max(4, w - 2 * mx);
   const ch = Math.max(4, h - 2 * my);
 
-  const out = document.createElement('canvas');
-  out.width = CANONICAL_W;
-  out.height = CANONICAL_H;
-  const ctx = out.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  const ctx = getCanonScratchCtx('ttaCanvas', 'ttaCtx', 'high');
+  ctx.clearRect(0, 0, CANONICAL_W, CANONICAL_H);
   ctx.drawImage(canvas, mx, my, cw, ch, 0, 0, CANONICAL_W, CANONICAL_H);
-  return out;
+  return ctx.getImageData(0, 0, CANONICAL_W, CANONICAL_H);
 }
 
 // --- Compact Binary Contrastive Residual Adapter Loader & Forward Pass (mirrors ml/train_adapter.py) ---
@@ -1397,7 +1862,14 @@ function dequantizeRowI8(buf, qOff, sOff, rows, cols) {
 }
 
 export function parseAdapterWeights(arrayBuffer) {
-  if (!arrayBuffer || arrayBuffer.byteLength < 32) return null;
+  if (
+    !arrayBuffer ||
+    typeof arrayBuffer.byteLength !== 'number' ||
+    arrayBuffer.byteLength < 32 ||
+    !(arrayBuffer instanceof ArrayBuffer || Object.prototype.toString.call(arrayBuffer) === '[object ArrayBuffer]')
+  ) {
+    return null;
+  }
   const dv = new DataView(arrayBuffer);
   const magic = dv.getUint32(0, true);
   const ver = dv.getUint32(4, true);
@@ -1411,6 +1883,29 @@ export function parseAdapterWeights(arrayBuffer) {
   const flags = dv.getUint32(20, true);
   const alphaS = dv.getFloat32(24, true);
   const alphaB = dv.getFloat32(28, true);
+
+  if (
+    inDim === 0 ||
+    rank === 0 ||
+    outDim === 0 ||
+    !Number.isFinite(alphaS) ||
+    !Number.isFinite(alphaB)
+  ) {
+    console.warn('[scanner-engine] Invalid adapter binary dimensions');
+    return null;
+  }
+
+  const expectedBytes =
+    32 +
+    (inDim * rank + inDim * 4) +
+    (rank * 4) +
+    2 * (rank * outDim + rank * 4 + outDim * 4);
+  if (!Number.isSafeInteger(expectedBytes) || arrayBuffer.byteLength < expectedBytes) {
+    console.warn(
+      `[scanner-engine] Truncated adapter binary: got ${arrayBuffer.byteLength} bytes, expected >= ${expectedBytes}`,
+    );
+    return null;
+  }
 
   let off = 32;
   const readMat = (rows, cols) => {
@@ -1446,18 +1941,31 @@ export function applyContrastiveAdapter(qCls, qPatch, qBlur, adapter, sharpnessS
   const dim = adapter.outDim;
   const inDim = adapter.inDim;
   const rank = adapter.rank;
-  const x = new Float32Array(inDim);
+  const x = ensureScratchF32('adapterX', inDim);
   x.set(qCls, 0);
   x.set(qPatch, dim);
 
-  const h = new Float32Array(rank);
+  const h = ensureScratchF32('adapterH', rank);
   const W1 = adapter.W1;
   const b1 = adapter.b1;
-  for (let r = 0; r < rank; r++) h[r] = b1[r];
+  h.set(b1);
+  const rank8 = rank & ~7;
   for (let i = 0; i < inDim; i++) {
     const xi = x[i];
     const rowOff = i * rank;
-    for (let r = 0; r < rank; r++) {
+    let r = 0;
+    for (; r < rank8; r += 8) {
+      const o = rowOff + r;
+      h[r] += xi * W1[o];
+      h[r + 1] += xi * W1[o + 1];
+      h[r + 2] += xi * W1[o + 2];
+      h[r + 3] += xi * W1[o + 3];
+      h[r + 4] += xi * W1[o + 4];
+      h[r + 5] += xi * W1[o + 5];
+      h[r + 6] += xi * W1[o + 6];
+      h[r + 7] += xi * W1[o + 7];
+    }
+    for (; r < rank; r++) {
       h[r] += xi * W1[rowOff + r];
     }
   }
@@ -1473,14 +1981,33 @@ export function applyContrastiveAdapter(qCls, qPatch, qBlur, adapter, sharpnessS
   const b2s = adapter.b2s;
   const W2b = adapter.W2b;
   const b2b = adapter.b2b;
-  for (let d = 0; d < dim; d++) {
-    outS[d] = b2s[d];
-    outB[d] = b2b[d];
-  }
+  outS.set(b2s);
+  outB.set(b2b);
+  const dim8 = dim & ~7;
   for (let r = 0; r < rank; r++) {
     const hr = h[r];
     const rowOff = r * dim;
-    for (let d = 0; d < dim; d++) {
+    let d = 0;
+    for (; d < dim8; d += 8) {
+      const o = rowOff + d;
+      outS[d] += hr * W2s[o];
+      outB[d] += hr * W2b[o];
+      outS[d + 1] += hr * W2s[o + 1];
+      outB[d + 1] += hr * W2b[o + 1];
+      outS[d + 2] += hr * W2s[o + 2];
+      outB[d + 2] += hr * W2b[o + 2];
+      outS[d + 3] += hr * W2s[o + 3];
+      outB[d + 3] += hr * W2b[o + 3];
+      outS[d + 4] += hr * W2s[o + 4];
+      outB[d + 4] += hr * W2b[o + 4];
+      outS[d + 5] += hr * W2s[o + 5];
+      outB[d + 5] += hr * W2b[o + 5];
+      outS[d + 6] += hr * W2s[o + 6];
+      outB[d + 6] += hr * W2b[o + 6];
+      outS[d + 7] += hr * W2s[o + 7];
+      outB[d + 7] += hr * W2b[o + 7];
+    }
+    for (; d < dim; d++) {
       outS[d] += hr * W2s[rowOff + d];
       outB[d] += hr * W2b[rowOff + d];
     }
@@ -1505,30 +2032,45 @@ export function applyContrastiveAdapter(qCls, qPatch, qBlur, adapter, sharpnessS
   return { qCls: outS, qBlur: outB };
 }
 
-async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sharpnessScore = 100) {
+async function scoreVisualDomains(enhancedSource, excludePocket, wS, wB, wSp, sharpnessScore = 100) {
   const count = state.count;
   const v2 = FUSION_CONFIG.v2;
-  let { qCls, qPatch, qBlur } = await computeVisualEmbeddings(enhancedCanon);
+  let { qCls, qPatch, qBlur } = await computeVisualEmbeddings(enhancedSource);
 
+  // Everything below runs 100% synchronously after the single await:
+  // zSharp, zBlur, zSp, zRaw safely reuse persistent scratch buffers with zero aliasing;
+  // returned sSharp, sBlur, sSpatial, zVis use distinct pooled Float32Arrays.
   if (v2.adapterEnabled && state.adapter) {
     const adapted = applyContrastiveAdapter(qCls, qPatch, qBlur, state.adapter, sharpnessScore);
     qCls = adapted.qCls;
     qBlur = adapted.qBlur;
   }
 
-  const sSharp = dotInt8Matrix(state.embeddings, state.embNorms, qCls, count, state.dim);
-  const zSharp = znormActive(sSharp, excludePocket);
-  const pkt = state.isPocket;
+  const scoresSharp = acquireF32(count);
+  const scoresBlur = acquireF32(count);
+  const scoresSpatial = acquireF32(count);
+  const zVisOut = acquireF32(count);
+
+  const zSharpBuf = ensureScratchF32('zSharp', count);
+  const zBlurBuf = ensureScratchF32('zBlur', count);
+  const zSpBuf = ensureScratchF32('zSp', count);
+  const zRawBuf = ensureScratchF32('zRaw', count);
+
+  const sSharp = dotInt8Matrix(state.embeddings, state.embNorms, qCls, count, state.dim, scoresSharp);
+  const zSharp = znormActive(sSharp, excludePocket, zSharpBuf);
+  const pkt = (excludePocket && state.hasPocketCards) ? state.isPocket : null;
 
   const hasBlur = Boolean(state.embeddingsBlur && state.embBlurNorms && wB > 0);
   let sBlur;
   let zBlur;
   if (hasBlur) {
-    sBlur = dotInt8Matrix(state.embeddingsBlur, state.embBlurNorms, qBlur, count, state.dim);
-    zBlur = znormActive(sBlur, excludePocket);
+    sBlur = dotInt8Matrix(state.embeddingsBlur, state.embBlurNorms, qBlur, count, state.dim, scoresBlur);
+    zBlur = znormActive(sBlur, excludePocket, zBlurBuf);
   } else {
-    sBlur = new Float32Array(count);
-    zBlur = new Float32Array(count);
+    scoresBlur.fill(0);
+    zBlurBuf.fill(0);
+    sBlur = scoresBlur;
+    zBlur = zBlurBuf;
   }
 
   let wSEff = wS;
@@ -1538,12 +2080,18 @@ async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sha
   let sSpatial;
   let zSp;
   if (hasSp) {
-    const qSp = computeSpatialFloat(enhancedCanon, state.spatialConfig);
-    sSpatial = dotInt8Matrix(state.spatialLayout, state.spatialNorms, qSp, count, state.spatialDim);
+    const qSp = computeSpatialFloat(enhancedSource, state.spatialConfig);
+    sSpatial = dotInt8Matrix(state.spatialLayout, state.spatialNorms, qSp, count, state.spatialDim, scoresSpatial);
     let maxSpRaw = -Infinity;
-    for (let i = 0; i < count; i++) {
-      if (excludePocket && pkt && pkt[i]) continue;
-      if (sSpatial[i] > maxSpRaw) maxSpRaw = sSpatial[i];
+    if (pkt) {
+      for (let i = 0; i < count; i++) {
+        if (pkt[i]) continue;
+        if (sSpatial[i] > maxSpRaw) maxSpRaw = sSpatial[i];
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        if (sSpatial[i] > maxSpRaw) maxSpRaw = sSpatial[i];
+      }
     }
     if (!Number.isFinite(maxSpRaw)) maxSpRaw = 0;
     const spRamp = Math.max(0, Math.min(1, (maxSpRaw - v2.spatialConfLow) / Math.max(v2.spatialConfHigh - v2.spatialConfLow, 1e-4)));
@@ -1555,14 +2103,16 @@ async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sha
       wBEff /= wTot;
       wSpEff /= wTot;
     }
-    zSp = znormActive(sSpatial, excludePocket);
+    zSp = znormActive(sSpatial, excludePocket, zSpBuf);
     const zFloor = v2.spatialZFloor;
     for (let i = 0; i < count; i++) {
       if (zSp[i] < zFloor) zSp[i] = zFloor;
     }
   } else {
-    sSpatial = new Float32Array(count);
-    zSp = new Float32Array(count);
+    scoresSpatial.fill(0);
+    zSpBuf.fill(0);
+    sSpatial = scoresSpatial;
+    zSp = zSpBuf;
   }
 
   // Discordant-branch outlier protection (anchor-relative Huber damping; mirrors ml/recognizer.py verbatim)
@@ -1579,10 +2129,17 @@ async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sha
   const doBlurDamp = hasBlur && crispT > 0 && blurDamp < 1.0;
   const doSpDamp = hasSp && spDamp < 1.0;
   if (doBlurDamp || doSpDamp) {
-    for (let i = 0; i < count; i++) {
-      if (excludePocket && pkt && pkt[i]) continue;
-      if (doBlurDamp && zBlur[i] > maxB) maxB = zBlur[i];
-      if (doSpDamp && zSp[i] > maxSpZ) maxSpZ = zSp[i];
+    if (pkt) {
+      for (let i = 0; i < count; i++) {
+        if (pkt[i]) continue;
+        if (doBlurDamp && zBlur[i] > maxB) maxB = zBlur[i];
+        if (doSpDamp && zSp[i] > maxSpZ) maxSpZ = zSp[i];
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        if (doBlurDamp && zBlur[i] > maxB) maxB = zBlur[i];
+        if (doSpDamp && zSp[i] > maxSpZ) maxSpZ = zSp[i];
+      }
     }
   }
   const hasMaxB = Number.isFinite(maxB);
@@ -1590,7 +2147,7 @@ async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sha
   const blurScale = crispT * (1.0 - blurDamp);
   const spScale = 1.0 - spDamp;
 
-  const zRaw = new Float32Array(count);
+  const zRaw = zRawBuf;
   for (let i = 0; i < count; i++) {
     const zs = zSharp[i];
     const zb = zBlur[i];
@@ -1615,8 +2172,51 @@ async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sha
 
     zRaw[i] = wSEff * zs + wBEff * zbEff + wSpEff * zspEff;
   }
-  const zVis = znormActive(zRaw, excludePocket);
+  const zVis = znormActive(zRaw, excludePocket, zVisOut);
   return { zVis, sSharp, sBlur, sSpatial };
+}
+
+function validateIndexBlobs({
+  count,
+  dim,
+  spatialDim,
+  hasBlurFile,
+  hasSpatialFile,
+  embeddingsBuf,
+  embeddingsBlurBuf,
+  spatialLayoutBuf,
+  phashBuf,
+}) {
+  if (!Number.isInteger(count) || count <= 0) {
+    throw new Error(`Invalid card index count: ${count}`);
+  }
+  const expectedEmbBytes = count * dim;
+  if (!(embeddingsBuf instanceof ArrayBuffer) || embeddingsBuf.byteLength !== expectedEmbBytes) {
+    throw new Error(
+      `Invalid embeddings byteLength: got ${embeddingsBuf?.byteLength ?? 0}, expected ${expectedEmbBytes}`,
+    );
+  }
+  if (hasBlurFile) {
+    if (!(embeddingsBlurBuf instanceof ArrayBuffer) || embeddingsBlurBuf.byteLength !== expectedEmbBytes) {
+      throw new Error(
+        `Invalid embeddingsBlur byteLength: got ${embeddingsBlurBuf?.byteLength ?? 0}, expected ${expectedEmbBytes}`,
+      );
+    }
+  }
+  if (hasSpatialFile) {
+    const expectedSpatialBytes = count * spatialDim;
+    if (!(spatialLayoutBuf instanceof ArrayBuffer) || spatialLayoutBuf.byteLength !== expectedSpatialBytes) {
+      throw new Error(
+        `Invalid spatialLayout byteLength: got ${spatialLayoutBuf?.byteLength ?? 0}, expected ${expectedSpatialBytes}`,
+      );
+    }
+  }
+  const expectedPhashBytes = count * 28;
+  if (!(phashBuf instanceof ArrayBuffer) || phashBuf.byteLength !== expectedPhashBytes) {
+    throw new Error(
+      `Invalid phash byteLength: got ${phashBuf?.byteLength ?? 0}, expected ${expectedPhashBytes}`,
+    );
+  }
 }
 
 // --- Public Contract Functions (CONTRACTS.md) ---
@@ -1628,159 +2228,293 @@ async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sha
  * @returns {Promise<{ count: number, modelReady: boolean, mode: string }>}
  */
 export async function initScanner(onProgress) {
-  if (typeof onProgress === 'function') {
-    state.listeners.add(onProgress);
-  }
+  const hasProgressCb = typeof onProgress === 'function';
 
   if (state.indexLoaded) {
-    emitProgress(
-      state.modelReady ? 'ready' : 'phash-ready',
-      state.modelReady ? `Ready (${state.count.toLocaleString()} cards)` : `Index ready (${state.count.toLocaleString()} cards); vision model loading...`,
-      state.modelReady ? 1.0 : 0.70,
-      state.mode,
-    );
+    if (state.modelReady) {
+      if (hasProgressCb) {
+        try {
+          onProgress({
+            stage: 'ready',
+            message: `Ready (${state.count.toLocaleString()} cards)`,
+            progress: 1.0,
+            mode: state.mode,
+          });
+        } catch (_) {
+          // ignore listener errors
+        }
+      }
+      return { count: state.count, modelReady: true, mode: state.mode };
+    }
+
+    if (!state.modelLoading) {
+      if (hasProgressCb) state.listeners.add(onProgress);
+      try {
+        await loadDinov3ModelBackground();
+      } finally {
+        if (hasProgressCb) state.listeners.delete(onProgress);
+      }
+      return { count: state.count, modelReady: state.modelReady, mode: state.mode };
+    }
+
+    if (hasProgressCb) {
+      try {
+        onProgress({
+          stage: 'phash-ready',
+          message: `Index ready (${state.count.toLocaleString()} cards); vision model loading...`,
+          progress: 0.70,
+          mode: state.mode,
+        });
+      } catch (_) {
+        // ignore listener errors
+      }
+      if (!state.modelReady && !state.modelFailed) {
+        state.listeners.add(onProgress);
+        state.modelPromise?.finally(() => {
+          state.listeners.delete(onProgress);
+        });
+      }
+    }
     return { count: state.count, modelReady: state.modelReady, mode: state.mode };
   }
 
-  if (state.initPromise) {
-    return state.initPromise;
+  if (hasProgressCb) {
+    state.listeners.add(onProgress);
   }
 
-  state.initPromise = (async () => {
-    try {
-      state.mode = 'loading';
-      emitProgress('manifest', 'Loading V2 card index manifest...', 0.05, 'loading');
+  if (!state.initPromise) {
+    state.initPromise = (async () => {
+      try {
+        state.mode = 'loading';
+        emitProgress('manifest', 'Loading V2 card index manifest...', 0.05, 'loading');
 
-      const manifestResp = await fetch(resolveDataUrl('data/index-manifest.json'));
-      if (!manifestResp.ok) {
-        throw new Error(`Failed to fetch index-manifest.json (HTTP ${manifestResp.status})`);
-      }
-      const manifest = await manifestResp.json();
-      state.manifest = manifest;
-      state.count = Number(manifest.count) || 0;
-      state.dim = Number(manifest.dim) || 384;
-      state.patchTokenStart = Number(
-        manifest.patchTokenStart ?? manifest.blurRecipe?.patchTokenStart ?? FUSION_CONFIG.v2.patchTokenStart
-      );
-      state.patchMeanAlpha = Number(
-        manifest.blurRecipe?.patchMeanAlpha ?? FUSION_CONFIG.v2.patchMeanAlpha
-      );
-      state.spatialConfig = manifest.spatialConfig || DEFAULT_SPATIAL_CONFIG;
-      state.spatialDim = Number(state.spatialConfig.dim) || 366;
+        // Open IndexedDB in parallel with manifest fetch so cache-check incurs zero DB-open wait
+        const idbOpenPromise = openIndexDB().catch(() => null);
+        const manifestResp = await fetch(resolveDataUrl('data/index-manifest.json'));
+        if (!manifestResp.ok) {
+          throw new Error(`Failed to fetch index-manifest.json (HTTP ${manifestResp.status})`);
+        }
+        const manifest = await manifestResp.json();
+        state.manifest = manifest;
+        state.count = Number(manifest.count) || 0;
+        state.dim = Number(manifest.dim) || 384;
+        state.patchTokenStart = Number(
+          manifest.patchTokenStart ?? manifest.blurRecipe?.patchTokenStart ?? FUSION_CONFIG.v2.patchTokenStart
+        );
+        state.patchMeanAlpha = Number(
+          manifest.blurRecipe?.patchMeanAlpha ?? FUSION_CONFIG.v2.patchMeanAlpha
+        );
+        state.spatialConfig = manifest.spatialConfig || DEFAULT_SPATIAL_CONFIG;
+        state.spatialDim = Number(state.spatialConfig.dim) || 366;
 
-      const hasBlurFile = Boolean(manifest.files?.embeddingsBlur);
-      const hasSpatialFile = Boolean(manifest.files?.spatialLayout);
-      const wantAdapter = Boolean(FUSION_CONFIG.v2.adapterEnabled && FUSION_CONFIG.v2.adapterFile);
-      const finishesUrl = resolveDataUrl(manifest.files?.cardFinishes || 'data/card-finishes.bin.gz');
+        const hasBlurFile = Boolean(manifest.files?.embeddingsBlur);
+        const hasSpatialFile = Boolean(manifest.files?.spatialLayout);
+        const wantAdapter = Boolean(FUSION_CONFIG.v2.adapterEnabled && FUSION_CONFIG.v2.adapterFile);
+        const finishesUrl = resolveDataUrl(manifest.files?.cardFinishes || 'data/card-finishes.bin.gz');
 
-      const cacheKey = `v7:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp7' : 'base'}`;
-      emitProgress('cache-check', 'Checking local IndexedDB cache...', 0.12, 'loading');
-      const cached = await idbGet(cacheKey);
-      const fromLegacyCache = false;
+        const cacheKey = `v7:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp7' : 'base'}`;
+        emitProgress('cache-check', 'Checking local IndexedDB cache...', 0.12, 'loading');
+        await idbOpenPromise;
+        const cached = await idbGet(cacheKey);
+        let precomputedNorms = null;
+        let restoredFromCache = false;
 
-      if (
-        cached &&
-        Array.isArray(cached.meta) &&
-        cached.meta.length === state.count &&
-        cached.embeddings instanceof ArrayBuffer &&
-        cached.phash instanceof ArrayBuffer &&
-        (!hasBlurFile || cached.embeddingsBlur instanceof ArrayBuffer) &&
-        (!hasSpatialFile || cached.spatialLayout instanceof ArrayBuffer) &&
-        (!wantAdapter || cached.adapter instanceof ArrayBuffer || cached.adapter === null)
-      ) {
-        emitProgress('cache-hit', `Restoring ${state.count.toLocaleString()} V2 cards from cache...`, 0.50, 'loading');
-        state.meta = cached.meta;
-        state.embeddings = new Int8Array(cached.embeddings);
-        state.embeddingsBlur = hasBlurFile ? new Int8Array(cached.embeddingsBlur) : null;
-        state.spatialLayout = hasSpatialFile ? new Int8Array(cached.spatialLayout) : null;
-        state.adapter = cached.adapter instanceof ArrayBuffer ? parseAdapterWeights(cached.adapter) : null;
-        state.phash = new Uint8Array(cached.phash);
-
-        if (cached.cardFinishes instanceof ArrayBuffer && cached.cardFinishes.byteLength === state.count) {
-          state.finishes = new Uint8Array(cached.cardFinishes);
-          if (fromLegacyCache) {
-            idbSet(cacheKey, cached);
-          }
-        } else {
-          // Re-fetch only the tiny ~6 KB card-finishes.bin.gz and upgrade cache cleanly
-          const finishesBuf = await fetchAndDecompressGzip(finishesUrl).catch(() => null);
-          const validFin = finishesBuf && finishesBuf.byteLength === state.count ? finishesBuf : null;
-          state.finishes = validFin ? new Uint8Array(validFin) : null;
-          if (validFin || fromLegacyCache) {
-            idbSet(cacheKey, {
-              meta: cached.meta,
-              embeddings: cached.embeddings,
-              embeddingsBlur: cached.embeddingsBlur || null,
-              spatialLayout: cached.spatialLayout || null,
-              adapter: cached.adapter ?? null,
-              phash: cached.phash,
-              cardFinishes: validFin,
+        if (cached) {
+          try {
+            if (!Array.isArray(cached.meta) || cached.meta.length !== state.count) {
+              throw new Error(`Cached meta length mismatch: got ${cached.meta?.length ?? 0}, expected ${state.count}`);
+            }
+            validateIndexBlobs({
+              count: state.count,
+              dim: state.dim,
+              spatialDim: state.spatialDim,
+              hasBlurFile,
+              hasSpatialFile,
+              embeddingsBuf: cached.embeddings,
+              embeddingsBlurBuf: cached.embeddingsBlur,
+              spatialLayoutBuf: cached.spatialLayout,
+              phashBuf: cached.phash,
             });
+            if (wantAdapter && cached.adapter !== null && !(cached.adapter instanceof ArrayBuffer)) {
+              throw new Error('Cached adapter entry has invalid type');
+            }
+            let parsedAdapter = null;
+            if (wantAdapter && cached.adapter instanceof ArrayBuffer) {
+              parsedAdapter = parseAdapterWeights(cached.adapter);
+              if (!parsedAdapter) {
+                throw new Error('Cached adapter weights are corrupt or truncated');
+              }
+            }
+
+            emitProgress('cache-hit', `Restoring ${state.count.toLocaleString()} V2 cards from cache...`, 0.50, 'loading');
+            state.meta = cached.meta;
+            state.embeddings = new Int8Array(cached.embeddings);
+            state.embeddingsBlur = hasBlurFile ? new Int8Array(cached.embeddingsBlur) : null;
+            state.spatialLayout = hasSpatialFile ? new Int8Array(cached.spatialLayout) : null;
+            state.adapter = parsedAdapter;
+            state.phash = new Uint8Array(cached.phash);
+
+            if (cached.cardFinishes instanceof ArrayBuffer && cached.cardFinishes.byteLength === state.count) {
+              state.finishes = new Uint8Array(cached.cardFinishes);
+            } else {
+              // Re-fetch only the tiny ~6 KB card-finishes.bin.gz and upgrade cache cleanly
+              const finishesBuf = await fetchAndDecompressGzip(finishesUrl).catch(() => null);
+              const validFin = finishesBuf && finishesBuf.byteLength === state.count ? finishesBuf : null;
+              state.finishes = validFin ? new Uint8Array(validFin) : null;
+              if (validFin) {
+                idbSet(cacheKey, {
+                  meta: cached.meta,
+                  embeddings: cached.embeddings,
+                  embeddingsBlur: cached.embeddingsBlur || null,
+                  spatialLayout: cached.spatialLayout || null,
+                  adapter: cached.adapter ?? null,
+                  phash: cached.phash,
+                  cardFinishes: validFin,
+                });
+              }
+            }
+            restoredFromCache = true;
+          } catch (cacheErr) {
+            console.warn('[scanner-engine] Corrupt IndexedDB cache entry; evicting and re-downloading:', cacheErr);
+            await idbDelete(cacheKey);
+            state.meta = null;
+            state.embeddings = null;
+            state.embeddingsBlur = null;
+            state.spatialLayout = null;
+            state.adapter = null;
+            state.phash = null;
+            state.finishes = null;
+            restoredFromCache = false;
           }
         }
-      } else {
-        emitProgress('download-index', `Downloading ${state.count.toLocaleString()}-card V2 multi-domain index...`, 0.20, 'loading');
-        const adapterUrl = wantAdapter ? resolveDataUrl(manifest.files?.adapter || FUSION_CONFIG.v2.adapterFile) : null;
-        const fetches = [
-          fetchAndDecompressGzip(resolveDataUrl(manifest.files.meta)),
-          fetchAndDecompressGzip(resolveDataUrl(manifest.files.embeddings)),
-          fetchAndDecompressGzip(resolveDataUrl(manifest.files.phash)),
-          hasBlurFile ? fetchAndDecompressGzip(resolveDataUrl(manifest.files.embeddingsBlur)) : Promise.resolve(null),
-          hasSpatialFile ? fetchAndDecompressGzip(resolveDataUrl(manifest.files.spatialLayout)) : Promise.resolve(null),
-          adapterUrl ? fetchAndDecompressGzip(adapterUrl).catch(() => null) : Promise.resolve(null),
-          fetchAndDecompressGzip(finishesUrl).catch(() => null),
-        ];
-        const [metaBuf, embBuf, phashBuf, embBlurBuf, spatialBuf, adapterBuf, finishesBuf] = await Promise.all(fetches);
 
-        emitProgress('parse-index', 'Preparing multi-domain visual, spatial & pHash index...', 0.52, 'loading');
-        const metaJson = new TextDecoder('utf-8').decode(metaBuf);
-        state.meta = JSON.parse(metaJson);
-        state.count = state.meta.length;
-        state.embeddings = new Int8Array(embBuf);
-        state.embeddingsBlur = embBlurBuf ? new Int8Array(embBlurBuf) : null;
-        state.spatialLayout = spatialBuf ? new Int8Array(spatialBuf) : null;
-        state.adapter = adapterBuf ? parseAdapterWeights(adapterBuf) : null;
-        state.phash = new Uint8Array(phashBuf);
-        const validFin = finishesBuf && finishesBuf.byteLength === state.count ? finishesBuf : null;
-        state.finishes = validFin ? new Uint8Array(validFin) : null;
+        if (!restoredFromCache) {
+          emitProgress('download-index', `Downloading ${state.count.toLocaleString()}-card V2 multi-domain index...`, 0.20, 'loading');
+          const adapterUrl = wantAdapter ? resolveDataUrl(manifest.files?.adapter || FUSION_CONFIG.v2.adapterFile) : null;
+          const dim = state.dim;
+          const spatialDim = state.spatialDim;
 
-        // Cache in IndexedDB asynchronously without blocking scan readiness (and drop stale v3/v5 blobs)
-        idbSet(cacheKey, {
-          meta: state.meta,
-          embeddings: embBuf,
-          embeddingsBlur: embBlurBuf,
-          spatialLayout: spatialBuf,
-          adapter: adapterBuf || null,
-          phash: phashBuf,
-          cardFinishes: validFin,
-        }).then(() => idbPruneOtherKeys(cacheKey));
+          // Parallelize all independent fetches + DecompressionStream AND overlap CPU parsing/norm
+          // computation on smaller assets while large embedding blobs are still streaming/decompressing.
+          const [metaParsed, embEntry, phashBuf, embBlurEntry, spatialEntry, adapterEntry, finishesBuf] = await Promise.all([
+            fetchAndDecompressGzipJson(resolveDataUrl(manifest.files.meta)),
+            fetchAndDecompressGzip(resolveDataUrl(manifest.files.embeddings)).then((buf) => {
+              const arr = new Int8Array(buf);
+              const n = Math.floor(arr.length / dim);
+              return { buf, arr, norms: computeRowNormsInt8(arr, n, dim) };
+            }),
+            fetchAndDecompressGzip(resolveDataUrl(manifest.files.phash)),
+            hasBlurFile
+              ? fetchAndDecompressGzip(resolveDataUrl(manifest.files.embeddingsBlur)).then((buf) => {
+                const arr = new Int8Array(buf);
+                const n = Math.floor(arr.length / dim);
+                return { buf, arr, norms: computeRowNormsInt8(arr, n, dim) };
+              })
+              : Promise.resolve(null),
+            hasSpatialFile
+              ? fetchAndDecompressGzip(resolveDataUrl(manifest.files.spatialLayout)).then((buf) => {
+                const arr = new Int8Array(buf);
+                const n = Math.floor(arr.length / spatialDim);
+                return { buf, arr, norms: computeRowNormsInt8(arr, n, spatialDim) };
+              })
+              : Promise.resolve(null),
+            adapterUrl
+              ? fetchAndDecompressGzip(adapterUrl)
+                .then((buf) => ({ buf, parsed: parseAdapterWeights(buf) }))
+                .catch(() => null)
+              : Promise.resolve(null),
+            fetchAndDecompressGzip(finishesUrl).catch(() => null),
+          ]);
+
+          if (!Array.isArray(metaParsed) || metaParsed.length === 0) {
+            throw new Error('Downloaded cards-meta.json is empty or malformed');
+          }
+          if (state.count > 0 && metaParsed.length !== state.count) {
+            throw new Error(`Downloaded meta length mismatch: got ${metaParsed.length}, expected ${state.count}`);
+          }
+          const downloadedCount = metaParsed.length;
+          validateIndexBlobs({
+            count: downloadedCount,
+            dim,
+            spatialDim,
+            hasBlurFile,
+            hasSpatialFile,
+            embeddingsBuf: embEntry.buf,
+            embeddingsBlurBuf: embBlurEntry ? embBlurEntry.buf : null,
+            spatialLayoutBuf: spatialEntry ? spatialEntry.buf : null,
+            phashBuf,
+          });
+
+          emitProgress('parse-index', 'Preparing multi-domain visual, spatial & pHash index...', 0.52, 'loading');
+          state.meta = metaParsed;
+          state.count = downloadedCount;
+          state.embeddings = embEntry.arr;
+          state.embeddingsBlur = embBlurEntry ? embBlurEntry.arr : null;
+          state.spatialLayout = spatialEntry ? spatialEntry.arr : null;
+          state.adapter = adapterEntry ? adapterEntry.parsed : null;
+          state.phash = new Uint8Array(phashBuf);
+          const validFin = finishesBuf && finishesBuf.byteLength === state.count ? finishesBuf : null;
+          state.finishes = validFin ? new Uint8Array(validFin) : null;
+          precomputedNorms = {
+            embNorms: embEntry.norms,
+            embBlurNorms: embBlurEntry ? embBlurEntry.norms : null,
+            spatialNorms: spatialEntry ? spatialEntry.norms : null,
+          };
+
+          // Cache in IndexedDB asynchronously without blocking scan readiness (and drop stale v3/v5 blobs)
+          idbSet(cacheKey, {
+            meta: state.meta,
+            embeddings: embEntry.buf,
+            embeddingsBlur: embBlurEntry ? embBlurEntry.buf : null,
+            spatialLayout: spatialEntry ? spatialEntry.buf : null,
+            adapter: (adapterEntry && adapterEntry.parsed) ? adapterEntry.buf : null,
+            phash: phashBuf,
+            cardFinishes: validFin,
+          }).then(() => idbPruneOtherKeys(cacheKey));
+        }
+
+        buildAuxLookups(precomputedNorms);
+        state.indexLoaded = true;
+        state.mode = 'phash-ready';
+        state.error = null;
+        // Mark modelLoading BEFORE emitting 'phash-ready' so UI never flashes "Offline Fast Mode"
+        state.modelLoading = true;
+        state.modelFailed = false;
+        emitProgress(
+          'phash-ready',
+          `V7 Catalog ready (${state.count.toLocaleString()} cards). Loading DINOv3 ViT-S+/16...`,
+          0.65,
+          'phash-ready',
+        );
+
+        loadDinov3ModelBackground();
+        initNumberReader().catch(() => false);
+
+        return { count: state.count, modelReady: state.modelReady, mode: state.mode };
+      } catch (err) {
+        state.mode = 'error';
+        state.error = err?.message || String(err);
+        state.modelLoading = false;
+        emitProgress('error', `Scanner init failed: ${state.error}`, 0, 'error');
+        state.initPromise = null;
+        throw err;
       }
+    })();
+  }
 
-      buildAuxLookups();
-      state.indexLoaded = true;
-      state.mode = 'phash-ready';
-      state.error = null;
-      emitProgress(
-        'phash-ready',
-        `V7 Catalog ready (${state.count.toLocaleString()} cards). Loading DINOv3 ViT-S+/16...`,
-        0.65,
-        'phash-ready',
-      );
-
-      loadDinov3ModelBackground();
-      initNumberReader().catch(() => false);
-
-      return { count: state.count, modelReady: state.modelReady, mode: state.mode };
-    } catch (err) {
-      state.mode = 'error';
-      state.error = err?.message || String(err);
-      emitProgress('error', `Scanner init failed: ${state.error}`, 0, 'error');
-      state.initPromise = null;
-      throw err;
+  try {
+    return await state.initPromise;
+  } finally {
+    if (hasProgressCb) {
+      if (state.modelReady || state.modelFailed || !state.modelLoading) {
+        state.listeners.delete(onProgress);
+      } else {
+        state.modelPromise?.finally(() => {
+          state.listeners.delete(onProgress);
+        });
+      }
     }
-  })();
-
-  return state.initPromise;
+  }
 }
 
 /**
@@ -1812,55 +2546,399 @@ export function getScannerStatus() {
 }
 
 /**
+ * Lazily builds a pre-normalized catalog search index + CSR trigram inverted index on first searchCatalog() call.
+ * Soundness guarantee: normalizeAlnum is substring-preserving, so every match for any >=3-char alnum token
+ * or qAlnum is guaranteed to appear in the posting list of every 3-gram of that substring (zero false negatives).
+ */
+function ensureSearchIndex() {
+  const meta = state.meta;
+  if (state.searchIndex && state.searchIndex.metaRef === meta) {
+    return state.searchIndex;
+  }
+  const count = meta ? meta.length : 0;
+  const lowerName = new Array(count);
+  const lowerLocalId = new Array(count);
+  const lowerSetId = new Array(count);
+  const lowerSetName = new Array(count);
+  const lowerCardId = new Array(count);
+  const hay = new Array(count);
+  const compactHay = new Array(count);
+
+  const trigCounts = new Int32Array(TRIGRAM_SPACE);
+  const lastSeen = new Int32Array(TRIGRAM_SPACE);
+  lastSeen.fill(-1);
+  let totalPostings = 0;
+
+  for (let i = 0; i < count; i++) {
+    const row = meta[i];
+    const cidL = String(row[0]).toLowerCase();
+    const nameL = String(row[1]).toLowerCase();
+    const lidL = String(row[2]).toLowerCase();
+    const sidL = String(row[3]).toLowerCase();
+    const snameL = String(row[4]).toLowerCase();
+    const h = `${nameL} ${lidL} ${snameL} ${sidL} ${cidL}`;
+
+    lowerCardId[i] = cidL;
+    lowerName[i] = nameL;
+    lowerLocalId[i] = lidL;
+    lowerSetId[i] = sidL;
+    lowerSetName[i] = snameL;
+    hay[i] = h;
+
+    const chOut = h.replace(/[^a-z0-9]/g, '');
+    compactHay[i] = chOut;
+    const chLen = chOut.length;
+    if (chLen >= 3) {
+      let c0 = ALNUM_CODE[chOut.charCodeAt(0)];
+      let c1 = ALNUM_CODE[chOut.charCodeAt(1)];
+      for (let j = 2; j < chLen; j++) {
+        const c2 = ALNUM_CODE[chOut.charCodeAt(j)];
+        const tri = c0 * 1296 + c1 * 36 + c2;
+        if (lastSeen[tri] !== i) {
+          lastSeen[tri] = i;
+          trigCounts[tri]++;
+          totalPostings++;
+        }
+        c0 = c1;
+        c1 = c2;
+      }
+    }
+  }
+
+  const trigOffsets = new Int32Array(TRIGRAM_SPACE + 1);
+  let acc = 0;
+  for (let t = 0; t < TRIGRAM_SPACE; t++) {
+    trigOffsets[t] = acc;
+    acc += trigCounts[t];
+  }
+  trigOffsets[TRIGRAM_SPACE] = acc;
+
+  const trigPostings = new Int32Array(totalPostings);
+  const cursor = new Int32Array(trigOffsets.subarray(0, TRIGRAM_SPACE));
+  lastSeen.fill(-1);
+
+  for (let i = 0; i < count; i++) {
+    const ch = compactHay[i];
+    const len = ch.length;
+    if (len < 3) continue;
+    let c0 = ALNUM_CODE[ch.charCodeAt(0)];
+    let c1 = ALNUM_CODE[ch.charCodeAt(1)];
+    for (let j = 2; j < len; j++) {
+      const c2 = ALNUM_CODE[ch.charCodeAt(j)];
+      const tri = c0 * 1296 + c1 * 36 + c2;
+      if (lastSeen[tri] !== i) {
+        lastSeen[tri] = i;
+        trigPostings[cursor[tri]++] = i;
+      }
+      c0 = c1;
+      c1 = c2;
+    }
+  }
+
+  const collator = (typeof Intl !== 'undefined' && typeof Intl.Collator === 'function')
+    ? new Intl.Collator()
+    : null;
+
+  state.searchIndex = {
+    metaRef: meta,
+    count,
+    lowerName,
+    lowerLocalId,
+    lowerSetId,
+    lowerSetName,
+    lowerCardId,
+    hay,
+    compactHay,
+    trigOffsets,
+    trigPostings,
+    seenStamp: new Uint32Array(count),
+    stamp: 0,
+    collator,
+  };
+  return state.searchIndex;
+}
+
+function rarestTrigram(alnumStr, trigOffsets) {
+  const len = alnumStr.length;
+  if (len < 3) return { tri: -1, count: Infinity };
+  let bestTri = -1;
+  let bestCount = Infinity;
+  let c0 = ALNUM_CODE[alnumStr.charCodeAt(0)];
+  let c1 = ALNUM_CODE[alnumStr.charCodeAt(1)];
+  for (let j = 2; j < len; j++) {
+    const c2 = ALNUM_CODE[alnumStr.charCodeAt(j)];
+    const tri = c0 * 1296 + c1 * 36 + c2;
+    const cnt = trigOffsets[tri + 1] - trigOffsets[tri];
+    if (cnt < bestCount) {
+      bestCount = cnt;
+      bestTri = tri;
+      if (cnt === 0) break;
+    }
+    c0 = c1;
+    c1 = c2;
+  }
+  return { tri: bestTri, count: bestCount };
+}
+
+function selectSmallestIndicesByName(bucket, need, meta, cmpName) {
+  const n = bucket.length;
+  const cmpIdx = (a, b) => {
+    const na = meta[a][1];
+    const nb = meta[b][1];
+    if (na !== nb) {
+      const d = cmpName(na, nb);
+      if (d !== 0) return d;
+    }
+    return a - b;
+  };
+  if (n <= need) {
+    if (n > 1) bucket.sort(cmpIdx);
+    return bucket;
+  }
+  if (n <= need * 4) {
+    bucket.sort(cmpIdx);
+    return bucket.slice(0, need);
+  }
+  // Bounded Top-K selection using a max-heap of size `need` (largest name at root)
+  const heap = bucket.slice(0, need);
+  const siftDown = (start) => {
+    let cur = start;
+    const val = heap[cur];
+    while (true) {
+      let left = (cur << 1) + 1;
+      if (left >= need) break;
+      let largest = left;
+      const right = left + 1;
+      if (right < need && cmpIdx(heap[right], heap[left]) > 0) {
+        largest = right;
+      }
+      if (cmpIdx(heap[largest], val) <= 0) break;
+      heap[cur] = heap[largest];
+      cur = largest;
+    }
+    heap[cur] = val;
+  };
+  for (let p = (need >> 1) - 1; p >= 0; p--) siftDown(p);
+  for (let i = need; i < n; i++) {
+    const cand = bucket[i];
+    if (cmpIdx(cand, heap[0]) < 0) {
+      heap[0] = cand;
+      siftDown(0);
+    }
+  }
+  heap.sort(cmpIdx);
+  return heap;
+}
+
+/**
  * Searches the loaded 22k+ card index by name / serial / set (for manual override).
  */
 export function searchCatalog(query, limit = 20, includePocket = false) {
   if (!state.indexLoaded || !state.meta) return [];
   const q = String(query || '').trim().toLowerCase();
   if (!q) return [];
-  const qAlnum = normalizeAlnum(q);
+  const meta = state.meta;
+  const count = meta.length;
+  const lim = Math.min(count, Math.max(0, Math.floor(Number(limit) || 0)));
+  if (lim <= 0) return [];
+
+  const idx = ensureSearchIndex();
+  const {
+    lowerName,
+    lowerLocalId,
+    lowerCardId,
+    hay,
+    compactHay,
+    trigOffsets,
+    trigPostings,
+    seenStamp,
+    collator,
+  } = idx;
+  const pkt = (!includePocket && state.hasPocketCards) ? state.isPocket : null;
+  const qAlnum = fastAlnumFromLower(q);
   const tokens = q.split(/\s+/).filter(Boolean);
+  const tokLen = tokens.length;
+  const wantBranch2 = qAlnum.length >= 3;
 
-  const hits = [];
-  for (let i = 0; i < state.meta.length; i++) {
-    if (!includePocket && state.isPocket && state.isPocket[i]) continue;
-    const row = state.meta[i];
-    const cid = row[0];
-    const name = row[1];
-    const localId = row[2];
-    const setId = row[3];
-    const setName = row[4];
-    const hay = `${name} ${localId} ${setName} ${setId} ${cid}`.toLowerCase();
+  // Find rarest trigram across tokens (for Branch 1) and across qAlnum (for Branch 2)
+  let bestTri1 = -1;
+  let bestCnt1 = Infinity;
+  for (let t = 0; t < tokLen; t++) {
+    const ta = fastAlnumFromLower(tokens[t]);
+    if (ta.length >= 3) {
+      const r = rarestTrigram(ta, trigOffsets);
+      if (r.count < bestCnt1) {
+        bestCnt1 = r.count;
+        bestTri1 = r.tri;
+        if (bestCnt1 === 0) break;
+      }
+    }
+  }
 
+  let bestTri2 = -1;
+  let bestCnt2 = Infinity;
+  if (wantBranch2) {
+    const r2 = rarestTrigram(qAlnum, trigOffsets);
+    bestTri2 = r2.tri;
+    bestCnt2 = r2.count;
+  }
+
+  // 5 exact rank buckets: 3.0, 2.2, 1.6, 1.0, 0.8 (early lower-bucket pruning once higher buckets fill `lim`)
+  const b3 = [];
+  const b22 = [];
+  const b16 = [];
+  const b10 = [];
+  const b08 = [];
+
+  if (++idx.stamp === 0xffffffff) {
+    seenStamp.fill(0);
+    idx.stamp = 1;
+  }
+  const stamp = idx.stamp;
+
+  const evalCardFull = (i, checkBranch2) => {
+    if (pkt && pkt[i]) return;
+    const h = hay[i];
     let match = true;
-    for (let t = 0; t < tokens.length; t++) {
-      if (!hay.includes(tokens[t])) {
+    for (let t = 0; t < tokLen; t++) {
+      if (h.indexOf(tokens[t]) === -1) {
         match = false;
         break;
       }
     }
     if (match) {
-      const nLow = name.toLowerCase();
-      let rank = 1.0;
-      if (nLow === q || String(localId).toLowerCase() === q || cid.toLowerCase() === q) rank = 3.0;
-      else if (nLow.startsWith(q)) rank = 2.2;
-      else if (nLow.includes(q)) rank = 1.6;
-      hits.push({ rank, row });
-    } else if (qAlnum.length >= 3 && normalizeAlnum(hay).includes(qAlnum)) {
-      hits.push({ rank: 0.8, row });
+      const nLow = lowerName[i];
+      if (nLow === q || lowerLocalId[i] === q || lowerCardId[i] === q) {
+        b3.push(i);
+      } else if (b3.length < lim) {
+        if (nLow.startsWith(q)) {
+          b22.push(i);
+        } else if (b3.length + b22.length < lim) {
+          if (nLow.indexOf(q) !== -1) {
+            b16.push(i);
+          } else if (b3.length + b22.length + b16.length < lim) {
+            b10.push(i);
+          }
+        }
+      }
+    } else if (checkBranch2 && b3.length + b22.length + b16.length + b10.length < lim) {
+      if (compactHay[i].indexOf(qAlnum) !== -1) {
+        b08.push(i);
+      }
+    }
+  };
+
+  if (bestTri1 >= 0) {
+    if (bestCnt1 > 0) {
+      const start = trigOffsets[bestTri1];
+      const end = trigOffsets[bestTri1 + 1];
+      const samePosting = wantBranch2 && bestTri2 === bestTri1;
+      for (let p = start; p < end; p++) {
+        const ci = trigPostings[p];
+        seenStamp[ci] = stamp;
+        evalCardFull(ci, wantBranch2);
+      }
+      if (
+        wantBranch2 &&
+        !samePosting &&
+        bestTri2 >= 0 &&
+        bestCnt2 > 0 &&
+        b3.length + b22.length + b16.length + b10.length < lim
+      ) {
+        const start2 = trigOffsets[bestTri2];
+        const end2 = trigOffsets[bestTri2 + 1];
+        for (let p = start2; p < end2; p++) {
+          const ci = trigPostings[p];
+          if (seenStamp[ci] === stamp) continue;
+          if (pkt && pkt[ci]) continue;
+          if (compactHay[ci].indexOf(qAlnum) !== -1) {
+            b08.push(ci);
+          }
+        }
+      }
+    } else if (wantBranch2 && bestTri2 >= 0 && bestCnt2 > 0) {
+      // Branch 1 impossible; only check Branch 2 posting list
+      const start2 = trigOffsets[bestTri2];
+      const end2 = trigOffsets[bestTri2 + 1];
+      for (let p = start2; p < end2; p++) {
+        const ci = trigPostings[p];
+        if (pkt && pkt[ci]) continue;
+        if (compactHay[ci].indexOf(qAlnum) !== -1) {
+          b08.push(ci);
+        }
+      }
+    }
+  } else {
+    // Short-token query (all tokens < 3 alnum chars): tight pre-normalized scan for Branch 1
+    for (let i = 0; i < count; i++) {
+      if (pkt && pkt[i]) continue;
+      const h = hay[i];
+      let match = true;
+      for (let t = 0; t < tokLen; t++) {
+        if (h.indexOf(tokens[t]) === -1) {
+          match = false;
+          break;
+        }
+      }
+      if (match) {
+        seenStamp[i] = stamp;
+        const nLow = lowerName[i];
+        if (nLow === q || lowerLocalId[i] === q || lowerCardId[i] === q) {
+          b3.push(i);
+        } else if (b3.length < lim) {
+          if (nLow.startsWith(q)) {
+            b22.push(i);
+          } else if (b3.length + b22.length < lim) {
+            if (nLow.indexOf(q) !== -1) {
+              b16.push(i);
+            } else if (b3.length + b22.length + b16.length < lim) {
+              b10.push(i);
+            }
+          }
+        }
+      }
+    }
+    if (
+      wantBranch2 &&
+      bestTri2 >= 0 &&
+      bestCnt2 > 0 &&
+      b3.length + b22.length + b16.length + b10.length < lim
+    ) {
+      const start2 = trigOffsets[bestTri2];
+      const end2 = trigOffsets[bestTri2 + 1];
+      for (let p = start2; p < end2; p++) {
+        const ci = trigPostings[p];
+        if (seenStamp[ci] === stamp) continue;
+        if (pkt && pkt[ci]) continue;
+        if (compactHay[ci].indexOf(qAlnum) !== -1) {
+          b08.push(ci);
+        }
+      }
     }
   }
 
-  hits.sort((a, b) => (b.rank !== a.rank ? b.rank - a.rank : a.row[1].localeCompare(b.row[1])));
-  return hits.slice(0, limit).map(({ row }) => ({
-    id: row[0],
-    name: row[1],
-    localId: row[2],
-    setId: row[3],
-    setName: row[4],
-    setOfficial: row[5],
-    imageBase: row[6],
-  }));
+  const cmpName = collator ? (a, b) => collator.compare(a, b) : (a, b) => a.localeCompare(b);
+  const buckets = [b3, b22, b16, b10, b08];
+  const out = [];
+  for (let b = 0; b < buckets.length && out.length < lim; b++) {
+    const bkt = buckets[b];
+    if (bkt.length === 0) continue;
+    const need = lim - out.length;
+    const picked = selectSmallestIndicesByName(bkt, need, meta, cmpName);
+    for (let j = 0; j < picked.length; j++) {
+      const row = meta[picked[j]];
+      out.push({
+        id: row[0],
+        name: row[1],
+        localId: row[2],
+        setId: row[3],
+        setName: row[4],
+        setOfficial: row[5],
+        imageBase: row[6],
+      });
+    }
+  }
+  return out;
 }
 
 /**
@@ -1977,6 +3055,11 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
   const isBlurry = Boolean(quality.isBlurry ?? (sharpnessScore < v2.blurrySharpnessThreshold));
   const enhancedCanon = enhanceForRecognition(cropCanon, quality);
 
+  // Read canonical RGBA once and share across DINOv3 preprocessing, spatial layout, and pHash
+  const enhancedImgData = (enhancedCanon.width === CANONICAL_W && enhancedCanon.height === CANONICAL_H)
+    ? enhancedCanon.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, CANONICAL_W, CANONICAL_H)
+    : enhancedCanon;
+
   // 1. Multi-domain visual embedding (single pass + 366-D spatial layout + adaptive 88% TTA)
   const tEmb0 = performance.now();
   let zVis;
@@ -1987,69 +3070,110 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
 
   if (useDinov2) {
     const [wS, wB, wSp] = getDomainWeights(sharpnessScore);
-    const d0 = await scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sharpnessScore);
+    const d0 = await scoreVisualDomains(enhancedImgData, excludePocket, wS, wB, wSp, sharpnessScore);
     zVis = d0.zVis;
     sSharp = d0.sSharp;
     sBlur = d0.sBlur;
     sSpatial = d0.sSpatial;
 
     let top1Z0 = -Infinity;
-    const pkt = state.isPocket;
-    for (let i = 0; i < count; i++) {
-      if (excludePocket && pkt && pkt[i]) continue;
-      if (zVis[i] > top1Z0) top1Z0 = zVis[i];
+    const pkt = (excludePocket && state.hasPocketCards) ? state.isPocket : null;
+    if (pkt) {
+      for (let i = 0; i < count; i++) {
+        if (pkt[i]) continue;
+        if (zVis[i] > top1Z0) top1Z0 = zVis[i];
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        if (zVis[i] > top1Z0) top1Z0 = zVis[i];
+      }
     }
     if (!Number.isFinite(top1Z0)) top1Z0 = 0;
     const top1Vis0 = zToCalibratedVisualScalar(top1Z0, v2.zSigmoidMid, v2.zSigmoidScale);
 
     // Multi-Crop TTA (88% center crop) on blurry or low-confidence shots
     if (sharpnessScore < v2.ttaTriggerSharpnessBelow || top1Vis0 < v2.ttaTriggerVisBelow) {
-      const cropTta = centerCropCanonical(enhancedCanon, v2.ttaCropFrac);
-      const dt = await scoreVisualDomains(cropTta, excludePocket, wS, wB, wSp, sharpnessScore);
-      const offset = v2.ttaMarginOffset;
-      for (let i = 0; i < count; i++) {
-        const zt = dt.zVis[i] - offset;
-        if (zt > zVis[i]) {
-          zVis[i] = zt;
-          sSharp[i] = dt.sSharp[i];
-          sBlur[i] = dt.sBlur[i];
-          sSpatial[i] = dt.sSpatial[i];
+      const ttaImgData = centerCropCanonicalImageData(enhancedCanon, v2.ttaCropFrac);
+      const dt = await scoreVisualDomains(ttaImgData, excludePocket, wS, wB, wSp, sharpnessScore);
+      try {
+        const offset = v2.ttaMarginOffset;
+        const dtZ = dt.zVis;
+        const dtS = dt.sSharp;
+        const dtB = dt.sBlur;
+        const dtSp = dt.sSpatial;
+        for (let i = 0; i < count; i++) {
+          const zt = dtZ[i] - offset;
+          if (zt > zVis[i]) {
+            zVis[i] = zt;
+            sSharp[i] = dtS[i];
+            sBlur[i] = dtB[i];
+            sSpatial[i] = dtSp[i];
+          }
         }
+      } finally {
+        releaseF32(dt.zVis);
+        releaseF32(dt.sSharp);
+        releaseF32(dt.sBlur);
+        releaseF32(dt.sSpatial);
       }
     }
 
-    visualScores = zToCalibratedVisualArray(zVis, v2.zSigmoidMid, v2.zSigmoidScale);
+    visualScores = zToCalibratedVisualArray(zVis, v2.zSigmoidMid, v2.zSigmoidScale, acquireF32(count));
   } else {
-    zVis = new Float32Array(count);
-    sSharp = new Float32Array(count);
-    sBlur = new Float32Array(count);
-    sSpatial = new Float32Array(count);
-    visualScores = new Float32Array(count);
+    zVis = acquireF32(count);
+    sSharp = acquireF32(count);
+    sBlur = acquireF32(count);
+    sSpatial = acquireF32(count);
+    visualScores = acquireF32(count);
+    zVis.fill(0);
+    sSharp.fill(0);
+    sBlur.fill(0);
+    sSpatial.fill(0);
+    visualScores.fill(0);
   }
   const embedMs = performance.now() - tEmb0;
 
-  // 2. Multi-zone pHash + 2x2 color similarity
-  const qPhash = computePhashBytes(enhancedCanon);
-  const phashScores = new Float32Array(count);
-  const colorScores = new Float32Array(count);
+  // 2. Multi-zone pHash + 2x2 color similarity (unrolled fixed 8+8+12 byte ops)
+  const qPhash = computePhashBytes(enhancedImgData);
+  const phashScores = acquireF32(count);
+  const colorScores = acquireF32(count);
   const phIdx = state.phash;
   const inv64 = 1 / 64;
   const invColorDenom = 1 / (12 * 255);
+  const q0 = qPhash[0], q1 = qPhash[1], q2 = qPhash[2], q3 = qPhash[3];
+  const q4 = qPhash[4], q5 = qPhash[5], q6 = qPhash[6], q7 = qPhash[7];
+  const q8 = qPhash[8], q9 = qPhash[9], q10 = qPhash[10], q11 = qPhash[11];
+  const q12 = qPhash[12], q13 = qPhash[13], q14 = qPhash[14], q15 = qPhash[15];
+  const c0 = qPhash[16], c1 = qPhash[17], c2 = qPhash[18], c3 = qPhash[19];
+  const c4 = qPhash[20], c5 = qPhash[21], c6 = qPhash[22], c7 = qPhash[23];
+  const c8 = qPhash[24], c9 = qPhash[25], c10 = qPhash[26], c11 = qPhash[27];
 
-  for (let i = 0; i < count; i++) {
-    const off = i * 28;
-    let hamFull = 0;
-    for (let b = 0; b < 8; b++) hamFull += POPCOUNT[phIdx[off + b] ^ qPhash[b]];
-    let hamArt = 0;
-    for (let b = 8; b < 16; b++) hamArt += POPCOUNT[phIdx[off + b] ^ qPhash[b]];
+  for (let i = 0, off = 0; i < count; i++, off += 28) {
+    const hamFull =
+      POPCOUNT[phIdx[off] ^ q0] + POPCOUNT[phIdx[off + 1] ^ q1] +
+      POPCOUNT[phIdx[off + 2] ^ q2] + POPCOUNT[phIdx[off + 3] ^ q3] +
+      POPCOUNT[phIdx[off + 4] ^ q4] + POPCOUNT[phIdx[off + 5] ^ q5] +
+      POPCOUNT[phIdx[off + 6] ^ q6] + POPCOUNT[phIdx[off + 7] ^ q7];
+    const hamArt =
+      POPCOUNT[phIdx[off + 8] ^ q8] + POPCOUNT[phIdx[off + 9] ^ q9] +
+      POPCOUNT[phIdx[off + 10] ^ q10] + POPCOUNT[phIdx[off + 11] ^ q11] +
+      POPCOUNT[phIdx[off + 12] ^ q12] + POPCOUNT[phIdx[off + 13] ^ q13] +
+      POPCOUNT[phIdx[off + 14] ^ q14] + POPCOUNT[phIdx[off + 15] ^ q15];
     phashScores[i] = 0.45 * (1 - hamFull * inv64) + 0.55 * (1 - hamArt * inv64);
 
-    let cDiff = 0;
-    for (let b = 16; b < 28; b++) {
-      const diff = phIdx[off + b] - qPhash[b];
-      cDiff += diff < 0 ? -diff : diff;
-    }
-    const cSim = 1 - cDiff * invColorDenom;
+    let d0 = phIdx[off + 16] - c0; if (d0 < 0) d0 = -d0;
+    let d1 = phIdx[off + 17] - c1; if (d1 < 0) d1 = -d1;
+    let d2 = phIdx[off + 18] - c2; if (d2 < 0) d2 = -d2;
+    let d3 = phIdx[off + 19] - c3; if (d3 < 0) d3 = -d3;
+    let d4 = phIdx[off + 20] - c4; if (d4 < 0) d4 = -d4;
+    let d5 = phIdx[off + 21] - c5; if (d5 < 0) d5 = -d5;
+    let d6 = phIdx[off + 22] - c6; if (d6 < 0) d6 = -d6;
+    let d7 = phIdx[off + 23] - c7; if (d7 < 0) d7 = -d7;
+    let d8 = phIdx[off + 24] - c8; if (d8 < 0) d8 = -d8;
+    let d9 = phIdx[off + 25] - c9; if (d9 < 0) d9 = -d9;
+    let d10 = phIdx[off + 26] - c10; if (d10 < 0) d10 = -d10;
+    let d11 = phIdx[off + 27] - c11; if (d11 < 0) d11 = -d11;
+    const cSim = 1 - (d0 + d1 + d2 + d3 + d4 + d5 + d6 + d7 + d8 + d9 + d10 + d11) * invColorDenom;
     colorScores[i] = cSim > 0 ? cSim : 0;
   }
 
@@ -2074,10 +3198,11 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
   const tRank0 = performance.now();
   const hasName = Boolean(ocrInfo.cleanedName && ocrInfo.cleanedName.length >= 3);
   const hasSerial = Boolean(ocrInfo.normalizedSerial);
+  const pktMask = (excludePocket && state.hasPocketCards) ? state.isPocket : null;
 
   let mode;
   let weights;
-  const baseScores = new Float32Array(count);
+  const baseScores = ensureScratchF32('baseScores', count);
   if (!useDinov2) {
     mode = 'phash-only';
     weights = (hasName || hasSerial) ? { ...FUSION_CONFIG.weights.phashOnlyWithOcr } : { ...FUSION_CONFIG.weights.phashOnlyNoOcr };
@@ -2092,10 +3217,14 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
         weights.ocrSerial /= wSum;
       }
     }
-    for (let i = 0; i < count; i++) {
-      baseScores[i] = (excludePocket && state.isPocket && state.isPocket[i])
-        ? -1
-        : (0.74 * phashScores[i] + 0.26 * colorScores[i]);
+    if (pktMask) {
+      for (let i = 0; i < count; i++) {
+        baseScores[i] = pktMask[i] ? -1 : (0.74 * phashScores[i] + 0.26 * colorScores[i]);
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        baseScores[i] = 0.74 * phashScores[i] + 0.26 * colorScores[i];
+      }
     }
   } else {
     if (hasName && hasSerial) {
@@ -2117,40 +3246,33 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
     const bw = isBlurry && FUSION_CONFIG.weights.blurNoOcr
       ? FUSION_CONFIG.weights.blurNoOcr
       : FUSION_CONFIG.weights.fullNoOcr;
-    for (let i = 0; i < count; i++) {
-      baseScores[i] = (excludePocket && state.isPocket && state.isPocket[i])
-        ? -1
-        : (bw.visual * visualScores[i] + bw.phash * phashScores[i] + bw.color * colorScores[i]);
-    }
-  }
-
-  // Select top shortlistSize indices via thresholded min-tracking
-  const shortlistSize = Math.min(count, FUSION_CONFIG.retrieval.shortlistSize);
-  const topIdx = new Int32Array(shortlistSize);
-  const topVal = new Float32Array(shortlistSize);
-  topVal.fill(-1);
-  let minPos = 0;
-  let minVal = -1;
-
-  for (let i = 0; i < count; i++) {
-    const s = baseScores[i];
-    if (s > minVal) {
-      topIdx[minPos] = i;
-      topVal[minPos] = s;
-      minVal = topVal[0];
-      minPos = 0;
-      for (let k = 1; k < shortlistSize; k++) {
-        if (topVal[k] < minVal) {
-          minVal = topVal[k];
-          minPos = k;
-        }
+    const bwV = bw.visual;
+    const bwP = bw.phash;
+    const bwC = bw.color;
+    if (pktMask) {
+      for (let i = 0; i < count; i++) {
+        baseScores[i] = pktMask[i] ? -1 : (bwV * visualScores[i] + bwP * phashScores[i] + bwC * colorScores[i]);
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        baseScores[i] = bwV * visualScores[i] + bwP * phashScores[i] + bwC * colorScores[i];
       }
     }
   }
 
+  // Select top shortlistSize indices via O(N + M log K) reusable binary min-heap
+  const shortlistSize = Math.min(count, FUSION_CONFIG.retrieval.shortlistSize);
+  if (!_scratch.heapIdx || _scratch.heapIdx.length < shortlistSize) {
+    _scratch.heapIdx = new Int32Array(shortlistSize);
+    _scratch.heapVal = new Float32Array(shortlistSize);
+  }
+  const topIdx = _scratch.heapIdx;
+  const topVal = _scratch.heapVal;
+  const topFilled = selectTopKIndices(baseScores, count, shortlistSize, topIdx, topVal);
+
   const pool = new Set();
-  for (let k = 0; k < shortlistSize; k++) {
-    if (topVal[k] >= 0) pool.add(topIdx[k]);
+  for (let k = 0; k < topFilled; k++) {
+    pool.add(topIdx[k]);
   }
   if (hasSerial) {
     for (const ridx of getOcrRescueIndices(ocrInfo, excludePocket)) pool.add(ridx);
@@ -2267,6 +3389,14 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
       ocrInfo,
       forcePhashOnly: !useDinov2,
     };
+  } else {
+    releaseF32(visualScores);
+    releaseF32(zVis);
+    releaseF32(sSharp);
+    releaseF32(sBlur);
+    releaseF32(sSpatial);
+    releaseF32(phashScores);
+    releaseF32(colorScores);
   }
   return out;
 }
@@ -2319,9 +3449,7 @@ function computeLookAlike(rankedList, ocrInfo, useDinov2) {
       for (let p = 0; p < peers.length; p++) {
         const j = peers[p];
         if (j === idx1) continue;
-        const offJ = j * dim;
-        let dot = 0;
-        for (let d = 0; d < dim; d++) dot += state.embeddings[off1 + d] * state.embeddings[offJ + d];
+        const dot = dotInt8Pair(state.embeddings, off1, j * dim, dim);
         const cos = dot / (n1 * state.embNorms[j]);
         if (cos > bestSim) {
           bestSim = cos;
@@ -2545,12 +3673,16 @@ export async function identifyCard(cropCanvas, options = {}) {
           zRing >= zOrig - 0.15;
         if (zRing >= zOrig + v2.ringCropWinMargin || ringUnlockedOcr) {
           mergeTimings(res, resRing);
+          releaseRankCtx(res._ctx);
           res = resRing;
           winningCanvas = ringCanvas;
           if (zRing > bestZ0180) bestZ0180 = zRing;
         } else {
           mergeTimings(resRing, res);
+          releaseRankCtx(resRing._ctx);
         }
+      } else {
+        releaseRankCtx(resRing._ctx);
       }
     }
   }
@@ -2591,7 +3723,10 @@ export async function identifyCard(cropCanvas, options = {}) {
           returnContext: true,
         });
         mergeTimings(resAlt, res);
-        if (resAlt.candidates.length === 0) continue;
+        if (resAlt.candidates.length === 0) {
+          releaseRankCtx(resAlt._ctx);
+          continue;
+        }
         const a0 = resAlt.candidates[0];
         const zAlt = Number(a0.signals.zVisual ?? 0);
         if (zAlt > bestZ0180) bestZ0180 = zAlt;
@@ -2610,20 +3745,28 @@ export async function identifyCard(cropCanvas, options = {}) {
         if (altWinsZ || altUnlockedSer || altUnlockedName) {
           const prio = altUnlockedSer ? 3 : (altWinsZ ? 2 : 1);
           if (prio > bestAltPrio || (prio === bestAltPrio && zAlt > bestAltZ)) {
+            if (bestAltRes) releaseRankCtx(bestAltRes._ctx);
             bestAltPrio = prio;
             bestAltZ = zAlt;
             bestAltRes = resAlt;
             bestAltCanvas = altCanvas;
             bestAltSrc = altSrcTag;
+          } else {
+            releaseRankCtx(resAlt._ctx);
           }
+        } else {
+          releaseRankCtx(resAlt._ctx);
         }
       }
       if (bestAltRes && bestAltCanvas) {
         bestAltRes.timingsMs = { ...res.timingsMs };
+        releaseRankCtx(res._ctx);
         res = bestAltRes;
         winningCanvas = bestAltCanvas;
         quadRescueMeta.swapped = true;
         quadRescueMeta.source = bestAltSrc;
+      } else if (bestAltRes) {
+        releaseRankCtx(bestAltRes._ctx);
       }
     }
   }
@@ -2674,11 +3817,15 @@ export async function identifyCard(cropCanvas, options = {}) {
 
         if (strongOrientWin || (unlockedOcr && !flipInvCue)) {
           mergeTimings(res, resFlip);
+          releaseRankCtx(res._ctx);
           res = resFlip;
           winningCanvas = flipped;
         } else {
           mergeTimings(resFlip, res);
+          releaseRankCtx(resFlip._ctx);
         }
+      } else {
+        releaseRankCtx(resFlip._ctx);
       }
     }
   }
@@ -2707,22 +3854,32 @@ export async function identifyCard(cropCanvas, options = {}) {
         if (resRot.candidates.length > 0) {
           const zR = Number(resRot.candidates[0].signals.zVisual ?? 0);
           if (zR > bestSideZ) {
+            if (bestSideRes) releaseRankCtx(bestSideRes._ctx);
             bestSideZ = zR;
             bestSideRes = resRot;
             bestSideCanvas = rotCanvas;
+          } else {
+            releaseRankCtx(resRot._ctx);
           }
+        } else {
+          releaseRankCtx(resRot._ctx);
         }
       }
       if (bestSideRes && bestSideCanvas && bestSideZ >= bestZ0180 + winMargin90) {
         bestSideRes.timingsMs = { ...res.timingsMs };
+        releaseRankCtx(res._ctx);
         res = bestSideRes;
         winningCanvas = bestSideCanvas;
+      } else if (bestSideRes) {
+        releaseRankCtx(bestSideRes._ctx);
       }
     }
   }
 
   const rankCtx = res._ctx || null;
   delete res._ctx;
+
+  try {
 
   // V4 Smart-Gated Neural Collector Number CRNN (CardCorpus INT8 ONNX WASM)
   const nrEnabled = Boolean(nrCfg.enabled ?? true) && useNumberReader;
@@ -3184,10 +4341,7 @@ export async function identifyCard(cropCanvas, options = {}) {
         const idxJ = state.idToIdx.get(cand.id);
         if (idxJ !== undefined) {
           const dim = state.dim;
-          const off0 = idx0 * dim;
-          const offJ = idxJ * dim;
-          let dot = 0;
-          for (let d = 0; d < dim; d++) dot += state.embeddings[off0 + d] * state.embeddings[offJ + d];
+          const dot = dotInt8Pair(state.embeddings, idx0 * dim, idxJ * dim, dim);
           const embCos = dot / (state.embNorms[idx0] * state.embNorms[idxJ]);
           if (embCos < foilSaCos) continue;
         }
@@ -3336,6 +4490,9 @@ export async function identifyCard(cropCanvas, options = {}) {
   });
 
   return res;
+  } finally {
+    releaseRankCtx(rankCtx);
+  }
 }
 
 /**
@@ -3456,9 +4613,7 @@ export function injectContextualSiblings(
 
     let embCos = 0.0;
     if (hasEmb) {
-      const offJ = j * dim;
-      let dot = 0;
-      for (let d = 0; d < dim; d++) dot += state.embeddings[off0 + d] * state.embeddings[offJ + d];
+      const dot = dotInt8Pair(state.embeddings, off0, j * dim, dim);
       embCos = dot / (n0 * state.embNorms[j]);
     }
 

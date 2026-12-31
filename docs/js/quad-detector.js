@@ -43,6 +43,70 @@ const EDGE_PROJ_TRIGGER_CONF = 0.56;
 const EDGE_PROJ_ACCEPT_SCORE = 1.01;
 const EDGE_PROJ_EMPTY_ACCEPT_SCORE = 0.90;
 
+// Persistent reusable offscreen working canvases (acquired with willReadFrequently: true)
+const _workCanvases = {
+  seg: { canvas: null, ctx: null },
+  ep: { canvas: null, ctx: null },
+};
+
+function getWorkCanvasCtx(slotName, w, h) {
+  const slot = _workCanvases[slotName];
+  if (!slot.canvas) {
+    slot.canvas = document.createElement('canvas');
+    slot.canvas.width = w;
+    slot.canvas.height = h;
+    slot.ctx = slot.canvas.getContext('2d', { willReadFrequently: true });
+  } else if (slot.canvas.width !== w || slot.canvas.height !== h) {
+    slot.canvas.width = w;
+    slot.canvas.height = h;
+  } else {
+    slot.ctx.clearRect(0, 0, w, h);
+  }
+  return slot.ctx;
+}
+
+// Grow-only named typed-array scratch pools returning exact-length views (zero per-frame GC churn)
+const _f32Scratch = Object.create(null);
+const _f64Scratch = Object.create(null);
+const _u8Scratch = Object.create(null);
+const _i32Scratch = Object.create(null);
+
+function getF32(name, len) {
+  let buf = _f32Scratch[name];
+  if (!buf || buf.length < len) {
+    buf = new Float32Array(len);
+    _f32Scratch[name] = buf;
+  }
+  return buf.length === len ? buf : buf.subarray(0, len);
+}
+
+function getF64(name, len) {
+  let buf = _f64Scratch[name];
+  if (!buf || buf.length < len) {
+    buf = new Float64Array(len);
+    _f64Scratch[name] = buf;
+  }
+  return buf.length === len ? buf : buf.subarray(0, len);
+}
+
+function getU8(name, len) {
+  let buf = _u8Scratch[name];
+  if (!buf || buf.length < len) {
+    buf = new Uint8Array(len);
+    _u8Scratch[name] = buf;
+  }
+  return buf.length === len ? buf : buf.subarray(0, len);
+}
+
+function getI32(name, len) {
+  let buf = _i32Scratch[name];
+  if (!buf || buf.length < len) {
+    buf = new Int32Array(len);
+    _i32Scratch[name] = buf;
+  }
+  return buf.length === len ? buf : buf.subarray(0, len);
+}
+
 /**
  * Normalize HTMLCanvasElement | HTMLImageElement | ImageBitmap | HTMLVideoElement into a canvas.
  * @param {HTMLCanvasElement|HTMLImageElement|ImageBitmap|HTMLVideoElement} source
@@ -65,9 +129,10 @@ export function sourceToCanvas(source) {
   return canvas;
 }
 
-function boxBlur3(arr, w, h) {
-  const tmp = new Float32Array(w * h);
-  const out = new Float32Array(w * h);
+function boxBlur3(arr, w, h, outBuf = null) {
+  const n = w * h;
+  const tmp = getF32('blurTmp', n);
+  const out = outBuf || new Float32Array(n);
   for (let y = 0; y < h; y++) {
     const row = y * w;
     for (let x = 0; x < w; x++) {
@@ -88,10 +153,11 @@ function boxBlur3(arr, w, h) {
 }
 
 function boxMean2D(arr, w, h, radius) {
+  const n = w * h;
   const r = Math.max(1, Math.min(radius, Math.floor(Math.min(w, h) / 2)));
-  const tmp = new Float32Array(w * h);
-  const out = new Float32Array(w * h);
-  const pref = new Float64Array(Math.max(w, h) + 1);
+  const tmp = getF32('bmTmp', n);
+  const out = getF32('bmOut', n);
+  const pref = getF64('bmPref', Math.max(w, h) + 1);
 
   for (let y = 0; y < h; y++) {
     const row = y * w;
@@ -116,7 +182,8 @@ function boxMean2D(arr, w, h, radius) {
 }
 
 function otsuThreshold(luma) {
-  const hist = new Float64Array(256);
+  const hist = getF64('otsuHist', 256);
+  hist.fill(0);
   const n = luma.length;
   for (let i = 0; i < n; i++) {
     const v = luma[i] < 0 ? 0 : (luma[i] > 255 ? 255 : luma[i] | 0);
@@ -145,8 +212,8 @@ function otsuThreshold(luma) {
   return bestT;
 }
 
-function sobelMag(ch, w, h) {
-  const out = new Float32Array(w * h);
+function sobelMag(ch, w, h, outBuf = null) {
+  const out = outBuf || new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
     const ym = (y > 0 ? y - 1 : 0) * w;
     const yc = y * w;
@@ -167,13 +234,13 @@ function sobelMag(ch, w, h) {
   return out;
 }
 
-function computeGradients(rgba, w, h, skipPreblur = false) {
+function computeGradients(rgba, w, h, skipPreblur = false, bank = 'norm') {
   const n = w * h;
-  const r = new Float32Array(n);
-  const g = new Float32Array(n);
-  const b = new Float32Array(n);
-  const luma = new Float32Array(n);
-  const chroma = new Float32Array(n);
+  const r = getF32('cgR', n);
+  const g = getF32('cgG', n);
+  const b = getF32('cgB', n);
+  const luma = getF32(`${bank}_luma`, n);
+  const chroma = getF32(`${bank}_chroma`, n);
   for (let i = 0, p = 0; i < n; i++, p += 4) {
     const rv = rgba[p];
     const gv = rgba[p + 1];
@@ -186,24 +253,25 @@ function computeGradients(rgba, w, h, skipPreblur = false) {
     const mn = rv < gv ? (rv < bv ? rv : bv) : (gv < bv ? gv : bv);
     chroma[i] = mx - mn;
   }
-  const rb = skipPreblur ? r : boxBlur3(r, w, h);
-  const gb = skipPreblur ? g : boxBlur3(g, w, h);
-  const bb = skipPreblur ? b : boxBlur3(b, w, h);
+  const rb = skipPreblur ? r : boxBlur3(r, w, h, getF32('cgRb', n));
+  const gb = skipPreblur ? g : boxBlur3(g, w, h, getF32('cgGb', n));
+  const bb = skipPreblur ? b : boxBlur3(b, w, h, getF32('cgBb', n));
   let lumaGradSrc;
   if (skipPreblur) {
     lumaGradSrc = luma;
   } else {
-    lumaGradSrc = new Float32Array(n);
+    lumaGradSrc = getF32('cgLumaBlur', n);
     for (let i = 0; i < n; i++) lumaGradSrc[i] = 0.299 * rb[i] + 0.587 * gb[i] + 0.114 * bb[i];
   }
-  const gl = sobelMag(lumaGradSrc, w, h);
-  const gr = sobelMag(rb, w, h);
-  const gg = sobelMag(gb, w, h);
-  const gbb = sobelMag(bb, w, h);
-  const grad = new Float32Array(n);
+  const gl = sobelMag(lumaGradSrc, w, h, getF32('cgGl', n));
+  const gr = sobelMag(rb, w, h, getF32('cgGr', n));
+  const gg = sobelMag(gb, w, h, getF32('cgGg', n));
+  const gbb = sobelMag(bb, w, h, getF32('cgGbb', n));
+  const grad = getF32(`${bank}_grad`, n);
   for (let i = 0; i < n; i++) {
-    const gc = Math.max(gr[i], gg[i], gbb[i]);
-    grad[i] = Math.max(gl[i], 0.85 * gc);
+    const gc = gr[i] > gg[i] ? (gr[i] > gbb[i] ? gr[i] : gbb[i]) : (gg[i] > gbb[i] ? gg[i] : gbb[i]);
+    const gScaled = 0.85 * gc;
+    grad[i] = gl[i] > gScaled ? gl[i] : gScaled;
   }
   return { grad, luma, chroma };
 }
@@ -218,8 +286,8 @@ function percentile(arr, pct) {
   return sample[idx];
 }
 
-function dilate3(mask, w, h) {
-  const out = new Uint8Array(w * h);
+function dilate3(mask, w, h, outBuf = null) {
+  const out = outBuf || new Uint8Array(w * h);
   for (let y = 0; y < h; y++) {
     const y0 = Math.max(0, y - 1);
     const y1 = Math.min(h - 1, y + 1);
@@ -242,8 +310,9 @@ function dilate3(mask, w, h) {
   return out;
 }
 
-function erode3(mask, w, h) {
-  const out = new Uint8Array(w * h);
+function erode3(mask, w, h, outBuf = null) {
+  const out = outBuf || new Uint8Array(w * h);
+  if (outBuf) out.fill(0);
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const idx = y * w + x;
@@ -261,8 +330,10 @@ function erode3(mask, w, h) {
 }
 
 function floodBackgroundFromEdges(blocked, w, h) {
-  const visited = new Uint8Array(w * h);
-  const queue = new Int32Array(w * h);
+  const n = w * h;
+  const visited = getU8('floodVisited', n);
+  visited.fill(0);
+  const queue = getI32('floodQueue', n);
   let head = 0;
   let tail = 0;
 
@@ -295,8 +366,10 @@ function floodBackgroundFromEdges(blocked, w, h) {
 }
 
 function connectedComponents(mask, w, h, minArea) {
-  const visited = new Uint8Array(w * h);
-  const queue = new Int32Array(w * h);
+  const n = w * h;
+  const visited = getU8('ccVisited', n);
+  visited.fill(0);
+  const queue = getI32('ccQueue', n);
   const comps = [];
 
   for (let start = 0; start < w * h; start++) {
@@ -748,7 +821,10 @@ export function warpCardQuad(sourceCanvas, quad, outW = CANONICAL_W, outH = CANO
 
   const srcW = sourceCanvas.width;
   const srcH = sourceCanvas.height;
-  const pxData = srcData || sourceCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, srcW, srcH).data;
+  const pxData =
+    (srcData && srcData.length >= srcW * srcH * 4)
+      ? srcData
+      : sourceCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, srcW, srcH).data;
   const outImg = outCtx.createImageData(outW, outH);
   const outData = outImg.data;
 
@@ -784,15 +860,19 @@ export function warpCardQuad(sourceCanvas, quad, outW = CANONICAL_W, outH = CANO
       const y1 = y0 < maxY ? y0 + 1 : maxY;
       const fx = sx - x0;
       const fy = sy - y0;
-      const w00 = (1 - fx) * (1 - fy);
-      const w10 = fx * (1 - fy);
-      const w01 = (1 - fx) * fy;
+      const ifx = 1 - fx;
+      const ify = 1 - fy;
+      const w00 = ifx * ify;
+      const w10 = fx * ify;
+      const w01 = ifx * fy;
       const w11 = fx * fy;
 
-      const i00 = (y0 * srcW + x0) * 4;
-      const i10 = (y0 * srcW + x1) * 4;
-      const i01 = (y1 * srcW + x0) * 4;
-      const i11 = (y1 * srcW + x1) * 4;
+      const row0 = y0 * srcW;
+      const row1 = y1 * srcW;
+      const i00 = (row0 + x0) * 4;
+      const i10 = (row0 + x1) * 4;
+      const i01 = (row1 + x0) * 4;
+      const i11 = (row1 + x1) * 4;
 
       outData[oi] = (w00 * pxData[i00] + w10 * pxData[i10] + w01 * pxData[i01] + w11 * pxData[i11] + 0.5) | 0;
       outData[oi + 1] = (w00 * pxData[i00 + 1] + w10 * pxData[i10 + 1] + w01 * pxData[i01 + 1] + w11 * pxData[i11 + 1] + 0.5) | 0;
@@ -819,8 +899,8 @@ function maybeExtractSlabInnerQuad(srcCanvas, quadOrig, warpedCanvas, srcData = 
   const W = warpedCanvas.width;
   const H = warpedCanvas.height;
   const data = warpedCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
-  const luma = new Float32Array(W * H);
-  const chroma = new Float32Array(W * H);
+  const luma = getF32('slabLuma', W * H);
+  const chroma = getF32('slabChroma', W * H);
   for (let i = 0, p = 0; i < W * H; i++, p += 4) {
     const r = data[p], g = data[p + 1], b = data[p + 2];
     luma[i] = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -1194,14 +1274,11 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
   const workH = Math.max(32, Math.round(origH * scale));
   const workArea = workW * workH;
 
-  const workCanvas = document.createElement('canvas');
-  workCanvas.width = workW;
-  workCanvas.height = workH;
-  const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+  const workCtx = getWorkCanvasCtx('seg', workW, workH);
   workCtx.drawImage(srcCanvas, 0, 0, workW, workH);
   const rgba = workCtx.getImageData(0, 0, workW, workH).data;
 
-  const { grad, luma, chroma } = computeGradients(rgba, workW, workH, isCoarse);
+  const { grad, luma, chroma } = computeGradients(rgba, workW, workH, isCoarse, isCoarse ? 'coarse' : 'norm');
   const gP75 = percentile(grad, 75);
   const gP85 = percentile(grad, 85);
   const gThresh = isCoarse ? Math.max(6.5, gP85 * 0.62) : Math.max(12, gP85 * 0.68);
@@ -1236,19 +1313,25 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
   const tightScan = (ringAligned || isCoarse) ? false : isTightCardScan(rgba, grad, workW, workH, origRatio, medR, medG, medB);
 
   const masks = [];
+  let maskSlot = 0;
+  const nextMask = () => getU8(`segMask_${maskSlot++}`, workArea);
+  const tmpA = getU8('segTmpA', workArea);
+  const tmpB = getU8('segTmpB', workArea);
+  const tmpC = getU8('segTmpC', workArea);
 
   // Pathway 1: Edge-enclosed regions
   const buildEnclosed = (thresh, doDilate) => {
-    const em = new Uint8Array(workArea);
-    for (let i = 0; i < workArea; i++) em[i] = grad[i] > thresh ? 1 : 0;
-    const blocked = doDilate ? dilate3(em, workW, workH) : em;
+    for (let i = 0; i < workArea; i++) tmpA[i] = grad[i] > thresh ? 1 : 0;
+    const blocked = doDilate ? dilate3(tmpA, workW, workH, tmpB) : tmpA;
     const bg = floodBackgroundFromEdges(blocked, workW, workH);
     let bgCount = 0;
     for (let i = 0; i < workArea; i++) bgCount += bg[i];
     if (bgCount / workArea < 0.05) return null;
-    const enc = new Uint8Array(workArea);
+    const enc = isCoarse ? nextMask() : tmpA;
     for (let i = 0; i < workArea; i++) enc[i] = bg[i] ? 0 : 1;
-    return { clean: dilate3(erode3(enc, workW, workH), workW, workH), raw: enc };
+    const eroded = erode3(enc, workW, workH, tmpC);
+    const clean = dilate3(eroded, workW, workH, nextMask());
+    return { clean, raw: enc };
   };
   const edgeSpecs = isCoarse
     ? [[Math.max(8.5, gP85), true], [Math.max(6.5, gP75 * 1.05), true], [Math.max(8.0, gP85 * 0.92), false]]
@@ -1263,7 +1346,7 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
 
   // Pathway 2: Border-color deviation
   if (borderStd < 62) {
-    const cdist = new Float32Array(workArea);
+    const cdist = getF32('segCdist', workArea);
     for (let i = 0, p = 0; i < workArea; i++, p += 4) {
       cdist[i] = Math.hypot(rgba[p] - medR, rgba[p + 1] - medG, rgba[p + 2] - medB);
     }
@@ -1271,9 +1354,10 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
       ? [Math.max(22, borderStd * 1.5), Math.max(36, borderStd * 2.2)]
       : [Math.max(24, borderStd * 1.6), Math.max(40, borderStd * 2.4)];
     for (const thr of cdSpecs) {
-      const fg = new Uint8Array(workArea);
+      const fg = isCoarse ? nextMask() : tmpA;
       for (let i = 0; i < workArea; i++) fg[i] = cdist[i] > thr ? 1 : 0;
-      masks.push(dilate3(erode3(fg, workW, workH), workW, workH));
+      const eroded = erode3(fg, workW, workH, tmpC);
+      masks.push(dilate3(eroded, workW, workH, nextMask()));
       if (isCoarse) masks.push(fg);
     }
   }
@@ -1281,34 +1365,37 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
   // Pathway 3: Otsu global luminance
   const otsuT = otsuThreshold(luma);
   const hiThr = borderLuma < 130 ? Math.max(otsuT, borderLuma + (isCoarse ? 16 : 18)) : otsuT;
-  const fgHi = new Uint8Array(workArea);
-  for (let i = 0; i < workArea; i++) fgHi[i] = luma[i] > hiThr ? 1 : 0;
-  masks.push(dilate3(erode3(fgHi, workW, workH), workW, workH));
+  for (let i = 0; i < workArea; i++) tmpA[i] = luma[i] > hiThr ? 1 : 0;
   if (!assumeSingleCard) {
-    masks.push(erode3(fgHi, workW, workH));
+    const eroHi = erode3(tmpA, workW, workH, nextMask());
+    masks.push(dilate3(eroHi, workW, workH, nextMask()));
+    masks.push(eroHi);
+  } else {
+    const eroHi = erode3(tmpA, workW, workH, tmpC);
+    masks.push(dilate3(eroHi, workW, workH, nextMask()));
   }
   if (borderLuma > 140) {
     const loThr = Math.min(otsuT, borderLuma - (isCoarse ? 20 : 22));
-    const fgLo = new Uint8Array(workArea);
-    for (let i = 0; i < workArea; i++) fgLo[i] = luma[i] < loThr ? 1 : 0;
-    masks.push(dilate3(erode3(fgLo, workW, workH), workW, workH));
+    for (let i = 0; i < workArea; i++) tmpA[i] = luma[i] < loThr ? 1 : 0;
+    const eroLo = erode3(tmpA, workW, workH, tmpC);
+    masks.push(dilate3(eroLo, workW, workH, nextMask()));
   }
 
   // Pathway 4: Chroma / color-saturation foreground
   const chromaThrs = isCoarse ? [22, 34] : [26, 40];
   for (const cthr of chromaThrs) {
-    const cfg = new Uint8Array(workArea);
-    for (let i = 0; i < workArea; i++) cfg[i] = chroma[i] > cthr ? 1 : 0;
-    const closed = erode3(dilate3(cfg, workW, workH), workW, workH);
+    for (let i = 0; i < workArea; i++) tmpA[i] = chroma[i] > cthr ? 1 : 0;
+    const dilC = dilate3(tmpA, workW, workH, tmpB);
+    const closed = erode3(dilC, workW, workH, nextMask());
     masks.push(closed);
     if (cthr === chromaThrs[0]) {
       const bgC = floodBackgroundFromEdges(closed, workW, workH);
       let bgCnt = 0;
       for (let i = 0; i < workArea; i++) bgCnt += bgC[i];
       if (bgCnt / workArea >= 0.08) {
-        const filled = new Uint8Array(workArea);
-        for (let i = 0; i < workArea; i++) filled[i] = bgC[i] ? 0 : 1;
-        masks.push(dilate3(erode3(filled, workW, workH), workW, workH));
+        for (let i = 0; i < workArea; i++) tmpA[i] = bgC[i] ? 0 : 1;
+        const eroF = erode3(tmpA, workW, workH, tmpC);
+        masks.push(dilate3(eroF, workW, workH, nextMask()));
       }
     }
   }
@@ -1318,15 +1405,13 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
   const locMean = boxMean2D(luma, workW, workH, locRad);
   const locDelta = isCoarse ? 6 : 8;
   const locChroma = isCoarse ? 40 : 46;
-  const locPure = new Uint8Array(workArea);
-  const locCombo = new Uint8Array(workArea);
   for (let i = 0; i < workArea; i++) {
     const isBright = luma[i] > locMean[i] + locDelta ? 1 : 0;
-    locPure[i] = isBright;
-    locCombo[i] = isBright || chroma[i] > locChroma ? 1 : 0;
+    tmpA[i] = isBright;
+    tmpB[i] = isBright || chroma[i] > locChroma ? 1 : 0;
   }
-  masks.push(erode3(locPure, workW, workH));
-  masks.push(erode3(locCombo, workW, workH));
+  masks.push(erode3(tmpA, workW, workH, nextMask()));
+  masks.push(erode3(tmpB, workW, workH, nextMask()));
 
   const minAreaFrac = assumeSingleCard ? 0.045 : 0.018;
   const minAreaPx = Math.max(isCoarse ? 70 : 200, Math.floor(workArea * minAreaFrac));
@@ -1636,23 +1721,20 @@ function edgeProjectionRescue(srcCanvas, origW, origH) {
   const wh = Math.max(48, Math.round(origH * scale));
   const workArea = ww * wh;
 
-  const workCanvas = document.createElement('canvas');
-  workCanvas.width = ww;
-  workCanvas.height = wh;
-  const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+  const workCtx = getWorkCanvasCtx('ep', ww, wh);
   workCtx.drawImage(srcCanvas, 0, 0, ww, wh);
   const rgba = workCtx.getImageData(0, 0, ww, wh).data;
 
-  const { grad, luma, chroma } = computeGradients(rgba, ww, wh, true);
-  const fgSig = new Float32Array(workArea);
+  const { grad, luma, chroma } = computeGradients(rgba, ww, wh, true, 'ep');
+  const fgSig = getF32('epFgSig', workArea);
   for (let i = 0; i < workArea; i++) fgSig[i] = luma[i] + 0.65 * chroma[i];
 
-  const stepLft = new Float32Array(workArea);
-  const stepRgt = new Float32Array(workArea);
-  const stepTop = new Float32Array(workArea);
-  const stepBot = new Float32Array(workArea);
-  const cdistH = new Float32Array(workArea);
-  const cdistV = new Float32Array(workArea);
+  const stepLft = getF32('epStepLft', workArea);
+  const stepRgt = getF32('epStepRgt', workArea);
+  const stepTop = getF32('epStepTop', workArea);
+  const stepBot = getF32('epStepBot', workArea);
+  const cdistH = getF32('epCdistH', workArea);
+  const cdistV = getF32('epCdistV', workArea);
 
   for (let y = 0; y < wh; y++) {
     const row = y * ww;
@@ -1677,10 +1759,12 @@ function edgeProjectionRescue(srcCanvas, origW, origH) {
   }
 
   // 2D Laplacian magnitude integral image
-  const lap = new Float32Array(workArea);
-  const iiLap = new Float32Array((wh + 1) * (ww + 1));
-  const iiC = new Float32Array((wh + 1) * (ww + 1));
+  const lap = getF32('epLap', workArea);
   const ww1 = ww + 1;
+  const iiLap = getF32('epIiLap', (wh + 1) * ww1);
+  const iiC = getF32('epIiC', (wh + 1) * ww1);
+  iiLap.fill(0);
+  iiC.fill(0);
   for (let y = 0; y < wh; y++) {
     const ym = (y > 0 ? y - 1 : 0) * ww;
     const yc = y * ww;
@@ -1712,8 +1796,8 @@ function edgeProjectionRescue(srcCanvas, origW, origH) {
     return s / ((ax1 - ax0) * (ay1 - ay0));
   };
 
-  const maxH = (arr, rad) => {
-    const out = new Float32Array(workArea);
+  const maxH = (arr, rad, name) => {
+    const out = getF32(name, workArea);
     for (let y = 0; y < wh; y++) {
       const row = y * ww;
       for (let x = 0; x < ww; x++) {
@@ -1727,8 +1811,8 @@ function edgeProjectionRescue(srcCanvas, origW, origH) {
     }
     return out;
   };
-  const maxV = (arr, rad) => {
-    const out = new Float32Array(workArea);
+  const maxV = (arr, rad, name) => {
+    const out = getF32(name, workArea);
     for (let y = 0; y < wh; y++) {
       const a = Math.max(0, y - rad), b = Math.min(wh - 1, y + rad);
       const row = y * ww;
@@ -1745,24 +1829,28 @@ function edgeProjectionRescue(srcCanvas, origW, origH) {
   };
 
   const sThr = 38, cThr = 42;
-  const mhLft = maxH(stepLft, 2);
-  const mhRgt = maxH(stepRgt, 2);
-  const mhCh = maxH(cdistH, 2);
-  const mvTop = maxV(stepTop, 2);
-  const mvBot = maxV(stepBot, 2);
-  const mvCv = maxV(cdistV, 2);
+  const mhLft = maxH(stepLft, 2, 'epMhLft');
+  const mhRgt = maxH(stepRgt, 2, 'epMhRgt');
+  const mhCh = maxH(cdistH, 2, 'epMhCh');
+  const mvTop = maxV(stepTop, 2, 'epMvTop');
+  const mvBot = maxV(stepBot, 2, 'epMvBot');
+  const mvCv = maxV(cdistV, 2, 'epMvCv');
 
   // 1D prefix sums: csLft/csRgt indexed as y * ww + x for y in [0..wh], csTop/csBot as y * ww1 + x for x in [0..ww]
-  const csLft = new Float32Array((wh + 1) * ww);
-  const csRgt = new Float32Array((wh + 1) * ww);
-  const csTop = new Float32Array(wh * ww1);
-  const csBot = new Float32Array(wh * ww1);
+  const csLft = getF32('epCsLft', (wh + 1) * ww);
+  const csRgt = getF32('epCsRgt', (wh + 1) * ww);
+  const csTop = getF32('epCsTop', wh * ww1);
+  const csBot = getF32('epCsBot', wh * ww1);
+  csLft.fill(0, 0, ww);
+  csRgt.fill(0, 0, ww);
 
   for (let y = 0; y < wh; y++) {
     const row = y * ww;
     const prevRow = y * ww;
     const nextRow = (y + 1) * ww;
     const hRow = y * ww1;
+    csTop[hRow] = 0;
+    csBot[hRow] = 0;
     let accTop = 0, accBot = 0;
     for (let x = 0; x < ww; x++) {
       const idx = row + x;
@@ -1991,19 +2079,23 @@ export async function detectCardsInCanvas(source, options = {}) {
   const assumeSingleCard = Boolean(options.assumeSingleCard || ringAligned);
 
   const srcCanvas = sourceToCanvas(source);
-  const origW = srcCanvas.width;
-  const origH = srcCanvas.height;
-  if (origW < 20 || origH < 20) return [];
-  let sharedSrcData = null;
-  const getSharedSrcData = () => {
-    if (!sharedSrcData) {
-      sharedSrcData = srcCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, origW, origH).data;
-    }
-    return sharedSrcData;
-  };
+  const ownsSrcCanvas = srcCanvas !== source;
+  try {
+    const origW = srcCanvas.width;
+    const origH = srcCanvas.height;
+    if (origW < 20 || origH < 20) return [];
+    let sharedSrcData = null;
+    const getSharedSrcData = () => {
+      if (!sharedSrcData) {
+        sharedSrcData = srcCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, origW, origH).data;
+      }
+      return sharedSrcData;
+    };
 
-  const origRatio = origW / origH;
-  const quality = measureImageQuality(srcCanvas);
+    const origRatio = origW / origH;
+    const quality = Math.max(origW, origH) <= 512
+      ? measureImageQuality({ data: getSharedSrcData(), width: origW, height: origH })
+      : measureImageQuality(srcCanvas);
 
   // Pass 1: Normal working scale (384px, 100% dual-parity with ml/quad_detector.py)
   const normalPass = segmentAtScale(
@@ -2172,6 +2264,10 @@ export async function detectCardsInCanvas(source, options = {}) {
     const acceptedQuad = ensurePortraitQuad(accepted.quad);
     const rawCrop = warpCardQuad(srcCanvas, acceptedQuad, CANONICAL_W, CANONICAL_H, sd);
     const { quad: qExtracted, canvas: cropCanvas } = maybeExtractSlabInnerQuad(srcCanvas, acceptedQuad, rawCrop, sd);
+    if (cropCanvas !== rawCrop) {
+      rawCrop.width = 0;
+      rawCrop.height = 0;
+    }
     const qFinal = ensurePortraitQuad(qExtracted);
     const qRounded = qFinal.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
     if (quadAvgWidth(qFinal) >= OCR_HI_RES_MIN_WIDTH) {
@@ -2226,6 +2322,10 @@ export async function detectCardsInCanvas(source, options = {}) {
       const itemQuad = preserveBottomClipped ? rawQuad : ensurePortraitQuad(rawQuad);
       const rawCrop = warpCardQuad(srcCanvas, itemQuad, CANONICAL_W, CANONICAL_H, sd);
       const { quad: qExtracted, canvas: cropCanvas } = maybeExtractSlabInnerQuad(srcCanvas, itemQuad, rawCrop, sd);
+      if (cropCanvas !== rawCrop) {
+        rawCrop.width = 0;
+        rawCrop.height = 0;
+      }
       const qFinal = preserveBottomClipped ? qExtracted : ensurePortraitQuad(qExtracted);
       const qRounded = qFinal.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
       if (quadAvgWidth(qFinal) >= OCR_HI_RES_MIN_WIDTH) {
@@ -2272,4 +2372,10 @@ export async function detectCardsInCanvas(source, options = {}) {
     fbCanvas._altCrops = altCrops;
   }
   return [fbObj];
+  } finally {
+    if (ownsSrcCanvas && srcCanvas) {
+      srcCanvas.width = 0;
+      srcCanvas.height = 0;
+    }
+  }
 }

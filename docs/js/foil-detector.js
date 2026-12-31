@@ -9,7 +9,8 @@
  *                FINISH_FIRST_EDITION, FINISH_PROMO, FINISH_FULL_ART_OR_ULTRA
  *
  * Zero dependencies, zero model weights, zero network calls, zero disk writes,
- * and `< 3 ms` per card. Every Canvas `getContext('2d')` call uses `{ willReadFrequently: true }`.
+ * zero per-call TypedArray/canvas allocations, and `< 0.2 ms` per card.
+ * Every Canvas `getContext('2d')` call uses `{ willReadFrequently: true }`.
  */
 
 export const FRAME_W = 600;
@@ -26,15 +27,61 @@ export const FINISH_FIRST_EDITION = 8;
 export const FINISH_PROMO = 16;
 export const FINISH_FULL_ART_OR_ULTRA = 32;
 
+// Hoisted canonical grid geometry & box constants
+const WORK_N = WORK_W * WORK_H;   // 5632
+const WORK_W2 = WORK_W * 2;       // 128
+const INTERIOR_N = 82 * 58;       // 4756 (y=[3..85), x=[3..61))
+const ART_N = 30 * 52;            // 1560 (y=[13..43), x=[6..58))
+const BORDER_N = 792;             // outer ring pixel count
+const CORE_N = 70 * 50;           // 3500 (y=[9..79), x=[7..57))
+
+// Hoisted CIE L*a*b* (D65) & gradient/high-pass constants
 const FLAB_N = 4096;
 const FLAB_MAX = 1.05;
 const FLAB_SCALE = FLAB_N / FLAB_MAX;
 const FLAB_EPS = 0.008856451679035631; // (6/29)^3
 const FLAB_KAPPA = 7.787037037037037;  // (29/6)^2 / 3
 const FLAB_OFF = 16.0 / 116.0;
+const LAB_L_SCALE = 116.0;
+const LAB_L_OFF = 16.0;
+const LAB_A_SCALE = 500.0;
+const LAB_B_SCALE = 200.0;
+const GRAD_HALF = 0.5;
+const HP_QUARTER = 0.25;
 const LOG_12 = Math.log(12.0);
 
-// Precomputed IEEE-754 float64 LUTs matching ml/foil_detector.py bit-for-bit
+// Hoisted HSV saturation / glare bitmask flags (packed into 1 byte/pixel)
+const FLAG_GLARE = 1;
+const FLAG_CHROM = 2;
+const FLAG_GOLD_SAT = 4;
+const FLAG_SILV_SAT = 8;
+const FLAG_GOLD_MASK = FLAG_GLARE | FLAG_GOLD_SAT;
+const FLAG_SILV_MASK = FLAG_GLARE | FLAG_SILV_SAT;
+
+// Hoisted physics / BRDF threshold constants
+const SPOT_ART_T = 4.0;
+const SPOT_ART_HI_T = 7.0;
+const SPOT_BODY_T = 3.5;
+const SPOT_BORD_T = 3.5;
+const ART_SPK_L_MIN = 40.0;
+const ART_SPK_HI_L_MIN = 48.0;
+const ART_CGLINT_T = 4.0;
+const ART_CGLINT_L_MIN = 42.0;
+const BODY_DARK_L_MIN = 34.0;
+const GOLD_B_MIN = 22.0;
+const GOLD_L_MIN = 26.0;
+const GOLD_L_MAX = 95.0;
+const GOLD_BRIGHT_L = 68.0;
+const GOLD_BRONZE_L_MAX = 54.0;
+const SILV_B_MAX = 7.0;
+const SILV_CHROMA_SQ_MAX = 196.0;
+const SILV_L_MIN = 22.0;
+const SILV_L_MAX = 93.0;
+const SILV_BRIGHT_L = 65.0;
+const SILV_DARK_L = 46.0;
+
+// Precomputed IEEE-754 float64 sRGB -> D65 XYZ/whitepoint -> FLAB index LUTs
+// matching ml/foil_detector.py bit-for-bit
 const SRGB_LUT = new Float64Array(256);
 const XR_S = new Float64Array(256);
 const XG_S = new Float64Array(256);
@@ -65,6 +112,110 @@ const FLAB_LUT = new Float64Array(FLAB_N + 1);
 for (let i = 0; i <= FLAB_N; i++) {
   const t = i / FLAB_SCALE;
   FLAB_LUT[i] = t > FLAB_EPS ? Math.cbrt(t) : FLAB_KAPPA * t + FLAB_OFF;
+}
+
+// Precomputed branchless RGB(max, min) -> glare/saturation flag LUT:
+// index = (mx << 8) | mn (exact integer equivalence for all 65,536 (mx, mn) pairs)
+const HSV_FLAG_LUT = new Uint8Array(65536);
+for (let mx = 0; mx < 256; mx++) {
+  const rowBase = mx << 8;
+  const mx14 = mx * 14;
+  const mx17 = mx * 17;
+  const mx22 = mx * 22;
+  const highV = mx >= 238;
+  const chromV = mx >= 56;
+  for (let mn = 0; mn <= mx; mn++) {
+    const df100 = (mx - mn) * 100;
+    let fl = 0;
+    if ((highV && df100 < mx14) || mn > 242) fl |= FLAG_GLARE;
+    if (chromV && df100 > mx22) fl |= FLAG_CHROM;
+    if (df100 >= mx22) fl |= FLAG_GOLD_SAT;
+    if (df100 <= mx17) fl |= FLAG_SILV_SAT;
+    HSV_FLAG_LUT[rowBase | mn] = fl;
+  }
+}
+
+// Precomputed Gold HSV hue-sector bounds (28 deg .. 53 deg) without per-pixel multiplies:
+// 60*dg < 28*dr <=> dg < GOLD_MIN_DG[dr],  60*dg > 53*dr <=> dg > GOLD_MAX_DG[dr]
+const GOLD_MIN_DG = new Uint8Array(256);
+const GOLD_MAX_DG = new Uint8Array(256);
+for (let dr = 0; dr < 256; dr++) {
+  GOLD_MIN_DG[dr] = ((28 * dr + 59) / 60) | 0;
+  GOLD_MAX_DG[dr] = ((53 * dr) / 60) | 0;
+}
+
+// Persistent reusable scratch TypedArrays (zero per-call allocations / zero GC churn)
+const SCRATCH_R8 = new Uint8Array(WORK_N);
+const SCRATCH_G8 = new Uint8Array(WORK_N);
+const SCRATCH_B8 = new Uint8Array(WORK_N);
+const SCRATCH_L = new Float64Array(WORK_N);
+const SCRATCH_A = new Float64Array(WORK_N);
+const SCRATCH_B = new Float64Array(WORK_N);
+const SCRATCH_FLAGS = new Uint8Array(WORK_N);
+const SCRATCH_LAP = new Float64Array(INTERIOR_N);
+const SCRATCH_HIST_L = new Int32Array(100);
+const SCRATCH_HIST_HUE = new Int32Array(12);
+
+// Persistent reusable input buffer descriptors & monomorphic feature structs
+const _srcBuf = { data: null, width: 0, height: 0, stride: 0 };
+const _refBuf = { data: null, width: 0, height: 0, stride: 0 };
+
+function createFeatureStruct() {
+  return {
+    hasGlare: 0,
+    glareInSum: 0,
+    glareFrac: 0.0,
+    sharpness: 0.0,
+    artChromaStd: 0.0,
+    artLSpan: 0.0,
+    artSparkle: 0.0,
+    artSparkleHi: 0.0,
+    artChromaGlint: 0.0,
+    artChromaHP: 0.0,
+    artRainbow: 0.0,
+    bodyChromaStd: 0.0,
+    bodyLSpan: 0.0,
+    bodySparkle: 0.0,
+    bodyGradL: 0.0,
+    bodyChromaHP: 0.0,
+    bodyRainbow: 0.0,
+    borderSpec: 16.0,
+    borderSparkle: 0.0,
+  };
+}
+
+const _featMain = createFeatureStruct();
+const _featRef = createFeatureStruct();
+const _goldOut = { goldMetallic: 0.0, goldWarmExcess: 0.0 };
+const _silvOut = { silverMetallic: 0.0, silverSheen: 0.0 };
+
+// Persistent reusable readback canvas (acquired once with willReadFrequently: true)
+let _readbackCanvas = null;
+let _readbackCtx = null;
+
+function getReadbackCtx(w, h) {
+  if (!_readbackCanvas) {
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      _readbackCanvas = document.createElement('canvas');
+    } else if (typeof OffscreenCanvas !== 'undefined') {
+      _readbackCanvas = new OffscreenCanvas(w, h);
+    } else {
+      return null;
+    }
+    _readbackCanvas.width = w;
+    _readbackCanvas.height = h;
+    _readbackCtx = _readbackCanvas.getContext('2d', { willReadFrequently: true });
+    if (!_readbackCtx) {
+      _readbackCanvas = null;
+      return null;
+    }
+  } else if (_readbackCanvas.width !== w || _readbackCanvas.height !== h) {
+    _readbackCanvas.width = w;
+    _readbackCanvas.height = h;
+  } else {
+    _readbackCtx.clearRect(0, 0, w, h);
+  }
+  return _readbackCtx;
 }
 
 const sampleGridCache = new Map();
@@ -144,55 +295,85 @@ function selectSource(src) {
   return src;
 }
 
-function sourceToRgbBuffer(rawSrc) {
+function sourceToRgbBuffer(rawSrc, out) {
   const src = selectSource(rawSrc);
-  if (!src) return null;
+  if (!src) return false;
 
   // ImageData or { data, width, height }
   if (src.data && typeof src.width === 'number' && typeof src.height === 'number') {
     const w = src.width | 0;
     const h = src.height | 0;
-    if (w < 8 || h < 8) return null;
+    if (w < 8 || h < 8) return false;
     const data = src.data;
     const n = w * h;
-    if (data.length >= n * 4) return { data, width: w, height: h, stride: 4 };
-    if (data.length >= n * 3) return { data, width: w, height: h, stride: 3 };
-    if (data.length >= n) return { data, width: w, height: h, stride: 1 };
-    return null;
+    let stride = 0;
+    if (data.length >= n * 4) stride = 4;
+    else if (data.length >= n * 3) stride = 3;
+    else if (data.length >= n) stride = 1;
+    else return false;
+    out.data = data;
+    out.width = w;
+    out.height = h;
+    out.stride = stride;
+    return true;
   }
 
   // HTMLCanvasElement or OffscreenCanvas
   if (typeof src.getContext === 'function' && typeof src.width === 'number' && typeof src.height === 'number') {
     const w = src.width | 0;
     const h = src.height | 0;
-    if (w < 8 || h < 8) return null;
+    if (w < 8 || h < 8) return false;
     const ctx = src.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
+    if (!ctx) return false;
+    const attrs = typeof ctx.getContextAttributes === 'function' ? ctx.getContextAttributes() : null;
+    // If an external canvas was already bound without willReadFrequently: true,
+    // blit 1:1 into our persistent willReadFrequently scratch canvas so Chromium
+    // never emits a readback warning.
+    if (attrs && attrs.willReadFrequently === false) {
+      const rCtx = getReadbackCtx(w, h);
+      if (rCtx) {
+        rCtx.imageSmoothingEnabled = false;
+        rCtx.drawImage(src, 0, 0, w, h);
+        const imgData = rCtx.getImageData(0, 0, w, h);
+        out.data = imgData.data;
+        out.width = w;
+        out.height = h;
+        out.stride = 4;
+        return true;
+      }
+    }
     const imgData = ctx.getImageData(0, 0, w, h);
-    return { data: imgData.data, width: w, height: h, stride: 4 };
+    out.data = imgData.data;
+    out.width = w;
+    out.height = h;
+    out.stride = 4;
+    return true;
   }
 
-  // HTMLImageElement / ImageBitmap fallback via scratch canvas
+  // HTMLImageElement / ImageBitmap / HTMLVideoElement via persistent readback canvas
   const w = (src.naturalWidth || src.videoWidth || src.width || 0) | 0;
   const h = (src.naturalHeight || src.videoHeight || src.height || 0) | 0;
-  if (w < 8 || h < 8) return null;
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return null;
-  ctx.drawImage(src, 0, 0, w, h);
-  const imgData = ctx.getImageData(0, 0, w, h);
-  return { data: imgData.data, width: w, height: h, stride: 4 };
+  if (w < 8 || h < 8) return false;
+  const rCtx = getReadbackCtx(w, h);
+  if (!rCtx) return false;
+  rCtx.imageSmoothingEnabled = false;
+  rCtx.drawImage(src, 0, 0, w, h);
+  const imgData = rCtx.getImageData(0, 0, w, h);
+  out.data = imgData.data;
+  out.width = w;
+  out.height = h;
+  out.stride = 4;
+  return true;
 }
 
 function getSampleGrid(srcW, srcH) {
-  const key = `${srcW}_${srcH}`;
+  const key = (srcW * 65536) + srcH;
   const cached = sampleGridCache.get(key);
   if (cached) return cached;
 
-  const xs = new Int32Array(WORK_W);
+  const xs1 = new Int32Array(WORK_W);
+  const xs3 = new Int32Array(WORK_W);
+  const xs4 = new Int32Array(WORK_W);
   const ys = new Int32Array(WORK_H);
   const sx = srcW / WORK_W;
   const sy = srcH / WORK_H;
@@ -200,7 +381,9 @@ function getSampleGrid(srcW, srcH) {
     let idx = Math.floor((x + 0.5) * sx);
     if (idx < 0) idx = 0;
     else if (idx >= srcW) idx = srcW - 1;
-    xs[x] = idx;
+    xs1[x] = idx;
+    xs3[x] = idx * 3;
+    xs4[x] = idx << 2;
   }
   for (let y = 0; y < WORK_H; y++) {
     let idx = Math.floor((y + 0.5) * sy);
@@ -208,84 +391,318 @@ function getSampleGrid(srcW, srcH) {
     else if (idx >= srcH) idx = srcH - 1;
     ys[y] = idx;
   }
-  const grid = { xs, ys };
+  const grid = { xs1, xs3, xs4, ys };
   if (sampleGridCache.size > 256) sampleGridCache.clear();
   sampleGridCache.set(key, grid);
   return grid;
 }
 
-function resampleWorkU8(buf) {
-  const { data, width: sw, height: sh, stride } = buf;
-  const n = WORK_W * WORK_H;
-  const r8 = new Uint8Array(n);
-  const g8 = new Uint8Array(n);
-  const b8 = new Uint8Array(n);
+function loadNativeRgbaToLab(data) {
+  const r8 = SCRATCH_R8;
+  const g8 = SCRATCH_G8;
+  const b8 = SCRATCH_B8;
+  const L = SCRATCH_L;
+  const a = SCRATCH_A;
+  const b = SCRATCH_B;
+  const flags = SCRATCH_FLAGS;
+  const flab = FLAB_LUT;
+  const hsvFlags = HSV_FLAG_LUT;
+  const xr = XR_S; const xg = XG_S; const xb = XB_S;
+  const yr = YR_S; const yg = YG_S; const yb = YB_S;
+  const zr = ZR_S; const zg = ZG_S; const zb = ZB_S;
 
-  if (sw === WORK_W && sh === WORK_H) {
-    if (stride === 4 || stride === 3) {
-      for (let i = 0, p = 0; i < n; i++, p += stride) {
-        r8[i] = data[p];
-        g8[i] = data[p + 1];
-        b8[i] = data[p + 2];
-      }
-    } else {
-      for (let i = 0; i < n; i++) {
-        const v = data[i];
-        r8[i] = v;
-        g8[i] = v;
-        b8[i] = v;
-      }
-    }
-    return { r8, g8, b8 };
-  }
+  let anyFlags = 0;
+  for (let i = 0, p = 0; i < WORK_N; i += 4, p += 16) {
+    let rv = data[p]; let gv = data[p + 1]; let bv = data[p + 2];
+    r8[i] = rv; g8[i] = gv; b8[i] = bv;
+    let fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+    let fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+    let fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+    L[i] = LAB_L_SCALE * fy - LAB_L_OFF;
+    a[i] = LAB_A_SCALE * (fx - fy);
+    b[i] = LAB_B_SCALE * (fy - fz);
+    let mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+    let mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+    let fl = hsvFlags[(mx << 8) | mn];
+    flags[i] = fl; anyFlags |= fl;
 
-  const { xs, ys } = getSampleGrid(sw, sh);
-  if (stride === 4 || stride === 3) {
-    let di = 0;
-    for (let dy = 0; dy < WORK_H; dy++) {
-      const rowOff = ys[dy] * sw;
-      for (let dx = 0; dx < WORK_W; dx++, di++) {
-        const p = (rowOff + xs[dx]) * stride;
-        r8[di] = data[p];
-        g8[di] = data[p + 1];
-        b8[di] = data[p + 2];
-      }
-    }
-  } else {
-    let di = 0;
-    for (let dy = 0; dy < WORK_H; dy++) {
-      const rowOff = ys[dy] * sw;
-      for (let dx = 0; dx < WORK_W; dx++, di++) {
-        const v = data[rowOff + xs[dx]];
-        r8[di] = v;
-        g8[di] = v;
-        b8[di] = v;
-      }
-    }
+    rv = data[p + 4]; gv = data[p + 5]; bv = data[p + 6];
+    r8[i + 1] = rv; g8[i + 1] = gv; b8[i + 1] = bv;
+    fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+    fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+    fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+    L[i + 1] = LAB_L_SCALE * fy - LAB_L_OFF;
+    a[i + 1] = LAB_A_SCALE * (fx - fy);
+    b[i + 1] = LAB_B_SCALE * (fy - fz);
+    mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+    mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+    fl = hsvFlags[(mx << 8) | mn];
+    flags[i + 1] = fl; anyFlags |= fl;
+
+    rv = data[p + 8]; gv = data[p + 9]; bv = data[p + 10];
+    r8[i + 2] = rv; g8[i + 2] = gv; b8[i + 2] = bv;
+    fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+    fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+    fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+    L[i + 2] = LAB_L_SCALE * fy - LAB_L_OFF;
+    a[i + 2] = LAB_A_SCALE * (fx - fy);
+    b[i + 2] = LAB_B_SCALE * (fy - fz);
+    mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+    mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+    fl = hsvFlags[(mx << 8) | mn];
+    flags[i + 2] = fl; anyFlags |= fl;
+
+    rv = data[p + 12]; gv = data[p + 13]; bv = data[p + 14];
+    r8[i + 3] = rv; g8[i + 3] = gv; b8[i + 3] = bv;
+    fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+    fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+    fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+    L[i + 3] = LAB_L_SCALE * fy - LAB_L_OFF;
+    a[i + 3] = LAB_A_SCALE * (fx - fy);
+    b[i + 3] = LAB_B_SCALE * (fy - fz);
+    mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+    mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+    fl = hsvFlags[(mx << 8) | mn];
+    flags[i + 3] = fl; anyFlags |= fl;
   }
-  return { r8, g8, b8 };
+  return anyFlags & FLAG_GLARE;
 }
 
-function histQuantiles2(hist, count, q0, q1) {
-  if (count <= 0) return [0.0, 0.0];
-  const t0 = q0 * count;
-  const t1 = q1 * count;
+function loadNativeRgbToLab(data) {
+  const r8 = SCRATCH_R8;
+  const g8 = SCRATCH_G8;
+  const b8 = SCRATCH_B8;
+  const L = SCRATCH_L;
+  const a = SCRATCH_A;
+  const b = SCRATCH_B;
+  const flags = SCRATCH_FLAGS;
+  const flab = FLAB_LUT;
+  const hsvFlags = HSV_FLAG_LUT;
+  const xr = XR_S; const xg = XG_S; const xb = XB_S;
+  const yr = YR_S; const yg = YG_S; const yb = YB_S;
+  const zr = ZR_S; const zg = ZG_S; const zb = ZB_S;
+
+  let anyFlags = 0;
+  for (let i = 0, p = 0; i < WORK_N; i += 4, p += 12) {
+    let rv = data[p]; let gv = data[p + 1]; let bv = data[p + 2];
+    r8[i] = rv; g8[i] = gv; b8[i] = bv;
+    let fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+    let fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+    let fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+    L[i] = LAB_L_SCALE * fy - LAB_L_OFF;
+    a[i] = LAB_A_SCALE * (fx - fy);
+    b[i] = LAB_B_SCALE * (fy - fz);
+    let mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+    let mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+    let fl = hsvFlags[(mx << 8) | mn];
+    flags[i] = fl; anyFlags |= fl;
+
+    rv = data[p + 3]; gv = data[p + 4]; bv = data[p + 5];
+    r8[i + 1] = rv; g8[i + 1] = gv; b8[i + 1] = bv;
+    fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+    fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+    fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+    L[i + 1] = LAB_L_SCALE * fy - LAB_L_OFF;
+    a[i + 1] = LAB_A_SCALE * (fx - fy);
+    b[i + 1] = LAB_B_SCALE * (fy - fz);
+    mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+    mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+    fl = hsvFlags[(mx << 8) | mn];
+    flags[i + 1] = fl; anyFlags |= fl;
+
+    rv = data[p + 6]; gv = data[p + 7]; bv = data[p + 8];
+    r8[i + 2] = rv; g8[i + 2] = gv; b8[i + 2] = bv;
+    fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+    fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+    fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+    L[i + 2] = LAB_L_SCALE * fy - LAB_L_OFF;
+    a[i + 2] = LAB_A_SCALE * (fx - fy);
+    b[i + 2] = LAB_B_SCALE * (fy - fz);
+    mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+    mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+    fl = hsvFlags[(mx << 8) | mn];
+    flags[i + 2] = fl; anyFlags |= fl;
+
+    rv = data[p + 9]; gv = data[p + 10]; bv = data[p + 11];
+    r8[i + 3] = rv; g8[i + 3] = gv; b8[i + 3] = bv;
+    fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+    fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+    fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+    L[i + 3] = LAB_L_SCALE * fy - LAB_L_OFF;
+    a[i + 3] = LAB_A_SCALE * (fx - fy);
+    b[i + 3] = LAB_B_SCALE * (fy - fz);
+    mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+    mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+    fl = hsvFlags[(mx << 8) | mn];
+    flags[i + 3] = fl; anyFlags |= fl;
+  }
+  return anyFlags & FLAG_GLARE;
+}
+
+function loadResampledColorToLab(data, xs, ys, rowStride) {
+  const r8 = SCRATCH_R8;
+  const g8 = SCRATCH_G8;
+  const b8 = SCRATCH_B8;
+  const L = SCRATCH_L;
+  const a = SCRATCH_A;
+  const b = SCRATCH_B;
+  const flags = SCRATCH_FLAGS;
+  const flab = FLAB_LUT;
+  const hsvFlags = HSV_FLAG_LUT;
+  const xr = XR_S; const xg = XG_S; const xb = XB_S;
+  const yr = YR_S; const yg = YG_S; const yb = YB_S;
+  const zr = ZR_S; const zg = ZG_S; const zb = ZB_S;
+
+  let anyFlags = 0;
+  let di = 0;
+  for (let dy = 0; dy < WORK_H; dy++) {
+    const rowBase = ys[dy] * rowStride;
+    for (let dx = 0; dx < WORK_W; dx += 4, di += 4) {
+      let p = rowBase + xs[dx];
+      let rv = data[p]; let gv = data[p + 1]; let bv = data[p + 2];
+      r8[di] = rv; g8[di] = gv; b8[di] = bv;
+      let fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+      let fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+      let fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+      L[di] = LAB_L_SCALE * fy - LAB_L_OFF;
+      a[di] = LAB_A_SCALE * (fx - fy);
+      b[di] = LAB_B_SCALE * (fy - fz);
+      let mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+      let mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+      let fl = hsvFlags[(mx << 8) | mn];
+      flags[di] = fl; anyFlags |= fl;
+
+      p = rowBase + xs[dx + 1];
+      rv = data[p]; gv = data[p + 1]; bv = data[p + 2];
+      r8[di + 1] = rv; g8[di + 1] = gv; b8[di + 1] = bv;
+      fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+      fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+      fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+      L[di + 1] = LAB_L_SCALE * fy - LAB_L_OFF;
+      a[di + 1] = LAB_A_SCALE * (fx - fy);
+      b[di + 1] = LAB_B_SCALE * (fy - fz);
+      mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+      mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+      fl = hsvFlags[(mx << 8) | mn];
+      flags[di + 1] = fl; anyFlags |= fl;
+
+      p = rowBase + xs[dx + 2];
+      rv = data[p]; gv = data[p + 1]; bv = data[p + 2];
+      r8[di + 2] = rv; g8[di + 2] = gv; b8[di + 2] = bv;
+      fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+      fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+      fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+      L[di + 2] = LAB_L_SCALE * fy - LAB_L_OFF;
+      a[di + 2] = LAB_A_SCALE * (fx - fy);
+      b[di + 2] = LAB_B_SCALE * (fy - fz);
+      mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+      mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+      fl = hsvFlags[(mx << 8) | mn];
+      flags[di + 2] = fl; anyFlags |= fl;
+
+      p = rowBase + xs[dx + 3];
+      rv = data[p]; gv = data[p + 1]; bv = data[p + 2];
+      r8[di + 3] = rv; g8[di + 3] = gv; b8[di + 3] = bv;
+      fx = flab[(xr[rv] + xg[gv] + xb[bv] + 0.5) | 0];
+      fy = flab[(yr[rv] + yg[gv] + yb[bv] + 0.5) | 0];
+      fz = flab[(zr[rv] + zg[gv] + zb[bv] + 0.5) | 0];
+      L[di + 3] = LAB_L_SCALE * fy - LAB_L_OFF;
+      a[di + 3] = LAB_A_SCALE * (fx - fy);
+      b[di + 3] = LAB_B_SCALE * (fy - fz);
+      mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
+      mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
+      fl = hsvFlags[(mx << 8) | mn];
+      flags[di + 3] = fl; anyFlags |= fl;
+    }
+  }
+  return anyFlags & FLAG_GLARE;
+}
+
+/**
+ * Fused centered resampling (src -> 64x88) + CIE L*a*b* (D65) + HSV glare/sat flags
+ * into module-level scratch TypedArrays with 4x-unrolled inner loops.
+ * Returns `1` if any glare pixel was detected, else `0`.
+ */
+function loadAndConvertLab(buf) {
+  const data = buf.data;
+  const sw = buf.width;
+  const sh = buf.height;
+  const stride = buf.stride;
+
+  if (sw === WORK_W && sh === WORK_H) {
+    if (stride === 4) return loadNativeRgbaToLab(data);
+    if (stride === 3) return loadNativeRgbToLab(data);
+    const r8 = SCRATCH_R8; const g8 = SCRATCH_G8; const b8 = SCRATCH_B8;
+    const L = SCRATCH_L; const a = SCRATCH_A; const b = SCRATCH_B;
+    const flags = SCRATCH_FLAGS; const flab = FLAB_LUT; const hsvFlags = HSV_FLAG_LUT;
+    let anyFlags = 0;
+    for (let i = 0; i < WORK_N; i++) {
+      const v = data[i];
+      r8[i] = v; g8[i] = v; b8[i] = v;
+      const fx = flab[(XR_S[v] + XG_S[v] + XB_S[v] + 0.5) | 0];
+      const fy = flab[(YR_S[v] + YG_S[v] + YB_S[v] + 0.5) | 0];
+      const fz = flab[(ZR_S[v] + ZG_S[v] + ZB_S[v] + 0.5) | 0];
+      L[i] = LAB_L_SCALE * fy - LAB_L_OFF;
+      a[i] = LAB_A_SCALE * (fx - fy);
+      b[i] = LAB_B_SCALE * (fy - fz);
+      const fl = hsvFlags[(v << 8) | v];
+      flags[i] = fl; anyFlags |= fl;
+    }
+    return anyFlags & FLAG_GLARE;
+  }
+
+  const grid = getSampleGrid(sw, sh);
+  if (stride === 4) return loadResampledColorToLab(data, grid.xs4, grid.ys, sw * 4);
+  if (stride === 3) return loadResampledColorToLab(data, grid.xs3, grid.ys, sw * 3);
+
+  const xs = grid.xs1;
+  const ys = grid.ys;
+  const r8 = SCRATCH_R8; const g8 = SCRATCH_G8; const b8 = SCRATCH_B8;
+  const L = SCRATCH_L; const a = SCRATCH_A; const b = SCRATCH_B;
+  const flags = SCRATCH_FLAGS; const flab = FLAB_LUT; const hsvFlags = HSV_FLAG_LUT;
+  let anyFlags = 0;
+  let di = 0;
+  for (let dy = 0; dy < WORK_H; dy++) {
+    const rowBase = ys[dy] * sw;
+    for (let dx = 0; dx < WORK_W; dx++, di++) {
+      const v = data[rowBase + xs[dx]];
+      r8[di] = v; g8[di] = v; b8[di] = v;
+      const fx = flab[(XR_S[v] + XG_S[v] + XB_S[v] + 0.5) | 0];
+      const fy = flab[(YR_S[v] + YG_S[v] + YB_S[v] + 0.5) | 0];
+      const fz = flab[(ZR_S[v] + ZG_S[v] + ZB_S[v] + 0.5) | 0];
+      L[di] = LAB_L_SCALE * fy - LAB_L_OFF;
+      a[di] = LAB_A_SCALE * (fx - fy);
+      b[di] = LAB_B_SCALE * (fy - fz);
+      const fl = hsvFlags[(v << 8) | v];
+      flags[di] = fl; anyFlags |= fl;
+    }
+  }
+  return anyFlags & FLAG_GLARE;
+}
+
+/**
+ * O(N) 100-bin histogram (q95 - q10) span on CIE L* [0..100] with zero array allocation.
+ */
+function histSpan10_95(hist, count) {
+  if (count <= 0) return 0.0;
+  const t0 = 0.10 * count;
+  const t1 = 0.95 * count;
   let acc = 0;
-  let v0 = 99.5;
-  let v1 = 99.5;
+  let b0 = 99;
+  let b1 = 99;
   let found0 = false;
   for (let b = 0; b < 100; b++) {
     acc += hist[b];
     if (!found0 && acc >= t0) {
-      v0 = b + 0.5;
+      b0 = b;
       found0 = true;
     }
     if (acc >= t1) {
-      v1 = b + 0.5;
+      b1 = b;
       break;
     }
   }
-  return [v0, v1];
+  return b1 - b0;
 }
 
 function entropy12FromHist(hist, cnt) {
@@ -302,129 +719,162 @@ function entropy12FromHist(hist, cnt) {
   return ent / LOG_12;
 }
 
+/**
+ * Pure-integer 12-bin HSV hue classifier (zero float divisions, verified bit-exact
+ * across all 16,776,960 chromatic 24-bit RGB triplets with max - min >= 1).
+ */
 function hueBin12(r, g, b) {
-  const mx = r >= g ? (r >= b ? r : b) : (g >= b ? g : b);
-  const mn = r <= g ? (r <= b ? r : b) : (g <= b ? g : b);
-  const df = mx - mn > 1.0 ? mx - mn : 1.0;
-  let h;
-  if (mx === r) h = ((g - b) / df) * 60.0;
-  else if (mx === g) h = ((b - r) / df) * 60.0 + 120.0;
-  else h = ((r - g) / df) * 60.0 + 240.0;
-  if (h < 0.0) h += 360.0;
-  let bin = Math.floor(h * (1.0 / 30.0));
-  if (bin < 0) bin = 0;
-  else if (bin > 11) bin = 11;
-  return bin;
+  if (r >= g && r >= b) {
+    if (g >= b) {
+      const df = r - b;
+      return ((g - b) << 1) < df ? 0 : (g < r ? 1 : 2);
+    }
+    return ((b - g) << 1) <= r - g ? 11 : 10;
+  }
+  if (g >= b) {
+    if (b >= r) {
+      const df = g - r;
+      return ((b - r) << 1) < df ? 4 : (b < g ? 5 : 6);
+    }
+    return ((r - b) << 1) <= g - b ? 3 : 2;
+  }
+  if (r >= g) {
+    return ((r - g) << 1) < b - g ? 8 : 9;
+  }
+  return ((g - r) << 1) <= b - r ? 7 : 6;
 }
 
-function extractRegionFeatures(r8, g8, b8) {
+/**
+ * Short-circuit radius-2 4-axis bright spot prominence predicate:
+ * exact IEEE-754 equivalent to `spot4_r2(L, idx) > threshold`.
+ */
+function isSpotPeak(L, idx, c, thr) {
+  return (
+    c - L[idx - 2] > thr &&
+    c - L[idx + 2] > thr &&
+    c - L[idx - WORK_W2] > thr &&
+    c - L[idx + WORK_W2] > thr &&
+    c - L[idx - WORK_W2 - 2] > thr &&
+    c - L[idx + WORK_W2 + 2] > thr &&
+    c - L[idx - WORK_W2 + 2] > thr &&
+    c - L[idx + WORK_W2 - 2] > thr
+  );
+}
+
+// 1. Interior glare fraction & 5-point discrete Laplacian variance: y=[3..85), x=[3..61)
+function computeInteriorLaplacian(hasGlare, out) {
   const W = WORK_W;
-  const H = WORK_H;
-  const n = W * H;
+  const L = SCRATCH_L;
+  const flags = SCRATCH_FLAGS;
+  const lapBuf = SCRATCH_LAP;
 
-  const L = new Float64Array(n);
-  const a = new Float64Array(n);
-  const b = new Float64Array(n);
-  const df16 = new Int32Array(n);
-  const mx16 = new Int32Array(n);
-  const glare = new Uint8Array(n);
-
-  for (let i = 0; i < n; i++) {
-    const rv = r8[i];
-    const gv = g8[i];
-    const bv = b8[i];
-
-    let ix = Math.floor(XR_S[rv] + XG_S[gv] + XB_S[bv] + 0.5);
-    if (ix < 0) ix = 0;
-    else if (ix > FLAB_N) ix = FLAB_N;
-    let iy = Math.floor(YR_S[rv] + YG_S[gv] + YB_S[bv] + 0.5);
-    if (iy < 0) iy = 0;
-    else if (iy > FLAB_N) iy = FLAB_N;
-    let iz = Math.floor(ZR_S[rv] + ZG_S[gv] + ZB_S[bv] + 0.5);
-    if (iz < 0) iz = 0;
-    else if (iz > FLAB_N) iz = FLAB_N;
-
-    const fx = FLAB_LUT[ix];
-    const fy = FLAB_LUT[iy];
-    const fz = FLAB_LUT[iz];
-    L[i] = 116.0 * fy - 16.0;
-    a[i] = 500.0 * (fx - fy);
-    b[i] = 200.0 * (fy - fz);
-
-    const mx = rv >= gv ? (rv >= bv ? rv : bv) : (gv >= bv ? gv : bv);
-    const mn = rv <= gv ? (rv <= bv ? rv : bv) : (gv <= bv ? gv : bv);
-    const df = mx - mn;
-    mx16[i] = mx;
-    df16[i] = df;
-    glare[i] =
-      ((mx >= 238 && df * 100 < mx * 14) || (rv > 242 && gv > 242 && bv > 242)) ? 1 : 0;
-  }
-
-  // Interior glare fraction & 5-point discrete Laplacian variance sharpness: y=[3..85), x=[3..61)
   let glareSum = 0;
-  const lapN = 82 * 58;
-  const lapBuf = new Float64Array(lapN);
   let lapSum = 0.0;
   let lp = 0;
-  for (let y = 3; y < 85; y++) {
-    const row = y * W;
-    for (let x = 3; x < 61; x++) {
-      const idx = row + x;
-      glareSum += glare[idx];
-      const lv = L[idx - W] + L[idx + W] + L[idx - 1] + L[idx + 1] - 4.0 * L[idx];
-      lapBuf[lp++] = lv;
-      lapSum += lv;
+  if (!hasGlare) {
+    for (let y = 3; y < 85; y++) {
+      const row = y * W;
+      for (let x = 3; x < 59; x += 4) {
+        const i0 = row + x;
+        const lv0 = L[i0 - W] + L[i0 + W] + L[i0 - 1] + L[i0 + 1] - 4.0 * L[i0];
+        const i1 = i0 + 1;
+        const lv1 = L[i1 - W] + L[i1 + W] + L[i1 - 1] + L[i1 + 1] - 4.0 * L[i1];
+        const i2 = i0 + 2;
+        const lv2 = L[i2 - W] + L[i2 + W] + L[i2 - 1] + L[i2 + 1] - 4.0 * L[i2];
+        const i3 = i0 + 3;
+        const lv3 = L[i3 - W] + L[i3 + W] + L[i3 - 1] + L[i3 + 1] - 4.0 * L[i3];
+        lapBuf[lp] = lv0;
+        lapBuf[lp + 1] = lv1;
+        lapBuf[lp + 2] = lv2;
+        lapBuf[lp + 3] = lv3;
+        lp += 4;
+        lapSum += lv0;
+        lapSum += lv1;
+        lapSum += lv2;
+        lapSum += lv3;
+      }
+      const t0 = row + 59;
+      const lvt0 = L[t0 - W] + L[t0 + W] + L[t0 - 1] + L[t0 + 1] - 4.0 * L[t0];
+      const t1 = t0 + 1;
+      const lvt1 = L[t1 - W] + L[t1 + W] + L[t1 - 1] + L[t1 + 1] - 4.0 * L[t1];
+      lapBuf[lp] = lvt0;
+      lapBuf[lp + 1] = lvt1;
+      lp += 2;
+      lapSum += lvt0;
+      lapSum += lvt1;
+    }
+  } else {
+    for (let y = 3; y < 85; y++) {
+      const row = y * W;
+      for (let x = 3; x < 59; x += 4) {
+        const i0 = row + x;
+        const i1 = i0 + 1;
+        const i2 = i0 + 2;
+        const i3 = i0 + 3;
+        glareSum +=
+          (flags[i0] & FLAG_GLARE) +
+          (flags[i1] & FLAG_GLARE) +
+          (flags[i2] & FLAG_GLARE) +
+          (flags[i3] & FLAG_GLARE);
+        const lv0 = L[i0 - W] + L[i0 + W] + L[i0 - 1] + L[i0 + 1] - 4.0 * L[i0];
+        const lv1 = L[i1 - W] + L[i1 + W] + L[i1 - 1] + L[i1 + 1] - 4.0 * L[i1];
+        const lv2 = L[i2 - W] + L[i2 + W] + L[i2 - 1] + L[i2 + 1] - 4.0 * L[i2];
+        const lv3 = L[i3 - W] + L[i3 + W] + L[i3 - 1] + L[i3 + 1] - 4.0 * L[i3];
+        lapBuf[lp] = lv0;
+        lapBuf[lp + 1] = lv1;
+        lapBuf[lp + 2] = lv2;
+        lapBuf[lp + 3] = lv3;
+        lp += 4;
+        lapSum += lv0;
+        lapSum += lv1;
+        lapSum += lv2;
+        lapSum += lv3;
+      }
+      const t0 = row + 59;
+      const t1 = t0 + 1;
+      glareSum += (flags[t0] & FLAG_GLARE) + (flags[t1] & FLAG_GLARE);
+      const lvt0 = L[t0 - W] + L[t0 + W] + L[t0 - 1] + L[t0 + 1] - 4.0 * L[t0];
+      const lvt1 = L[t1 - W] + L[t1 + W] + L[t1 - 1] + L[t1 + 1] - 4.0 * L[t1];
+      lapBuf[lp] = lvt0;
+      lapBuf[lp + 1] = lvt1;
+      lp += 2;
+      lapSum += lvt0;
+      lapSum += lvt1;
     }
   }
-  const glareFrac = glareSum / lapN;
-  const lapMean = lapSum / lapN;
+  const lapMean = lapSum / INTERIOR_N;
   let lapSq = 0.0;
-  for (let i = 0; i < lapN; i++) {
-    const d = lapBuf[i] - lapMean;
-    lapSq += d * d;
+  for (let i = 0; i < INTERIOR_N; i += 4) {
+    const d0 = lapBuf[i] - lapMean;
+    const d1 = lapBuf[i + 1] - lapMean;
+    const d2 = lapBuf[i + 2] - lapMean;
+    const d3 = lapBuf[i + 3] - lapMean;
+    lapSq += d0 * d0;
+    lapSq += d1 * d1;
+    lapSq += d2 * d2;
+    lapSq += d3 * d3;
   }
-  const sharpness = lapSq / lapN;
+  out.hasGlare = hasGlare;
+  out.glareInSum = glareSum;
+  out.glareFrac = glareSum / INTERIOR_N;
+  out.sharpness = lapSq / INTERIOR_N;
+}
 
-  // Radius-2 omnidirectional 4-axis bright spot prominence
-  const spL = new Float64Array(n);
-  const w2 = 2 * W;
-  for (let y = 2; y < H - 2; y++) {
-    const row = y * W;
-    for (let x = 2; x < W - 2; x++) {
-      const idx = row + x;
-      const c = L[idx];
-      const m1 = L[idx - 2] >= L[idx + 2] ? L[idx - 2] : L[idx + 2];
-      const m2 = L[idx - w2] >= L[idx + w2] ? L[idx - w2] : L[idx + w2];
-      const m3 = L[idx - w2 - 2] >= L[idx + w2 + 2] ? L[idx - w2 - 2] : L[idx + w2 + 2];
-      const m4 = L[idx - w2 + 2] >= L[idx + w2 - 2] ? L[idx - w2 + 2] : L[idx + w2 - 2];
-      const d1 = c - m1;
-      const d2 = c - m2;
-      const d3 = c - m3;
-      const d4 = c - m4;
-      const mn12 = d1 <= d2 ? d1 : d2;
-      const mn34 = d3 <= d4 ? d3 : d4;
-      const mnAll = mn12 <= mn34 ? mn12 : mn34;
-      spL[idx] = mnAll > 0.0 ? mnAll : 0.0;
-    }
-  }
+// 2. Art Box: y=[13..43), x=[6..58) (1560 px)
+function computeArtBox(hasGlare, out) {
+  const W = WORK_W;
+  const L = SCRATCH_L;
+  const a = SCRATCH_A;
+  const b = SCRATCH_B;
+  const r8 = SCRATCH_R8;
+  const g8 = SCRATCH_G8;
+  const b8 = SCRATCH_B8;
+  const flags = SCRATCH_FLAGS;
+  const histL = SCRATCH_HIST_L;
+  const histHue = SCRATCH_HIST_HUE;
 
-  // Spatial luminance gradient & 4-neighbor Lab chromatic high-pass
-  const gradL = new Float64Array(n);
-  const chromaHP = new Float64Array(n);
-  for (let y = 1; y < H - 1; y++) {
-    const row = y * W;
-    for (let x = 1; x < W - 1; x++) {
-      const idx = row + x;
-      const gx = L[idx + 1] - L[idx - 1];
-      const gy = L[idx + W] - L[idx - W];
-      gradL[idx] = 0.5 * Math.sqrt(gx * gx + gy * gy);
-      const da = a[idx] - 0.25 * (a[idx - W] + a[idx + W] + a[idx - 1] + a[idx + 1]);
-      const db = b[idx] - 0.25 * (b[idx - W] + b[idx + W] + b[idx - 1] + b[idx + 1]);
-      chromaHP[idx] = Math.sqrt(da * da + db * db);
-    }
-  }
-
-  // Art Box: y=[13..43), x=[6..58)
+  histL.fill(0);
+  histHue.fill(0);
   let artCnt = 0;
   let artASum = 0.0;
   let artBSum = 0.0;
@@ -433,269 +883,528 @@ function extractRegionFeatures(r8, g8, b8) {
   let artCGlintCnt = 0;
   let artCHPSum = 0.0;
   let artChromCnt = 0;
-  const artLHist = new Int32Array(100);
-  const artHueHist = new Int32Array(12);
 
-  for (let y = 13; y < 43; y++) {
-    const row = y * W;
-    for (let x = 6; x < 58; x++) {
-      const idx = row + x;
-      if (glare[idx]) continue;
-      artCnt++;
-      const lv = L[idx];
-      artASum += a[idx];
-      artBSum += b[idx];
-      let lb = Math.floor(lv);
-      if (lb < 0) lb = 0;
-      else if (lb > 99) lb = 99;
-      artLHist[lb]++;
-      const sp = spL[idx];
-      if (sp > 4.0 && lv > 40.0) artSpkCnt++;
-      if (sp > 7.0 && lv > 48.0) artSpkHiCnt++;
-      const ch = chromaHP[idx];
-      artCHPSum += ch;
-      if (ch > 4.0 && lv > 42.0) artCGlintCnt++;
-      if (df16[idx] * 100 > mx16[idx] * 22 && mx16[idx] >= 56) {
-        artChromCnt++;
-        artHueHist[hueBin12(r8[idx], g8[idx], b8[idx])]++;
-      }
-    }
-  }
-
-  let artChromaStd = 0.0;
-  let artLSpan = 0.0;
-  let artSparkle = 0.0;
-  let artSparkleHi = 0.0;
-  let artChromaGlint = 0.0;
-  let artChromaHP = 0.0;
-  let artRainbow = 0.0;
-  if (artCnt >= 20) {
-    const aMean = artASum / artCnt;
-    const bMean = artBSum / artCnt;
-    let abVar = 0.0;
+  if (!hasGlare) {
+    artCnt = ART_N;
     for (let y = 13; y < 43; y++) {
       const row = y * W;
       for (let x = 6; x < 58; x++) {
         const idx = row + x;
-        if (glare[idx]) continue;
-        const da0 = a[idx] - aMean;
-        const db0 = b[idx] - bMean;
-        abVar += da0 * da0 + db0 * db0;
+        const lv = L[idx];
+        const av = a[idx];
+        const bv = b[idx];
+        artASum += av;
+        artBSum += bv;
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+        if (lv > ART_SPK_L_MIN && isSpotPeak(L, idx, lv, SPOT_ART_T)) {
+          artSpkCnt++;
+          if (lv > ART_SPK_HI_L_MIN && isSpotPeak(L, idx, lv, SPOT_ART_HI_T)) {
+            artSpkHiCnt++;
+          }
+        }
+        const da = av - HP_QUARTER * (a[idx - W] + a[idx + W] + a[idx - 1] + a[idx + 1]);
+        const db = bv - HP_QUARTER * (b[idx - W] + b[idx + W] + b[idx - 1] + b[idx + 1]);
+        const ch = Math.sqrt(da * da + db * db);
+        artCHPSum += ch;
+        if (ch > ART_CGLINT_T && lv > ART_CGLINT_L_MIN) artCGlintCnt++;
+        if (flags[idx] & FLAG_CHROM) {
+          artChromCnt++;
+          histHue[hueBin12(r8[idx], g8[idx], b8[idx])]++;
+        }
       }
     }
-    artChromaStd = Math.sqrt(abVar / artCnt);
-    const [aq10, aq95] = histQuantiles2(artLHist, artCnt, 0.10, 0.95);
-    artLSpan = aq95 - aq10;
-    artSparkle = artSpkCnt / artCnt;
-    artSparkleHi = artSpkHiCnt / artCnt;
-    artChromaGlint = artCGlintCnt / artCnt;
-    artChromaHP = artCHPSum / artCnt;
-    artRainbow = entropy12FromHist(artHueHist, artChromCnt);
+  } else {
+    for (let y = 13; y < 43; y++) {
+      const row = y * W;
+      for (let x = 6; x < 58; x++) {
+        const idx = row + x;
+        const fl = flags[idx];
+        if (fl & FLAG_GLARE) continue;
+        artCnt++;
+        const lv = L[idx];
+        const av = a[idx];
+        const bv = b[idx];
+        artASum += av;
+        artBSum += bv;
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+        if (lv > ART_SPK_L_MIN && isSpotPeak(L, idx, lv, SPOT_ART_T)) {
+          artSpkCnt++;
+          if (lv > ART_SPK_HI_L_MIN && isSpotPeak(L, idx, lv, SPOT_ART_HI_T)) {
+            artSpkHiCnt++;
+          }
+        }
+        const da = av - HP_QUARTER * (a[idx - W] + a[idx + W] + a[idx - 1] + a[idx + 1]);
+        const db = bv - HP_QUARTER * (b[idx - W] + b[idx + W] + b[idx - 1] + b[idx + 1]);
+        const ch = Math.sqrt(da * da + db * db);
+        artCHPSum += ch;
+        if (ch > ART_CGLINT_T && lv > ART_CGLINT_L_MIN) artCGlintCnt++;
+        if (fl & FLAG_CHROM) {
+          artChromCnt++;
+          histHue[hueBin12(r8[idx], g8[idx], b8[idx])]++;
+        }
+      }
+    }
   }
 
-  // Text Body: y=[48..78), x=[6..58)
+  if (artCnt >= 20) {
+    const aMean = artASum / artCnt;
+    const bMean = artBSum / artCnt;
+    let abVar = 0.0;
+    if (!hasGlare) {
+      for (let y = 13; y < 43; y++) {
+        const row = y * W;
+        for (let x = 6; x < 58; x += 4) {
+          const i0 = row + x;
+          let da0 = a[i0] - aMean; let db0 = b[i0] - bMean;
+          abVar += da0 * da0 + db0 * db0;
+          da0 = a[i0 + 1] - aMean; db0 = b[i0 + 1] - bMean;
+          abVar += da0 * da0 + db0 * db0;
+          da0 = a[i0 + 2] - aMean; db0 = b[i0 + 2] - bMean;
+          abVar += da0 * da0 + db0 * db0;
+          da0 = a[i0 + 3] - aMean; db0 = b[i0 + 3] - bMean;
+          abVar += da0 * da0 + db0 * db0;
+        }
+      }
+    } else {
+      for (let y = 13; y < 43; y++) {
+        const row = y * W;
+        for (let x = 6; x < 58; x++) {
+          const idx = row + x;
+          if (flags[idx] & FLAG_GLARE) continue;
+          const da0 = a[idx] - aMean;
+          const db0 = b[idx] - bMean;
+          abVar += da0 * da0 + db0 * db0;
+        }
+      }
+    }
+    out.artChromaStd = Math.sqrt(abVar / artCnt);
+    out.artLSpan = histSpan10_95(histL, artCnt);
+    out.artSparkle = artSpkCnt / artCnt;
+    out.artSparkleHi = artSpkHiCnt / artCnt;
+    out.artChromaGlint = artCGlintCnt / artCnt;
+    out.artChromaHP = artCHPSum / artCnt;
+    out.artRainbow = entropy12FromHist(histHue, artChromCnt);
+  } else {
+    out.artChromaStd = 0.0;
+    out.artLSpan = 0.0;
+    out.artSparkle = 0.0;
+    out.artSparkleHi = 0.0;
+    out.artChromaGlint = 0.0;
+    out.artChromaHP = 0.0;
+    out.artRainbow = 0.0;
+  }
+}
+
+// 3. Text Body: y=[48..78), x=[6..58) (fused pass 1+2 for common L > 34 background)
+function computeTextBody(hasGlare, out) {
+  const W = WORK_W;
+  const L = SCRATCH_L;
+  const a = SCRATCH_A;
+  const b = SCRATCH_B;
+  const r8 = SCRATCH_R8;
+  const g8 = SCRATCH_G8;
+  const b8 = SCRATCH_B8;
+  const flags = SCRATCH_FLAGS;
+  const histL = SCRATCH_HIST_L;
+  const histHue = SCRATCH_HIST_HUE;
+
+  histL.fill(0);
+  histHue.fill(0);
   let bodyGCnt = 0;
   let bodyBgCnt = 0;
   let bodySpkCnt = 0;
   let bodyGradSum = 0.0;
-  for (let y = 48; y < 78; y++) {
-    const row = y * W;
-    for (let x = 6; x < 58; x++) {
-      const idx = row + x;
-      if (glare[idx]) continue;
-      bodyGCnt++;
-      if (spL[idx] > 3.5) bodySpkCnt++;
-      bodyGradSum += gradL[idx];
-      if (L[idx] > 34.0) bodyBgCnt++;
-    }
-  }
-  const useBodyDarkFilter = bodyBgCnt >= 30;
-  const effBgCnt = useBodyDarkFilter ? bodyBgCnt : bodyGCnt;
+  let baSum = 0.0;
+  let bbSum = 0.0;
+  let bCHPSum = 0.0;
+  let bChromCnt = 0;
 
-  let bodyChromaStd = 0.0;
-  let bodyLSpan = 0.0;
-  let bodySparkle = 0.0;
-  let bodyGradL = 0.0;
-  let bodyChromaHP = 0.0;
-  let bodyRainbow = 0.0;
-
-  if (effBgCnt >= 20 && bodyGCnt >= 20) {
-    let baSum = 0.0;
-    let bbSum = 0.0;
-    let bCHPSum = 0.0;
-    let bChromCnt = 0;
-    const bodyLHist = new Int32Array(100);
-    const bodyHueHist = new Int32Array(12);
+  if (!hasGlare) {
+    bodyGCnt = ART_N;
     for (let y = 48; y < 78; y++) {
       const row = y * W;
       for (let x = 6; x < 58; x++) {
         const idx = row + x;
-        if (glare[idx]) continue;
-        if (useBodyDarkFilter && !(L[idx] > 34.0)) continue;
-        baSum += a[idx];
-        bbSum += b[idx];
-        bCHPSum += chromaHP[idx];
-        let lb = Math.floor(L[idx]);
-        if (lb < 0) lb = 0;
-        else if (lb > 99) lb = 99;
-        bodyLHist[lb]++;
-        if (df16[idx] * 100 > mx16[idx] * 22 && mx16[idx] >= 56) {
-          bChromCnt++;
-          bodyHueHist[hueBin12(r8[idx], g8[idx], b8[idx])]++;
+        const lv = L[idx];
+        if (isSpotPeak(L, idx, lv, SPOT_BODY_T)) bodySpkCnt++;
+        const gx = L[idx + 1] - L[idx - 1];
+        const gy = L[idx + W] - L[idx - W];
+        bodyGradSum += GRAD_HALF * Math.sqrt(gx * gx + gy * gy);
+        if (lv > BODY_DARK_L_MIN) {
+          bodyBgCnt++;
+          const av = a[idx];
+          const bv = b[idx];
+          baSum += av;
+          bbSum += bv;
+          const da = av - HP_QUARTER * (a[idx - W] + a[idx + W] + a[idx - 1] + a[idx + 1]);
+          const db = bv - HP_QUARTER * (b[idx - W] + b[idx + W] + b[idx - 1] + b[idx + 1]);
+          bCHPSum += Math.sqrt(da * da + db * db);
+          let lb = lv | 0;
+          if (lb > 99) lb = 99;
+          histL[lb]++;
+          if (flags[idx] & FLAG_CHROM) {
+            bChromCnt++;
+            histHue[hueBin12(r8[idx], g8[idx], b8[idx])]++;
+          }
         }
       }
     }
-    const baMean = baSum / effBgCnt;
-    const bbMean = bbSum / effBgCnt;
-    let babVar = 0.0;
+  } else {
     for (let y = 48; y < 78; y++) {
       const row = y * W;
       for (let x = 6; x < 58; x++) {
         const idx = row + x;
-        if (glare[idx]) continue;
-        if (useBodyDarkFilter && !(L[idx] > 34.0)) continue;
-        const da0 = a[idx] - baMean;
-        const db0 = b[idx] - bbMean;
-        babVar += da0 * da0 + db0 * db0;
+        const fl = flags[idx];
+        if (fl & FLAG_GLARE) continue;
+        bodyGCnt++;
+        const lv = L[idx];
+        if (isSpotPeak(L, idx, lv, SPOT_BODY_T)) bodySpkCnt++;
+        const gx = L[idx + 1] - L[idx - 1];
+        const gy = L[idx + W] - L[idx - W];
+        bodyGradSum += GRAD_HALF * Math.sqrt(gx * gx + gy * gy);
+        if (lv > BODY_DARK_L_MIN) {
+          bodyBgCnt++;
+          const av = a[idx];
+          const bv = b[idx];
+          baSum += av;
+          bbSum += bv;
+          const da = av - HP_QUARTER * (a[idx - W] + a[idx + W] + a[idx - 1] + a[idx + 1]);
+          const db = bv - HP_QUARTER * (b[idx - W] + b[idx + W] + b[idx - 1] + b[idx + 1]);
+          bCHPSum += Math.sqrt(da * da + db * db);
+          let lb = lv | 0;
+          if (lb > 99) lb = 99;
+          histL[lb]++;
+          if (fl & FLAG_CHROM) {
+            bChromCnt++;
+            histHue[hueBin12(r8[idx], g8[idx], b8[idx])]++;
+          }
+        }
       }
     }
-    bodyChromaStd = Math.sqrt(babVar / effBgCnt);
-    const [bq10, bq95] = histQuantiles2(bodyLHist, effBgCnt, 0.10, 0.95);
-    bodyLSpan = bq95 - bq10;
-    bodySparkle = bodySpkCnt / bodyGCnt;
-    bodyGradL = bodyGradSum / bodyGCnt;
-    bodyChromaHP = bCHPSum / effBgCnt;
-    bodyRainbow = entropy12FromHist(bodyHueHist, bChromCnt);
   }
 
-  // Outer Border Ring: top [2..5,5..59], bot [83..86,5..59], lft [5..83,2..5], rgt [5..83,59..62]
-  let bordCnt = 0;
-  let bordSpkCnt = 0;
-  const bordLHist = new Int32Array(100);
-  const addBordPixel = (idx) => {
-    if (glare[idx]) return;
-    bordCnt++;
-    let lb = Math.floor(L[idx]);
-    if (lb < 0) lb = 0;
-    else if (lb > 99) lb = 99;
-    bordLHist[lb]++;
-    if (spL[idx] > 3.5) bordSpkCnt++;
-  };
-  for (let y = 2; y < 5; y++) {
-    const row = y * W;
-    for (let x = 5; x < 59; x++) addBordPixel(row + x);
-  }
-  for (let y = 83; y < 86; y++) {
-    const row = y * W;
-    for (let x = 5; x < 59; x++) addBordPixel(row + x);
-  }
-  for (let y = 5; y < 83; y++) {
-    const row = y * W;
-    for (let x = 2; x < 5; x++) addBordPixel(row + x);
-    for (let x = 59; x < 62; x++) addBordPixel(row + x);
-  }
+  const useBodyDarkFilter = bodyBgCnt >= 30;
+  const effBgCnt = useBodyDarkFilter ? bodyBgCnt : bodyGCnt;
 
-  let borderSpec = 16.0;
-  let borderSparkle = 0.0;
-  if (bordCnt >= 16) {
-    const [bd10, bd95] = histQuantiles2(bordLHist, bordCnt, 0.10, 0.95);
-    borderSpec = bd95 - bd10;
-    borderSparkle = bordSpkCnt / bordCnt;
-  }
+  if (effBgCnt >= 20 && bodyGCnt >= 20) {
+    // Rare dark-card fallback (bodyBgCnt < 30): recompute over all non-glare pixels
+    if (!useBodyDarkFilter) {
+      baSum = 0.0;
+      bbSum = 0.0;
+      bCHPSum = 0.0;
+      bChromCnt = 0;
+      histL.fill(0);
+      histHue.fill(0);
+      for (let y = 48; y < 78; y++) {
+        const row = y * W;
+        for (let x = 6; x < 58; x++) {
+          const idx = row + x;
+          const fl = flags[idx];
+          if (fl & FLAG_GLARE) continue;
+          const av = a[idx];
+          const bv = b[idx];
+          baSum += av;
+          bbSum += bv;
+          const da = av - HP_QUARTER * (a[idx - W] + a[idx + W] + a[idx - 1] + a[idx + 1]);
+          const db = bv - HP_QUARTER * (b[idx - W] + b[idx + W] + b[idx - 1] + b[idx + 1]);
+          bCHPSum += Math.sqrt(da * da + db * db);
+          let lb = L[idx] | 0;
+          if (lb > 99) lb = 99;
+          histL[lb]++;
+          if (fl & FLAG_CHROM) {
+            bChromCnt++;
+            histHue[hueBin12(r8[idx], g8[idx], b8[idx])]++;
+          }
+        }
+      }
+    }
 
-  return {
-    L,
-    a,
-    b,
-    df16,
-    mx16,
-    r8,
-    g8,
-    b8,
-    glare,
-    gradL,
-    glareFrac,
-    sharpness,
-    artChromaStd,
-    artLSpan,
-    artSparkle,
-    artSparkleHi,
-    artChromaGlint,
-    artChromaHP,
-    artRainbow,
-    bodyChromaStd,
-    bodyLSpan,
-    bodySparkle,
-    bodyGradL,
-    bodyChromaHP,
-    bodyRainbow,
-    borderSpec,
-    borderSparkle,
-  };
+    const baMean = baSum / effBgCnt;
+    const bbMean = bbSum / effBgCnt;
+    let babVar = 0.0;
+    if (!hasGlare) {
+      if (useBodyDarkFilter) {
+        for (let y = 48; y < 78; y++) {
+          const row = y * W;
+          for (let x = 6; x < 58; x++) {
+            const idx = row + x;
+            if (!(L[idx] > BODY_DARK_L_MIN)) continue;
+            const da0 = a[idx] - baMean;
+            const db0 = b[idx] - bbMean;
+            babVar += da0 * da0 + db0 * db0;
+          }
+        }
+      } else {
+        for (let y = 48; y < 78; y++) {
+          const row = y * W;
+          for (let x = 6; x < 58; x += 4) {
+            const i0 = row + x;
+            let da0 = a[i0] - baMean; let db0 = b[i0] - bbMean;
+            babVar += da0 * da0 + db0 * db0;
+            da0 = a[i0 + 1] - baMean; db0 = b[i0 + 1] - bbMean;
+            babVar += da0 * da0 + db0 * db0;
+            da0 = a[i0 + 2] - baMean; db0 = b[i0 + 2] - bbMean;
+            babVar += da0 * da0 + db0 * db0;
+            da0 = a[i0 + 3] - baMean; db0 = b[i0 + 3] - bbMean;
+            babVar += da0 * da0 + db0 * db0;
+          }
+        }
+      }
+    } else if (useBodyDarkFilter) {
+      for (let y = 48; y < 78; y++) {
+        const row = y * W;
+        for (let x = 6; x < 58; x++) {
+          const idx = row + x;
+          if ((flags[idx] & FLAG_GLARE) || !(L[idx] > BODY_DARK_L_MIN)) continue;
+          const da0 = a[idx] - baMean;
+          const db0 = b[idx] - bbMean;
+          babVar += da0 * da0 + db0 * db0;
+        }
+      }
+    } else {
+      for (let y = 48; y < 78; y++) {
+        const row = y * W;
+        for (let x = 6; x < 58; x++) {
+          const idx = row + x;
+          if (flags[idx] & FLAG_GLARE) continue;
+          const da0 = a[idx] - baMean;
+          const db0 = b[idx] - bbMean;
+          babVar += da0 * da0 + db0 * db0;
+        }
+      }
+    }
+    out.bodyChromaStd = Math.sqrt(babVar / effBgCnt);
+    out.bodyLSpan = histSpan10_95(histL, effBgCnt);
+    out.bodySparkle = bodySpkCnt / bodyGCnt;
+    out.bodyGradL = bodyGradSum / bodyGCnt;
+    out.bodyChromaHP = bCHPSum / effBgCnt;
+    out.bodyRainbow = entropy12FromHist(histHue, bChromCnt);
+  } else {
+    out.bodyChromaStd = 0.0;
+    out.bodyLSpan = 0.0;
+    out.bodySparkle = 0.0;
+    out.bodyGradL = 0.0;
+    out.bodyChromaHP = 0.0;
+    out.bodyRainbow = 0.0;
+  }
 }
 
-/**
- * Classify foil/holo/reverse-holo/metallic finish on a straightened card image.
- *
- * 100% deterministic zero-weight mirror of `ml/foil_detector.py` `classify_foil()`.
- */
-export function classifyFoil(rawImageData, referenceImageData = null) {
-  const rgbBuf = sourceToRgbBuffer(rawImageData);
-  const refBuf = referenceImageData !== null && referenceImageData !== undefined
-    ? sourceToRgbBuffer(referenceImageData)
-    : null;
-  const usedRef = refBuf !== null;
-  if (!rgbBuf) return neutralResult(usedRef);
-
-  const { r8, g8, b8 } = resampleWorkU8(rgbBuf);
-  const m = extractRegionFeatures(r8, g8, b8);
+// 4. Outer Border Ring: top [2..5,5..59], bot [83..86,5..59], lft [5..83,2..5], rgt [5..83,59..62]
+function computeBorderRing(hasGlare, out) {
   const W = WORK_W;
-  const { L, a, b, df16, mx16, glare, gradL } = m;
+  const L = SCRATCH_L;
+  const flags = SCRATCH_FLAGS;
+  const histL = SCRATCH_HIST_L;
 
-  const artSpecRatio = m.artLSpan / Math.max(8.0, m.borderSpec);
-  const bodySpecRatio = m.bodyLSpan / Math.max(8.0, m.artLSpan);
+  histL.fill(0);
+  let bordCnt = 0;
+  let bordSpkCnt = 0;
 
-  // 1. Warm Gold Metallic BRDF (inner core y=[9..79), x=[7..57))
-  let coreCnt = 0;
+  if (!hasGlare) {
+    bordCnt = BORDER_N;
+    for (let y = 2; y < 5; y++) {
+      const row = y * W;
+      for (let x = 5; x < 59; x++) {
+        const idx = row + x;
+        const lv = L[idx];
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+        if (isSpotPeak(L, idx, lv, SPOT_BORD_T)) bordSpkCnt++;
+      }
+    }
+    for (let y = 83; y < 86; y++) {
+      const row = y * W;
+      for (let x = 5; x < 59; x++) {
+        const idx = row + x;
+        const lv = L[idx];
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+        if (isSpotPeak(L, idx, lv, SPOT_BORD_T)) bordSpkCnt++;
+      }
+    }
+    for (let y = 5; y < 83; y++) {
+      const row = y * W;
+      for (let x = 2; x < 5; x++) {
+        const idx = row + x;
+        const lv = L[idx];
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+        if (isSpotPeak(L, idx, lv, SPOT_BORD_T)) bordSpkCnt++;
+      }
+      for (let x = 59; x < 62; x++) {
+        const idx = row + x;
+        const lv = L[idx];
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+        if (isSpotPeak(L, idx, lv, SPOT_BORD_T)) bordSpkCnt++;
+      }
+    }
+  } else {
+    for (let y = 2; y < 5; y++) {
+      const row = y * W;
+      for (let x = 5; x < 59; x++) {
+        const idx = row + x;
+        if (flags[idx] & FLAG_GLARE) continue;
+        bordCnt++;
+        const lv = L[idx];
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+        if (isSpotPeak(L, idx, lv, SPOT_BORD_T)) bordSpkCnt++;
+      }
+    }
+    for (let y = 83; y < 86; y++) {
+      const row = y * W;
+      for (let x = 5; x < 59; x++) {
+        const idx = row + x;
+        if (flags[idx] & FLAG_GLARE) continue;
+        bordCnt++;
+        const lv = L[idx];
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+        if (isSpotPeak(L, idx, lv, SPOT_BORD_T)) bordSpkCnt++;
+      }
+    }
+    for (let y = 5; y < 83; y++) {
+      const row = y * W;
+      for (let x = 2; x < 5; x++) {
+        const idx = row + x;
+        if (flags[idx] & FLAG_GLARE) continue;
+        bordCnt++;
+        const lv = L[idx];
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+        if (isSpotPeak(L, idx, lv, SPOT_BORD_T)) bordSpkCnt++;
+      }
+      for (let x = 59; x < 62; x++) {
+        const idx = row + x;
+        if (flags[idx] & FLAG_GLARE) continue;
+        bordCnt++;
+        const lv = L[idx];
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+        if (isSpotPeak(L, idx, lv, SPOT_BORD_T)) bordSpkCnt++;
+      }
+    }
+  }
+
+  if (bordCnt >= 16) {
+    out.borderSpec = histSpan10_95(histL, bordCnt);
+    out.borderSparkle = bordSpkCnt / bordCnt;
+  } else {
+    out.borderSpec = 16.0;
+    out.borderSparkle = 0.0;
+  }
+}
+
+function extractRegionFeatures(buf, out) {
+  const hasGlare = loadAndConvertLab(buf);
+  computeInteriorLaplacian(hasGlare, out);
+  computeArtBox(hasGlare, out);
+  computeTextBody(hasGlare, out);
+  computeBorderRing(hasGlare, out);
+  return out;
+}
+
+// Warm Gold Metallic BRDF on inner core y=[9..79), x=[7..57)
+function computeGoldBrdf(hasGlare, borderSpec, out) {
+  const W = WORK_W;
+  const L = SCRATCH_L;
+  const a = SCRATCH_A;
+  const b = SCRATCH_B;
+  const r8 = SCRATCH_R8;
+  const g8 = SCRATCH_G8;
+  const b8 = SCRATCH_B8;
+  const flags = SCRATCH_FLAGS;
+  const histL = SCRATCH_HIST_L;
+  const goldMinDg = GOLD_MIN_DG;
+  const goldMaxDg = GOLD_MAX_DG;
+
+  histL.fill(0);
+  let coreCnt = hasGlare ? 0 : CORE_N;
   let cgCnt = 0;
   let cgBrightCnt = 0;
   let cgBronzeCnt = 0;
   let cgaSum = 0.0;
   let gWarmSum = 0.0;
-  const goldLHist = new Int32Array(100);
 
-  for (let y = 9; y < 79; y++) {
-    const row = y * W;
-    for (let x = 7; x < 57; x++) {
-      const idx = row + x;
-      if (glare[idx]) continue;
-      coreCnt++;
-      const rv = r8[idx];
-      const gv = g8[idx];
-      const bv = b8[idx];
-      const dr = rv - bv;
-      if (dr <= 0 || rv < gv || gv < bv) continue;
-      const dg = gv - bv;
-      if (60 * dg < 28 * dr || 60 * dg > 53 * dr) continue;
-      if (df16[idx] * 100 < mx16[idx] * 22) continue;
-      const bvLab = b[idx];
-      if (bvLab < 22.0) continue;
-      const lv = L[idx];
-      if (lv < 26.0 || lv > 95.0) continue;
-      const avLab = a[idx];
-      if (!(avLab >= 1.5 || (lv >= 66.0 && avLab >= -3.0))) continue;
+  if (!hasGlare) {
+    for (let y = 9; y < 79; y++) {
+      const row = y * W;
+      for (let x = 7; x < 57; x++) {
+        const idx = row + x;
+        if (!(flags[idx] & FLAG_GOLD_SAT)) continue;
+        const bvLab = b[idx];
+        if (bvLab < GOLD_B_MIN) continue;
+        const rv = r8[idx];
+        const gv = g8[idx];
+        const bv = b8[idx];
+        const dr = rv - bv;
+        if (dr <= 0 || rv < gv || gv < bv) continue;
+        const dg = gv - bv;
+        if (dg < goldMinDg[dr] || dg > goldMaxDg[dr]) continue;
+        const lv = L[idx];
+        if (lv < GOLD_L_MIN || lv > GOLD_L_MAX) continue;
+        const avLab = a[idx];
+        if (!(avLab >= 1.5 || (lv >= 66.0 && avLab >= -3.0))) continue;
 
-      cgCnt++;
-      if (lv >= 68.0) cgBrightCnt++;
-      if (lv >= 26.0 && lv <= 54.0) cgBronzeCnt++;
-      cgaSum += avLab;
-      const ap = avLab + 1.0 > 0.0 ? avLab + 1.0 : 0.0;
-      const bp = bvLab - 20.0 > 0.0 ? bvLab - 20.0 : 0.0;
-      gWarmSum += ap * bp;
-      let lb = Math.floor(lv);
-      if (lb < 0) lb = 0;
-      else if (lb > 99) lb = 99;
-      goldLHist[lb]++;
+        cgCnt++;
+        if (lv >= GOLD_BRIGHT_L) cgBrightCnt++;
+        if (lv >= GOLD_L_MIN && lv <= GOLD_BRONZE_L_MAX) cgBronzeCnt++;
+        cgaSum += avLab;
+        const ap = avLab + 1.0 > 0.0 ? avLab + 1.0 : 0.0;
+        const bp = bvLab - 20.0 > 0.0 ? bvLab - 20.0 : 0.0;
+        gWarmSum += ap * bp;
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+      }
+    }
+  } else {
+    for (let y = 9; y < 79; y++) {
+      const row = y * W;
+      for (let x = 7; x < 57; x++) {
+        const idx = row + x;
+        const fl = flags[idx];
+        if (fl & FLAG_GLARE) continue;
+        coreCnt++;
+        if ((fl & FLAG_GOLD_MASK) !== FLAG_GOLD_SAT) continue;
+        const bvLab = b[idx];
+        if (bvLab < GOLD_B_MIN) continue;
+        const rv = r8[idx];
+        const gv = g8[idx];
+        const bv = b8[idx];
+        const dr = rv - bv;
+        if (dr <= 0 || rv < gv || gv < bv) continue;
+        const dg = gv - bv;
+        if (dg < goldMinDg[dr] || dg > goldMaxDg[dr]) continue;
+        const lv = L[idx];
+        if (lv < GOLD_L_MIN || lv > GOLD_L_MAX) continue;
+        const avLab = a[idx];
+        if (!(avLab >= 1.5 || (lv >= 66.0 && avLab >= -3.0))) continue;
+
+        cgCnt++;
+        if (lv >= GOLD_BRIGHT_L) cgBrightCnt++;
+        if (lv >= GOLD_L_MIN && lv <= GOLD_BRONZE_L_MAX) cgBronzeCnt++;
+        cgaSum += avLab;
+        const ap = avLab + 1.0 > 0.0 ? avLab + 1.0 : 0.0;
+        const bp = bvLab - 20.0 > 0.0 ? bvLab - 20.0 : 0.0;
+        gWarmSum += ap * bp;
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+      }
     }
   }
 
@@ -709,50 +1418,60 @@ export function classifyFoil(rawImageData, referenceImageData = null) {
     cgFrac = cgCnt / coreCnt;
     cgBright = cgBrightCnt / coreCnt;
     cgBronze = cgBronzeCnt / coreCnt;
-    const [cq10, cq95] = histQuantiles2(goldLHist, cgCnt, 0.10, 0.95);
-    cgSpan = cq95 - cq10;
+    cgSpan = histSpan10_95(histL, cgCnt);
     meanGa = cgaSum / cgCnt;
     goldWarmExcess = ((gWarmSum / cgCnt) / 500.0) * cgFrac;
   }
 
   const dualLobeG = cgBright <= cgBronze ? cgBright : cgBronze;
   const warmGate = smoothstep(meanGa, 0.5, 4.5);
-  const goldMetallic = clamp01(
+  out.goldMetallic = clamp01(
     smoothstep(cgFrac, 0.12, 0.34) *
       smoothstep(cgSpan, 22.0, 38.0) *
       (0.35 + 0.65 * warmGate) *
       (0.65 * smoothstep(dualLobeG, 0.025, 0.095) +
-        0.35 * smoothstep(cgBright, 0.04, 0.16) * smoothstep(m.borderSpec, 24.0, 44.0))
+        0.35 * smoothstep(cgBright, 0.04, 0.16) * smoothstep(borderSpec, 24.0, 44.0))
   );
+  out.goldWarmExcess = goldWarmExcess;
+}
 
-  // 2. Cool/Neutral Silver Metallic BRDF on card interior y=[3..85), x=[3..61)
-  let ivCnt = 0;
+// Cool/Neutral Silver Metallic BRDF on card interior y=[3..85), x=[3..61)
+function computeSilverBrdf(ivCnt, goldMetallic, out) {
+  const W = WORK_W;
+  const L = SCRATCH_L;
+  const a = SCRATCH_A;
+  const b = SCRATCH_B;
+  const flags = SCRATCH_FLAGS;
+  const histL = SCRATCH_HIST_L;
+
+  histL.fill(0);
   let sCnt = 0;
   let sBrightCnt = 0;
   let sDarkCnt = 0;
   let sGradSum = 0.0;
-  const silvLHist = new Int32Array(100);
 
-  for (let y = 3; y < 85; y++) {
-    const row = y * W;
-    for (let x = 3; x < 61; x++) {
-      const idx = row + x;
-      if (glare[idx]) continue;
-      ivCnt++;
-      if (df16[idx] * 100 > mx16[idx] * 17) continue;
-      const av = a[idx];
-      const bv = b[idx];
-      if (av * av + bv * bv > 196.0 || bv > 7.0) continue;
-      const lv = L[idx];
-      if (lv < 22.0 || lv > 93.0) continue;
-      sCnt++;
-      if (lv >= 65.0) sBrightCnt++;
-      if (lv <= 46.0) sDarkCnt++;
-      sGradSum += gradL[idx];
-      let lb = Math.floor(lv);
-      if (lb < 0) lb = 0;
-      else if (lb > 99) lb = 99;
-      silvLHist[lb]++;
+  if (ivCnt > 0) {
+    for (let y = 3; y < 85; y++) {
+      const row = y * W;
+      for (let x = 3; x < 61; x++) {
+        const idx = row + x;
+        if ((flags[idx] & FLAG_SILV_MASK) !== FLAG_SILV_SAT) continue;
+        const bv = b[idx];
+        if (bv > SILV_B_MAX) continue;
+        const av = a[idx];
+        if (av * av + bv * bv > SILV_CHROMA_SQ_MAX) continue;
+        const lv = L[idx];
+        if (lv < SILV_L_MIN || lv > SILV_L_MAX) continue;
+        sCnt++;
+        if (lv >= SILV_BRIGHT_L) sBrightCnt++;
+        if (lv <= SILV_DARK_L) sDarkCnt++;
+        const gx = L[idx + 1] - L[idx - 1];
+        const gy = L[idx + W] - L[idx - W];
+        sGradSum += GRAD_HALF * Math.sqrt(gx * gx + gy * gy);
+        let lb = lv | 0;
+        if (lb > 99) lb = 99;
+        histL[lb]++;
+      }
     }
   }
 
@@ -763,8 +1482,7 @@ export function classifyFoil(rawImageData, referenceImageData = null) {
   let silvGradL = 0.0;
   if (sCnt >= 25 && ivCnt > 0) {
     silvFrac = sCnt / ivCnt;
-    const [sq10, sq95] = histQuantiles2(silvLHist, sCnt, 0.10, 0.95);
-    silvSpan = sq95 - sq10;
+    silvSpan = histSpan10_95(histL, sCnt);
     silvBright = sBrightCnt / sCnt;
     silvDark = sDarkCnt / sCnt;
     silvGradL = sGradSum / sCnt;
@@ -774,12 +1492,45 @@ export function classifyFoil(rawImageData, referenceImageData = null) {
     0.50 * smoothstep(silvBright <= silvDark ? silvBright : silvDark, 0.06, 0.26) +
     0.30 * smoothstep(silvBright, 0.12, 0.42) +
     0.20 * smoothstep(silvGradL, 3.0, 8.0);
-  const silverMetallic = clamp01(
+  out.silverSheen = silverSheen;
+  out.silverMetallic = clamp01(
     smoothstep(silvFrac, 0.20, 0.52) *
       smoothstep(silvSpan, 24.0, 46.0) *
       silverSheen *
       (1.0 - 0.85 * goldMetallic)
   );
+}
+
+/**
+ * Classify foil/holo/reverse-holo/metallic finish on a straightened card image.
+ *
+ * 100% deterministic zero-weight mirror of `ml/foil_detector.py` `classify_foil()`.
+ */
+export function classifyFoil(rawImageData, referenceImageData = null) {
+  const hasSrc = sourceToRgbBuffer(rawImageData, _srcBuf);
+  const usedRef =
+    referenceImageData !== null &&
+    referenceImageData !== undefined &&
+    sourceToRgbBuffer(referenceImageData, _refBuf);
+  if (!hasSrc) {
+    _srcBuf.data = null;
+    _refBuf.data = null;
+    return neutralResult(usedRef);
+  }
+
+  const m = extractRegionFeatures(_srcBuf, _featMain);
+
+  const artSpecRatio = m.artLSpan / Math.max(8.0, m.borderSpec);
+  const bodySpecRatio = m.bodyLSpan / Math.max(8.0, m.artLSpan);
+
+  // 1. Warm Gold Metallic BRDF & 2. Cool/Neutral Silver Metallic BRDF
+  computeGoldBrdf(m.hasGlare, m.borderSpec, _goldOut);
+  const goldMetallic = _goldOut.goldMetallic;
+  const goldWarmExcess = _goldOut.goldWarmExcess;
+
+  computeSilverBrdf(INTERIOR_N - m.glareInSum, goldMetallic, _silvOut);
+  const silverMetallic = _silvOut.silverMetallic;
+  const silverSheen = _silvOut.silverSheen;
 
   // 3. Body & Art Foil Signals
   const bSpk = smoothstep(m.bodySparkle, 0.0040, 0.021);
@@ -809,10 +1560,9 @@ export function classifyFoil(rawImageData, referenceImageData = null) {
   const aSpec = smoothstep(artSpecRatio, 1.20, 2.60);
   let artFoil = 0.37 * aSpk + 0.23 * aSpkH + 0.14 * aCgl + 0.14 * aRbw + 0.12 * aSpec;
 
-  // Optional clean-reference foil excess comparison
-  if (usedRef && refBuf) {
-    const refU8 = resampleWorkU8(refBuf);
-    const mr = extractRegionFeatures(refU8.r8, refU8.g8, refU8.b8);
+  // Optional clean-reference foil excess comparison (safely reuses scratch TypedArrays)
+  if (usedRef) {
+    const mr = extractRegionFeatures(_refBuf, _featRef);
     const exASpk = Math.max(0.0, m.artSparkle - 0.80 * mr.artSparkle);
     const exASpkH = Math.max(0.0, m.artSparkleHi - 0.80 * mr.artSparkleHi);
     const exASpan = Math.max(0.0, m.artLSpan - 0.85 * mr.artLSpan);
@@ -836,6 +1586,10 @@ export function classifyFoil(rawImageData, referenceImageData = null) {
     artFoil = 0.30 * artFoil + 0.70 * artRefFoil;
     bodyFoil = 0.30 * bodyFoil + 0.70 * bodyRefFoil;
   }
+
+  // Release references to caller pixel buffers so GC can collect caller ImageData
+  _srcBuf.data = null;
+  _refBuf.data = null;
 
   // Art-box holo corroboration
   const glareCue =

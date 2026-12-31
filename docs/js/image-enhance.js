@@ -5,6 +5,14 @@
  *   - measureImageQuality(canvas)
  *   - enhanceForRecognition(canvas, quality = null, options = {})
  *   - enhanceStripForOcr(canvas, invert = false)
+ *   - fuseBurstFrames(frames, metricsList = null, options = {})
+ *
+ * Performance architecture:
+ *   - Persistent internal scratch canvases (all acquired with { willReadFrequently: true })
+ *     and grow-only typed-array scratch pools avoid per-call allocation & GC churn while
+ *     never aliasing caller-returned canvases or ImageData.
+ *   - Precomputed glare soft-knee LUTs & reusable 256-entry Uint32Array/Uint8Array/Float32Array
+ *     histograms/LUTs turn exposure, white-balance, and glare clamping into single-pass lookups.
  */
 
 export const QUALITY_THRESHOLDS = Object.freeze({
@@ -29,35 +37,168 @@ const NOISE_C_RAW = 20.0;
 const NOISE_C_SM = 0.408;
 const NOISE_C_TEN = 0.344;
 const NOISE_RATIO_GUARD = 10.0;
+const NOISE_DENOM = NOISE_C_RAW - NOISE_RATIO_GUARD * NOISE_C_SM;
 
-function toSourceCanvas(source) {
-  if (typeof HTMLCanvasElement !== 'undefined' && source instanceof HTMLCanvasElement) {
-    return source;
+// Hoisted log-scale sharpness calibration constants
+const LOG1P_LAP_LO = Math.log1p(1.2);
+const LOG1P_LAP_SPAN = Math.log1p(140.0) - LOG1P_LAP_LO;
+const LOG1P_TEN_LO = Math.log1p(20.0);
+const LOG1P_TEN_SPAN = Math.log1p(450.0) - LOG1P_TEN_LO;
+
+// Hoisted glare & arithmetic constants (powers-of-2 reciprocals are bit-exact in IEEE-754)
+const GLARE_PIXEL_MIN = QUALITY_THRESHOLDS.glarePixelMin;
+const GLARE_KNEE_START = QUALITY_THRESHOLDS.glareKneeStart;
+const GLARE_KNEE_SPAN = QUALITY_THRESHOLDS.glareKneeCeiling - GLARE_KNEE_START; // 8.0
+const INV_GLARE_KNEE_SPAN = 1.0 / GLARE_KNEE_SPAN; // 0.125 (exact)
+const INV_16 = 1.0 / 16.0; // 0.0625 (exact)
+const INV_3 = 1.0 / 3.0;
+
+// Precomputed 256-entry glare soft-knee LUTs (float32 for chained math / deblur, uint8 for direct remap)
+const GLARE_KNEE_LUT_F32 = new Float32Array(256);
+const GLARE_KNEE_LUT_U8 = new Uint8Array(256);
+for (let v = 0; v < 256; v++) {
+  const kv = v <= GLARE_KNEE_START
+    ? v
+    : GLARE_KNEE_START + GLARE_KNEE_SPAN * (1.0 - Math.exp(-(v - GLARE_KNEE_START) * INV_GLARE_KNEE_SPAN));
+  GLARE_KNEE_LUT_F32[v] = kv;
+  const rounded = Math.round(GLARE_KNEE_LUT_F32[v]);
+  GLARE_KNEE_LUT_U8[v] = rounded < 0 ? 0 : (rounded > 255 ? 255 : rounded);
+}
+
+// Persistent internal scratch canvases (never returned to callers; always willReadFrequently: true)
+const _scratchCanvases = {
+  measure: { canvas: null, ctx: null },
+  src: { canvas: null, ctx: null },
+};
+
+function getScratchCanvasSlot(slotName, w, h) {
+  const slot = _scratchCanvases[slotName];
+  const cw = Math.max(1, w);
+  const ch = Math.max(1, h);
+  if (!slot.canvas) {
+    slot.canvas = document.createElement('canvas');
+    slot.canvas.width = cw;
+    slot.canvas.height = ch;
+    slot.ctx = slot.canvas.getContext('2d', { willReadFrequently: true });
+  } else if (slot.canvas.width !== cw || slot.canvas.height !== ch) {
+    slot.canvas.width = cw;
+    slot.canvas.height = ch;
+  } else {
+    slot.ctx.clearRect(0, 0, cw, ch);
   }
-  if (source && typeof source.getContext === 'function' && typeof source.width === 'number') {
-    return source;
-  }
-  const w = source?.naturalWidth || source?.videoWidth || source?.width || 0;
-  const h = source?.naturalHeight || source?.videoHeight || source?.height || 0;
+  return slot;
+}
+
+function createOwnedCanvas(w, h) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, w);
   canvas.height = Math.max(1, h);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  return { canvas, ctx };
+}
+
+function isCanvasLike(source) {
+  if (typeof HTMLCanvasElement !== 'undefined' && source instanceof HTMLCanvasElement) {
+    return true;
+  }
+  return Boolean(source && typeof source.getContext === 'function' && typeof source.width === 'number');
+}
+
+function toOwnedSourceCanvas(source) {
+  if (isCanvasLike(source)) {
+    return source;
+  }
+  const w = source?.naturalWidth || source?.videoWidth || source?.width || 0;
+  const h = source?.naturalHeight || source?.videoHeight || source?.height || 0;
+  const { canvas, ctx } = createOwnedCanvas(w, h);
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
 
-function boxBlur3Float(arr, w, h) {
-  const tmp = new Float32Array(w * h);
-  const out = new Float32Array(w * h);
+// Grow-only named typed-array scratch pools returning exact-length views (zero per-call GC churn)
+const _f32Pool = Object.create(null);
+const _f64Pool = Object.create(null);
+const _u8Pool = Object.create(null);
+const _i32Pool = Object.create(null);
+
+function getF32(name, len) {
+  let buf = _f32Pool[name];
+  if (!buf || buf.length < len) {
+    buf = new Float32Array(len);
+    _f32Pool[name] = buf;
+  }
+  return buf.length === len ? buf : buf.subarray(0, len);
+}
+
+function getF64(name, len) {
+  let buf = _f64Pool[name];
+  if (!buf || buf.length < len) {
+    buf = new Float64Array(len);
+    _f64Pool[name] = buf;
+  }
+  return buf.length === len ? buf : buf.subarray(0, len);
+}
+
+function getU8(name, len) {
+  let buf = _u8Pool[name];
+  if (!buf || buf.length < len) {
+    buf = new Uint8Array(len);
+    _u8Pool[name] = buf;
+  }
+  return buf.length === len ? buf : buf.subarray(0, len);
+}
+
+function getI32(name, len) {
+  let buf = _i32Pool[name];
+  if (!buf || buf.length < len) {
+    buf = new Int32Array(len);
+    _i32Pool[name] = buf;
+  }
+  return buf.length === len ? buf : buf.subarray(0, len);
+}
+
+// Persistent 256-bin histograms, percentile scratch output, and per-channel enhancement LUTs
+const _histR = new Uint32Array(256);
+const _histG = new Uint32Array(256);
+const _histB = new Uint32Array(256);
+const _hist1 = new Uint32Array(256);
+const _pctOut = new Float64Array(3); // [lo, hi, sum]
+
+const _lutRF32 = new Float32Array(256);
+const _lutGF32 = new Float32Array(256);
+const _lutBF32 = new Float32Array(256);
+const _lutRU8 = new Uint8Array(256);
+const _lutGU8 = new Uint8Array(256);
+const _lutBU8 = new Uint8Array(256);
+
+function boxBlur3HorizInto(arr, w, h, tmp) {
+  if (w <= 0 || h <= 0) return;
+  if (w === 1) {
+    for (let y = 0; y < h; y++) tmp[y] = arr[y];
+    return;
+  }
+  const wM1 = w - 1;
   for (let y = 0; y < h; y++) {
     const row = y * w;
-    for (let x = 0; x < w; x++) {
-      const xm = x > 0 ? x - 1 : 0;
-      const xp = x + 1 < w ? x + 1 : w - 1;
-      tmp[row + x] = 0.25 * arr[row + xm] + 0.5 * arr[row + x] + 0.25 * arr[row + xp];
+    const rowEnd = row + wM1;
+    let a = arr[row];
+    let b = arr[row + 1];
+    tmp[row] = 0.25 * a + 0.5 * a + 0.25 * b;
+    for (let i = row + 1; i < rowEnd; i++) {
+      const c = arr[i + 1];
+      tmp[i] = 0.25 * a + 0.5 * b + 0.25 * c;
+      a = b;
+      b = c;
     }
+    tmp[rowEnd] = 0.25 * a + 0.5 * b + 0.25 * b;
   }
+}
+
+function boxBlur3FloatInto(arr, w, h, tmpKey, outKey) {
+  const n = w * h;
+  const tmp = getF32(tmpKey, n);
+  const out = getF32(outKey, n);
+  boxBlur3HorizInto(arr, w, h, tmp);
   for (let y = 0; y < h; y++) {
     const ym = (y > 0 ? y - 1 : 0) * w;
     const yc = y * w;
@@ -69,60 +210,76 @@ function boxBlur3Float(arr, w, h) {
   return out;
 }
 
-function histPercentilesRgbaChannel(rgba, pixelCount, channelOffset, lowPct, highPct) {
-  const hist = new Uint32Array(256);
-  for (let i = 0, p = channelOffset; i < pixelCount; i++, p += 4) {
-    hist[rgba[p]]++;
+function unsharpMask3FloatInPlace(arr, w, h, amount, tmpKey) {
+  const n = w * h;
+  if (n <= 0) return;
+  const tmp = getF32(tmpKey, n);
+  boxBlur3HorizInto(arr, w, h, tmp);
+  for (let y = 0; y < h; y++) {
+    const ym = (y > 0 ? y - 1 : 0) * w;
+    const yc = y * w;
+    const yp = (y + 1 < h ? y + 1 : h - 1) * w;
+    for (let x = 0; x < w; x++) {
+      const idx = yc + x;
+      const bVal = Math.fround(0.25 * tmp[ym + x] + 0.5 * tmp[yc + x] + 0.25 * tmp[yp + x]);
+      const v = arr[idx];
+      arr[idx] = v + amount * (v - bVal);
+    }
+  }
+}
+
+function histPercentilesAndSumInto(hist, pixelCount, lowPct, highPct, out) {
+  const lowTarget = (lowPct / 100) * pixelCount;
+  const highTarget = (highPct / 100) * pixelCount;
+  let acc = 0;
+  let lo = 0;
+  let hi = 255;
+  let foundLo = false;
+  let foundHi = false;
+  let sum = 0;
+  for (let i = 0; i < 256; i++) {
+    const c = hist[i];
+    sum += i * c;
+    acc += c;
+    if (!foundLo && acc >= lowTarget) {
+      lo = i;
+      foundLo = true;
+    }
+    if (!foundHi && acc >= highTarget) {
+      hi = i;
+      foundHi = true;
+    }
+  }
+  out[0] = lo;
+  out[1] = hi;
+  out[2] = sum;
+}
+
+function histPercentilesInto(hist, pixelCount, lowPct, highPct, out) {
+  if (pixelCount <= 0) {
+    out[0] = 0;
+    out[1] = 255;
+    return;
   }
   const lowTarget = (lowPct / 100) * pixelCount;
   const highTarget = (highPct / 100) * pixelCount;
   let acc = 0;
   let lo = 0;
-  for (let i = 0; i < 256; i++) {
-    acc += hist[i];
-    if (acc >= lowTarget) {
-      lo = i;
-      break;
-    }
-  }
-  acc = 0;
   let hi = 255;
+  let foundLo = false;
   for (let i = 0; i < 256; i++) {
     acc += hist[i];
+    if (!foundLo && acc >= lowTarget) {
+      lo = i;
+      foundLo = true;
+    }
     if (acc >= highTarget) {
       hi = i;
       break;
     }
   }
-  return [lo, hi];
-}
-
-function histPercentilesU8(arr, lowPct, highPct) {
-  const n = arr.length;
-  if (n <= 0) return [0, 255];
-  const hist = new Uint32Array(256);
-  for (let i = 0; i < n; i++) hist[arr[i]]++;
-  const lowTarget = (lowPct / 100) * n;
-  const highTarget = (highPct / 100) * n;
-  let acc = 0;
-  let lo = 0;
-  for (let i = 0; i < 256; i++) {
-    acc += hist[i];
-    if (acc >= lowTarget) {
-      lo = i;
-      break;
-    }
-  }
-  acc = 0;
-  let hi = 255;
-  for (let i = 0; i < 256; i++) {
-    acc += hist[i];
-    if (acc >= highTarget) {
-      hi = i;
-      break;
-    }
-  }
-  return [lo, hi];
+  out[0] = lo;
+  out[1] = hi;
 }
 
 function buildAdvice(isSeverelyBlurry, isBlurry, hasHeavyGlare, isDark) {
@@ -150,8 +307,8 @@ function measureQualityFromRgba(rgba, w, h) {
     };
   }
 
-  const luma = new Float32Array(n);
-  const glareThr = QUALITY_THRESHOLDS.glarePixelMin;
+  const luma = getF32('mqLuma', n);
+  const glareThr = GLARE_PIXEL_MIN;
   let glareCount = 0;
   let lumaSum = 0;
   for (let i = 0, p = 0; i < n; i++, p += 4) {
@@ -161,50 +318,68 @@ function measureQualityFromRgba(rgba, w, h) {
     const lv = 0.299 * r + 0.587 * g + 0.114 * b;
     luma[i] = lv;
     lumaSum += lv;
-    if (r > glareThr && g > glareThr && b > glareThr) glareCount++;
+    glareCount += ((glareThr - r) & (glareThr - g) & (glareThr - b)) >>> 31;
   }
 
+  const yEnd = h - 1;
+  const xEnd = w - 1;
   const innerCount = (w - 2) * (h - 2);
 
-  // 1. Raw 4-neighbor Laplacian variance
+  // 1. Raw 4-neighbor Laplacian variance (sliding horizontal registers)
   let lapSum = 0;
   let lapSqSum = 0;
-  for (let y = 1; y < h - 1; y++) {
+  for (let y = 1; y < yEnd; y++) {
     const row = y * w;
-    for (let x = 1; x < w - 1; x++) {
-      const idx = row + x;
-      const lap = -4 * luma[idx] + luma[idx - w] + luma[idx + w] + luma[idx - 1] + luma[idx + 1];
+    const rowEnd = row + xEnd;
+    let left = luma[row];
+    let center = luma[row + 1];
+    for (let idx = row + 1; idx < rowEnd; idx++) {
+      const right = luma[idx + 1];
+      const lap = -4 * center + luma[idx - w] + luma[idx + w] + left + right;
       lapSum += lap;
       lapSqSum += lap * lap;
+      left = center;
+      center = right;
     }
   }
   const lapMean = lapSum / innerCount;
   const lapVar = Math.max(0, lapSqSum / innerCount - lapMean * lapMean);
 
-  // 2. 3x3 smoothed Laplacian + Sobel Tenengrad
-  const lumaS = boxBlur3Float(luma, w, h);
+  // 2. 3x3 smoothed Laplacian + Sobel Tenengrad (3x3 sliding window: 3 loads/px vs 17)
+  const lumaS = boxBlur3FloatInto(luma, w, h, 'mqBlurTmp', 'mqBlurOut');
   let lapSSum = 0;
   let lapSSqSum = 0;
   let tenSum = 0;
-  for (let y = 1; y < h - 1; y++) {
+  for (let y = 1; y < yEnd; y++) {
     const ym = (y - 1) * w;
     const yc = y * w;
     const yp = (y + 1) * w;
-    for (let x = 1; x < w - 1; x++) {
-      const xm = x - 1;
+    let tl = lumaS[ym];
+    let tc = lumaS[ym + 1];
+    let ml = lumaS[yc];
+    let mc = lumaS[yc + 1];
+    let bl = lumaS[yp];
+    let bc = lumaS[yp + 1];
+    for (let x = 1; x < xEnd; x++) {
       const xp = x + 1;
-      const lapS = -4 * lumaS[yc + x] + lumaS[ym + x] + lumaS[yp + x] + lumaS[yc + xm] + lumaS[yc + xp];
+      const tr = lumaS[ym + xp];
+      const mr = lumaS[yc + xp];
+      const br = lumaS[yp + xp];
+
+      const lapS = -4 * mc + tc + bc + ml + mr;
       lapSSum += lapS;
       lapSSqSum += lapS * lapS;
 
-      const gx =
-        -lumaS[ym + xm] + lumaS[ym + xp] -
-        2 * lumaS[yc + xm] + 2 * lumaS[yc + xp] -
-        lumaS[yp + xm] + lumaS[yp + xp];
-      const gy =
-        -lumaS[ym + xm] - 2 * lumaS[ym + x] - lumaS[ym + xp] +
-        lumaS[yp + xm] + 2 * lumaS[yp + x] + lumaS[yp + xp];
-      tenSum += (gx * gx + gy * gy) / 16.0;
+      const gx = -tl + tr - 2 * ml + 2 * mr - bl + br;
+      const gy = -tl - 2 * tc - tr + bl + 2 * bc + br;
+      tenSum += (gx * gx + gy * gy) * INV_16;
+
+      tl = tc;
+      tc = tr;
+      ml = mc;
+      mc = mr;
+      bl = bc;
+      bc = br;
     }
   }
   const lapSMean = lapSSum / innerCount;
@@ -212,19 +387,22 @@ function measureQualityFromRgba(rgba, w, h) {
   const tenRaw = tenSum / innerCount;
 
   // 3. White sensor-noise floor subtraction
-  const denom = NOISE_C_RAW - NOISE_RATIO_GUARD * NOISE_C_SM;
-  const noiseVar = Math.max(0, (lapVar - NOISE_RATIO_GUARD * lapSVar) / denom);
+  const noiseVar = Math.max(0, (lapVar - NOISE_RATIO_GUARD * lapSVar) / NOISE_DENOM);
   const lapClean = Math.max(0, lapSVar - NOISE_C_SM * noiseVar);
   const tenClean = Math.max(0, tenRaw - NOISE_C_TEN * noiseVar);
 
   // 4. Calibrated 0..100 sharpnessScore
-  let lapSub = (100.0 * (Math.log1p(lapClean) - Math.log1p(1.2))) / (Math.log1p(140.0) - Math.log1p(1.2));
-  lapSub = Math.max(0, Math.min(100, lapSub));
-  let tenSub = (100.0 * (Math.log1p(tenClean) - Math.log1p(20.0))) / (Math.log1p(450.0) - Math.log1p(20.0));
-  tenSub = Math.max(0, Math.min(100, tenSub));
+  let lapSub = (100.0 * (Math.log1p(lapClean) - LOG1P_LAP_LO)) / LOG1P_LAP_SPAN;
+  if (lapSub < 0) lapSub = 0;
+  else if (lapSub > 100) lapSub = 100;
+  let tenSub = (100.0 * (Math.log1p(tenClean) - LOG1P_TEN_LO)) / LOG1P_TEN_SPAN;
+  if (tenSub < 0) tenSub = 0;
+  else if (tenSub > 100) tenSub = 100;
 
   const lapEff = Math.min(lapSub, tenSub + 10.0);
-  const sharpnessScore = Math.max(0, Math.min(100, 0.72 * lapEff + 0.28 * tenSub));
+  let sharpnessScore = 0.72 * lapEff + 0.28 * tenSub;
+  if (sharpnessScore < 0) sharpnessScore = 0;
+  else if (sharpnessScore > 100) sharpnessScore = 100;
 
   const glareRatio = glareCount / n;
   const brightness = lumaSum / n;
@@ -264,33 +442,63 @@ export function measureImageQuality(source) {
     return measureQualityFromRgba(source.data, source.width, source.height);
   }
 
-  const srcCanvas = toSourceCanvas(source);
-  const w = srcCanvas.width;
-  const h = srcCanvas.height;
   const maxSide = QUALITY_THRESHOLDS.maxMeasureSide;
-  const scale = Math.min(1, maxSide / Math.max(w, h, 1));
+  if (isCanvasLike(source)) {
+    const w = source.width;
+    const h = source.height;
+    const scale = Math.min(1, maxSide / Math.max(w, h, 1));
+    if (scale < 1) {
+      const rw = Math.max(16, Math.round(w * scale));
+      const rh = Math.max(16, Math.round(h * scale));
+      const { ctx: wctx } = getScratchCanvasSlot('measure', rw, rh);
+      wctx.imageSmoothingEnabled = true;
+      wctx.imageSmoothingQuality = 'medium';
+      wctx.drawImage(source, 0, 0, rw, rh);
+      const rgba = wctx.getImageData(0, 0, rw, rh).data;
+      return measureQualityFromRgba(rgba, rw, rh);
+    }
+    const rgba = source
+      .getContext('2d', { willReadFrequently: true })
+      .getImageData(0, 0, w, h).data;
+    return measureQualityFromRgba(rgba, w, h);
+  }
 
-  let workCanvas = srcCanvas;
+  const w = Math.max(1, source?.naturalWidth || source?.videoWidth || source?.width || 0);
+  const h = Math.max(1, source?.naturalHeight || source?.videoHeight || source?.height || 0);
+  const scale = Math.min(1, maxSide / Math.max(w, h, 1));
+  const rw = scale < 1 ? Math.max(16, Math.round(w * scale)) : w;
+  const rh = scale < 1 ? Math.max(16, Math.round(h * scale)) : h;
+  const { ctx: wctx } = getScratchCanvasSlot('measure', rw, rh);
   if (scale < 1) {
-    workCanvas = document.createElement('canvas');
-    workCanvas.width = Math.max(16, Math.round(w * scale));
-    workCanvas.height = Math.max(16, Math.round(h * scale));
-    const wctx = workCanvas.getContext('2d', { willReadFrequently: true });
     wctx.imageSmoothingEnabled = true;
     wctx.imageSmoothingQuality = 'medium';
-    wctx.drawImage(srcCanvas, 0, 0, workCanvas.width, workCanvas.height);
   }
-  const rgba = workCanvas
-    .getContext('2d', { willReadFrequently: true })
-    .getImageData(0, 0, workCanvas.width, workCanvas.height).data;
-  return measureQualityFromRgba(rgba, workCanvas.width, workCanvas.height);
+  wctx.drawImage(source, 0, 0, rw, rh);
+  const rgba = wctx.getImageData(0, 0, rw, rh).data;
+  return measureQualityFromRgba(rgba, rw, rh);
 }
 
 function applyGlareSoftKneeValue(v) {
-  const knee = QUALITY_THRESHOLDS.glareKneeStart;
-  if (v <= knee) return v;
-  const span = QUALITY_THRESHOLDS.glareKneeCeiling - knee; // 8.0
-  return knee + span * (1.0 - Math.exp(-(v - knee) / span));
+  if (v <= GLARE_KNEE_START) return v;
+  return GLARE_KNEE_START + GLARE_KNEE_SPAN * (1.0 - Math.exp(-(v - GLARE_KNEE_START) * INV_GLARE_KNEE_SPAN));
+}
+
+function buildEnhanceChannelLut(p1, span, alpha, invAlpha, needGlare, lutF32, lutU8) {
+  for (let v = 0; v < 256; v++) {
+    const v0 = needGlare ? GLARE_KNEE_LUT_F32[v] : v;
+    let nr = (v0 - p1) / span;
+    if (nr < 0) nr = 0;
+    else if (nr > 1) nr = 1;
+    let rv = invAlpha * v0 + alpha * (4.0 + nr * 244.0);
+    if (needGlare) {
+      rv = applyGlareSoftKneeValue(rv);
+    }
+    lutF32[v] = rv;
+    if (lutU8) {
+      const rounded = Math.round(lutF32[v]);
+      lutU8[v] = rounded < 0 ? 0 : (rounded > 255 ? 255 : rounded);
+    }
+  }
 }
 
 /**
@@ -303,23 +511,66 @@ function applyGlareSoftKneeValue(v) {
  * @returns {HTMLCanvasElement}
  */
 export function enhanceForRecognition(source, quality = null, options = {}) {
-  const srcCanvas = toSourceCanvas(source);
-  const q = quality || measureImageQuality(srcCanvas);
   const deblurMild = typeof options === 'boolean' ? options : Boolean(options?.deblurMild);
+
+  let srcCanvas;
+  let srcCtx;
+  let fromScratch = false;
+  if (isCanvasLike(source)) {
+    srcCanvas = source;
+    srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+  } else {
+    const sw = Math.max(1, source?.naturalWidth || source?.videoWidth || source?.width || 0);
+    const sh = Math.max(1, source?.naturalHeight || source?.videoHeight || source?.height || 0);
+    const slot = getScratchCanvasSlot('src', sw, sh);
+    slot.ctx.drawImage(source, 0, 0, sw, sh);
+    srcCanvas = slot.canvas;
+    srcCtx = slot.ctx;
+    fromScratch = true;
+  }
 
   const w = srcCanvas.width;
   const h = srcCanvas.height;
   const n = w * h;
-  const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
   const imgData = srcCtx.getImageData(0, 0, w, h);
   const d = imgData.data;
+
+  // Reuse already-read RGBA when unscaled quality measurement matches maxMeasureSide
+  const q = quality || (
+    Math.max(w, h) <= QUALITY_THRESHOLDS.maxMeasureSide
+      ? measureQualityFromRgba(d, w, h)
+      : measureImageQuality(srcCanvas)
+  );
 
   const needGlare = Boolean(q.hasHeavyGlare || (q.glareRatio ?? 0) > QUALITY_THRESHOLDS.heavyGlareRatioMin);
   const needDark = Boolean(q.isDark || (q.brightness ?? 128) < QUALITY_THRESHOLDS.darkBrightnessMax);
 
-  const [p1R, p99R] = histPercentilesRgbaChannel(d, n, 0, 1, 99);
-  const [p1G, p99G] = histPercentilesRgbaChannel(d, n, 1, 1, 99);
-  const [p1B, p99B] = histPercentilesRgbaChannel(d, n, 2, 1, 99);
+  // Single-pass RGB histogram (replaces 3 separate channel scans + separate mean sum scan)
+  _histR.fill(0);
+  _histG.fill(0);
+  _histB.fill(0);
+  const byteLen = n << 2;
+  for (let p = 0; p < byteLen; p += 4) {
+    _histR[d[p]]++;
+    _histG[d[p + 1]]++;
+    _histB[d[p + 2]]++;
+  }
+
+  histPercentilesAndSumInto(_histR, n, 1, 99, _pctOut);
+  const p1R = _pctOut[0];
+  const p99R = _pctOut[1];
+  const sumR = _pctOut[2];
+
+  histPercentilesAndSumInto(_histG, n, 1, 99, _pctOut);
+  const p1G = _pctOut[0];
+  const p99G = _pctOut[1];
+  const sumG = _pctOut[2];
+
+  histPercentilesAndSumInto(_histB, n, 1, 99, _pctOut);
+  const p1B = _pctOut[0];
+  const p99B = _pctOut[1];
+  const sumB = _pctOut[2];
+
   const castDiff = Math.abs(p99R - p99B);
   const minP99 = Math.min(p99R, p99G, p99B);
   const rawNeedCast =
@@ -328,14 +579,6 @@ export function enhanceForRecognition(source, quality = null, options = {}) {
 
   // Gold/Yellow/Metallic guard: genuine warm gold/yellow card stock has high R & G
   // highlights with low B and strong warm excess ((R+G)/2 - B); do NOT stretch B toward silver!
-  let sumR = 0;
-  let sumG = 0;
-  let sumB = 0;
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
-    sumR += d[p];
-    sumG += d[p + 1];
-    sumB += d[p + 2];
-  }
   const warmExcess = n > 0 ? (((sumR + sumG) * 0.5 - sumB) / n) : 0.0;
   const isGoldPalette =
     p99R >= QUALITY_THRESHOLDS.goldP99RMin &&
@@ -345,106 +588,116 @@ export function enhanceForRecognition(source, quality = null, options = {}) {
   const needCast = rawNeedCast && !isGoldPalette;
 
   if (!needGlare && !needDark && !needCast && !deblurMild) {
-    return srcCanvas;
-  }
-
-  const rArr = new Float32Array(n);
-  const gArr = new Float32Array(n);
-  const bArr = new Float32Array(n);
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
-    rArr[i] = d[p];
-    gArr[i] = d[p + 1];
-    bArr[i] = d[p + 2];
-  }
-
-  // 1. Specular glare clamping (>232 -> smooth knee to 240)
-  if (needGlare) {
-    for (let i = 0; i < n; i++) {
-      rArr[i] = applyGlareSoftKneeValue(rArr[i]);
-      gArr[i] = applyGlareSoftKneeValue(gArr[i]);
-      bArr[i] = applyGlareSoftKneeValue(bArr[i]);
+    if (!fromScratch) {
+      return srcCanvas;
     }
+    const { canvas: outCanvas, ctx: outCtx } = createOwnedCanvas(w, h);
+    outCtx.putImageData(imgData, 0, 0);
+    return outCanvas;
   }
 
-  // 2. Gentle 1%..99% exposure / white-balance lift (blended 0.38..0.50):
-  //    - True non-gold lighting cast: per-channel R/G/B stretch
-  //    - Dim-room / dark card without true cast (or gold palette): uniform luminance-preserving
-  //      RGB scalar range scaling so hue ratios (R:G:B) stay intact
-  if (needDark || needCast) {
+  // Fast single-pass Uint8 LUT path for default recognition mode (no unsharp mask)
+  if (!deblurMild) {
+    if (!needDark && !needCast) {
+      // Glare clamping only -> precomputed module-level LUT
+      const lut = GLARE_KNEE_LUT_U8;
+      for (let p = 0; p < byteLen; p += 4) {
+        d[p] = lut[d[p]];
+        d[p + 1] = lut[d[p + 1]];
+        d[p + 2] = lut[d[p + 2]];
+        d[p + 3] = 255;
+      }
+    } else {
+      const alpha = needDark ? 0.50 : 0.38;
+      const invAlpha = 1.0 - alpha;
+
+      if (needCast) {
+        buildEnhanceChannelLut(p1R, Math.max(40.0, p99R - p1R), alpha, invAlpha, needGlare, _lutRF32, _lutRU8);
+        buildEnhanceChannelLut(p1G, Math.max(40.0, p99G - p1G), alpha, invAlpha, needGlare, _lutGF32, _lutGU8);
+        buildEnhanceChannelLut(p1B, Math.max(40.0, p99B - p1B), alpha, invAlpha, needGlare, _lutBF32, _lutBU8);
+        for (let p = 0; p < byteLen; p += 4) {
+          d[p] = _lutRU8[d[p]];
+          d[p + 1] = _lutGU8[d[p + 1]];
+          d[p + 2] = _lutBU8[d[p + 2]];
+          d[p + 3] = 255;
+        }
+      } else {
+        const uLo = Math.min(p1R, p1G, p1B);
+        const uHi = Math.max(p99R, p99G, p99B);
+        buildEnhanceChannelLut(uLo, Math.max(40.0, uHi - uLo), alpha, invAlpha, needGlare, _lutRF32, _lutRU8);
+        for (let p = 0; p < byteLen; p += 4) {
+          d[p] = _lutRU8[d[p]];
+          d[p + 1] = _lutRU8[d[p + 1]];
+          d[p + 2] = _lutRU8[d[p + 2]];
+          d[p + 3] = 255;
+        }
+      }
+    }
+
+    const { canvas: outCanvas, ctx: outCtx } = createOwnedCanvas(w, h);
+    outCtx.putImageData(imgData, 0, 0);
+    return outCanvas;
+  }
+
+  // Mild unsharp mask path (OCR strips only; never default for DINOv2)
+  const rArr = getF32('enhR', n);
+  const gArr = getF32('enhG', n);
+  const bArr = getF32('enhB', n);
+
+  if (!needGlare && !needDark && !needCast) {
+    for (let i = 0, p = 0; i < n; i++, p += 4) {
+      rArr[i] = d[p];
+      gArr[i] = d[p + 1];
+      bArr[i] = d[p + 2];
+    }
+  } else if (!needDark && !needCast) {
+    const lut = GLARE_KNEE_LUT_F32;
+    for (let i = 0, p = 0; i < n; i++, p += 4) {
+      rArr[i] = lut[d[p]];
+      gArr[i] = lut[d[p + 1]];
+      bArr[i] = lut[d[p + 2]];
+    }
+  } else {
     const alpha = needDark ? 0.50 : 0.38;
     const invAlpha = 1.0 - alpha;
 
     if (needCast) {
-      const spanR = Math.max(40.0, p99R - p1R);
-      const spanG = Math.max(40.0, p99G - p1G);
-      const spanB = Math.max(40.0, p99B - p1B);
-
-      for (let i = 0; i < n; i++) {
-        const nr = Math.max(0, Math.min(1, (rArr[i] - p1R) / spanR));
-        const ng = Math.max(0, Math.min(1, (gArr[i] - p1G) / spanG));
-        const nb = Math.max(0, Math.min(1, (bArr[i] - p1B) / spanB));
-        let rv = invAlpha * rArr[i] + alpha * (4.0 + nr * 244.0);
-        let gv = invAlpha * gArr[i] + alpha * (4.0 + ng * 244.0);
-        let bv = invAlpha * bArr[i] + alpha * (4.0 + nb * 244.0);
-        if (needGlare) {
-          rv = applyGlareSoftKneeValue(rv);
-          gv = applyGlareSoftKneeValue(gv);
-          bv = applyGlareSoftKneeValue(bv);
-        }
-        rArr[i] = rv;
-        gArr[i] = gv;
-        bArr[i] = bv;
+      buildEnhanceChannelLut(p1R, Math.max(40.0, p99R - p1R), alpha, invAlpha, needGlare, _lutRF32, null);
+      buildEnhanceChannelLut(p1G, Math.max(40.0, p99G - p1G), alpha, invAlpha, needGlare, _lutGF32, null);
+      buildEnhanceChannelLut(p1B, Math.max(40.0, p99B - p1B), alpha, invAlpha, needGlare, _lutBF32, null);
+      for (let i = 0, p = 0; i < n; i++, p += 4) {
+        rArr[i] = _lutRF32[d[p]];
+        gArr[i] = _lutGF32[d[p + 1]];
+        bArr[i] = _lutBF32[d[p + 2]];
       }
     } else {
       const uLo = Math.min(p1R, p1G, p1B);
       const uHi = Math.max(p99R, p99G, p99B);
-      const uSpan = Math.max(40.0, uHi - uLo);
-
-      for (let i = 0; i < n; i++) {
-        const nr = Math.max(0, Math.min(1, (rArr[i] - uLo) / uSpan));
-        const ng = Math.max(0, Math.min(1, (gArr[i] - uLo) / uSpan));
-        const nb = Math.max(0, Math.min(1, (bArr[i] - uLo) / uSpan));
-        let rv = invAlpha * rArr[i] + alpha * (4.0 + nr * 244.0);
-        let gv = invAlpha * gArr[i] + alpha * (4.0 + ng * 244.0);
-        let bv = invAlpha * bArr[i] + alpha * (4.0 + nb * 244.0);
-        if (needGlare) {
-          rv = applyGlareSoftKneeValue(rv);
-          gv = applyGlareSoftKneeValue(gv);
-          bv = applyGlareSoftKneeValue(bv);
-        }
-        rArr[i] = rv;
-        gArr[i] = gv;
-        bArr[i] = bv;
+      buildEnhanceChannelLut(uLo, Math.max(40.0, uHi - uLo), alpha, invAlpha, needGlare, _lutRF32, null);
+      for (let i = 0, p = 0; i < n; i++, p += 4) {
+        rArr[i] = _lutRF32[d[p]];
+        gArr[i] = _lutRF32[d[p + 1]];
+        bArr[i] = _lutRF32[d[p + 2]];
       }
     }
   }
 
-  // 3. Optional mild unsharp mask (OCR strips only; never default for DINOv2)
-  if (deblurMild) {
-    const amount = 0.70;
-    const rBlur = boxBlur3Float(rArr, w, h);
-    const gBlur = boxBlur3Float(gArr, w, h);
-    const bBlur = boxBlur3Float(bArr, w, h);
-    for (let i = 0; i < n; i++) {
-      rArr[i] += amount * (rArr[i] - rBlur[i]);
-      gArr[i] += amount * (gArr[i] - gBlur[i]);
-      bArr[i] += amount * (bArr[i] - bBlur[i]);
-    }
+  unsharpMask3FloatInPlace(rArr, w, h, 0.70, 'blurTmp');
+  unsharpMask3FloatInPlace(gArr, w, h, 0.70, 'blurTmp');
+  unsharpMask3FloatInPlace(bArr, w, h, 0.70, 'blurTmp');
+
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const rv = Math.round(rArr[i]);
+    const gv = Math.round(gArr[i]);
+    const bv = Math.round(bArr[i]);
+    d[p] = rv < 0 ? 0 : (rv > 255 ? 255 : rv);
+    d[p + 1] = gv < 0 ? 0 : (gv > 255 ? 255 : gv);
+    d[p + 2] = bv < 0 ? 0 : (bv > 255 ? 255 : bv);
+    d[p + 3] = 255;
   }
 
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = w;
-  outCanvas.height = h;
-  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
-  const outData = outCtx.createImageData(w, h);
-  const od = outData.data;
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
-    od[p] = Math.max(0, Math.min(255, Math.round(rArr[i])));
-    od[p + 1] = Math.max(0, Math.min(255, Math.round(gArr[i])));
-    od[p + 2] = Math.max(0, Math.min(255, Math.round(bArr[i])));
-    od[p + 3] = 255;
-  }
-  outCtx.putImageData(outData, 0, 0);
+  const { canvas: outCanvas, ctx: outCtx } = createOwnedCanvas(w, h);
+  outCtx.putImageData(imgData, 0, 0);
   return outCanvas;
 }
 
@@ -457,49 +710,75 @@ export function enhanceForRecognition(source, quality = null, options = {}) {
  * @returns {HTMLCanvasElement}
  */
 export function enhanceStripForOcr(source, invert = false) {
-  const srcCanvas = toSourceCanvas(source);
+  let srcCanvas;
+  let srcCtx;
+  if (isCanvasLike(source)) {
+    srcCanvas = source;
+    srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+  } else {
+    const sw = Math.max(1, source?.naturalWidth || source?.videoWidth || source?.width || 0);
+    const sh = Math.max(1, source?.naturalHeight || source?.videoHeight || source?.height || 0);
+    const slot = getScratchCanvasSlot('src', sw, sh);
+    slot.ctx.drawImage(source, 0, 0, sw, sh);
+    srcCanvas = slot.canvas;
+    srcCtx = slot.ctx;
+  }
+
   const w = srcCanvas.width;
   const h = srcCanvas.height;
   const n = w * h;
-  const d = srcCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  const imgData = srcCtx.getImageData(0, 0, w, h);
+  const d = imgData.data;
 
-  const luma = new Float32Array(n);
-  const lumaU8 = new Uint8Array(n);
+  // Compute luma + accumulate 256-bin histogram directly in one pass (no intermediate Uint8Array)
+  const luma = getF32('ocrLuma', n);
+  _hist1.fill(0);
   for (let i = 0, p = 0; i < n; i++, p += 4) {
     const lv = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
     luma[i] = lv;
-    lumaU8[i] = Math.max(0, Math.min(255, Math.round(lv)));
+    const bin = Math.round(lv);
+    _hist1[bin < 0 ? 0 : (bin > 255 ? 255 : bin)]++;
   }
 
-  const [p2, p98] = histPercentilesU8(lumaU8, 2, 98);
+  histPercentilesInto(_hist1, n, 2, 98, _pctOut);
+  const p2 = _pctOut[0];
+  const p98 = _pctOut[1];
   const span = Math.max(16.0, p98 - p2);
   const invSpan = 255.0 / span;
-  const stretched = new Float32Array(n);
+
+  // Stretch in-place inside pooled luma buffer
   for (let i = 0; i < n; i++) {
     const s = (luma[i] - p2) * invSpan;
-    stretched[i] = s < 0 ? 0 : (s > 255 ? 255 : s);
+    luma[i] = s < 0 ? 0 : (s > 255 ? 255 : s);
   }
 
-  const blurred = boxBlur3Float(stretched, w, h);
+  // Horizontal blur pass into scratch tmp, then fuse vertical blur + unsharp + invert + RGBA write
+  const tmp = getF32('blurTmp', n);
+  boxBlur3HorizInto(luma, w, h, tmp);
 
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = w;
-  outCanvas.height = h;
-  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
-  const outImg = outCtx.createImageData(w, h);
-  const od = outImg.data;
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
-    let v = stretched[i] + 0.65 * (stretched[i] - blurred[i]);
-    if (v < 0) v = 0;
-    else if (v > 255) v = 255;
-    if (invert) v = 255 - v;
-    const vi = Math.round(v);
-    od[p] = vi;
-    od[p + 1] = vi;
-    od[p + 2] = vi;
-    od[p + 3] = 255;
+  for (let y = 0; y < h; y++) {
+    const ym = (y > 0 ? y - 1 : 0) * w;
+    const yc = y * w;
+    const yp = (y + 1 < h ? y + 1 : h - 1) * w;
+    for (let x = 0; x < w; x++) {
+      const idx = yc + x;
+      const s = luma[idx];
+      const bVal = Math.fround(0.25 * tmp[ym + x] + 0.5 * tmp[yc + x] + 0.25 * tmp[yp + x]);
+      let v = s + 0.65 * (s - bVal);
+      if (v < 0) v = 0;
+      else if (v > 255) v = 255;
+      if (invert) v = 255 - v;
+      const vi = Math.round(v);
+      const p = idx << 2;
+      d[p] = vi;
+      d[p + 1] = vi;
+      d[p + 2] = vi;
+      d[p + 3] = 255;
+    }
   }
-  outCtx.putImageData(outImg, 0, 0);
+
+  const { canvas: outCanvas, ctx: outCtx } = createOwnedCanvas(w, h);
+  outCtx.putImageData(imgData, 0, 0);
   return outCanvas;
 }
 
@@ -522,14 +801,13 @@ function burstFrameScore(m) {
   return (sharp + 0.5 * ten) * Math.max(0.2, 1.0 - 2.0 * glare);
 }
 
-function rgbaRoiToLumaFloat64(rgba, w, rx0, ry0, rw, rh) {
-  const out = new Float64Array(rw * rh);
+function rgbaRoiToLumaFloat64Into(rgba, w, rx0, ry0, rw, rh, out) {
   for (let y = 0; y < rh; y++) {
-    const srcRow = (ry0 + y) * w + rx0;
-    const dstRow = y * rw;
-    for (let x = 0; x < rw; x++) {
-      const p = (srcRow + x) << 2;
-      out[dstRow + x] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
+    let p = ((ry0 + y) * w + rx0) << 2;
+    let dst = y * rw;
+    const dstEnd = dst + rw;
+    for (; dst < dstEnd; dst++, p += 4) {
+      out[dst] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
     }
   }
   return out;
@@ -541,8 +819,10 @@ function alignTranslationNcc(
   const nPix = patchW * patchH;
   const nPixC = cw * ch;
   const stride = 2 * searchPad + 1;
-  const cacheVal = new Float64Array(stride * stride);
-  const cacheHit = new Uint8Array(stride * stride);
+  const cacheSize = stride * stride;
+  const cacheVal = getF64('bfNccVal', cacheSize);
+  const cacheHit = getU8('bfNccHit', cacheSize);
+  cacheHit.fill(0);
 
   const evalNccCoarse = (dxI, dyI) => {
     let sumF = 0;
@@ -551,13 +831,13 @@ function alignTranslationNcc(
     const xBase = px0 + dxI;
     const yBase = py0 + dyI;
     for (let cy = 0; cy < ch; cy++) {
-      const rRow = cy * cw;
-      const fRow = (yBase + (cy << 1)) * w + xBase;
-      for (let cx = 0; cx < cw; cx++) {
-        const fv = supLuma[fRow + (cx << 1)];
+      let rIdx = cy * cw;
+      const rEnd = rIdx + cw;
+      for (let fIdx = (yBase + (cy << 1)) * w + xBase; rIdx < rEnd; rIdx++, fIdx += 2) {
+        const fv = supLuma[fIdx];
         sumF += fv;
         sumF2 += fv * fv;
-        sumRF += refZmC[rRow + cx] * fv;
+        sumRF += refZmC[rIdx] * fv;
       }
     }
     const varF = Math.max(0, sumF2 - (sumF * sumF) / nPixC);
@@ -574,13 +854,13 @@ function alignTranslationNcc(
     const xBase = px0 + dxI;
     const yBase = py0 + dyI;
     for (let y = 0; y < patchH; y++) {
-      const rRow = y * patchW;
-      const fRow = (yBase + y) * w + xBase;
-      for (let x = 0; x < patchW; x++) {
-        const fv = supLuma[fRow + x];
+      let rIdx = y * patchW;
+      const rEnd = rIdx + patchW;
+      for (let fIdx = (yBase + y) * w + xBase; rIdx < rEnd; rIdx++, fIdx++) {
+        const fv = supLuma[fIdx];
         sumF += fv;
         sumF2 += fv * fv;
-        sumRF += refZm[rRow + x] * fv;
+        sumRF += refZm[rIdx] * fv;
       }
     }
     const varF = Math.max(0, sumF2 - (sumF * sumF) / nPix);
@@ -663,51 +943,71 @@ function alignTranslationNcc(
 function estimateAlignedMadStride2(refRgba, supRgba, w, h, dx, dy) {
   const maxX = w - 1;
   const maxY = h - 1;
-  const hist = new Uint32Array(256);
-  let total = 0;
+  if (maxX < 0 || maxY < 0) return 4.0;
 
-  for (let y = 0; y < h; y += 2) {
-    const sy = y + dy;
-    if (sy < 0 || sy > maxY) continue;
-    const y0 = Math.floor(sy);
+  let xStart = Math.ceil(-dx);
+  if (xStart < 0) xStart = 0;
+  if (xStart & 1) xStart++;
+  let xEnd = Math.floor(maxX - dx);
+  if (xEnd > maxX) xEnd = maxX;
+  if (xEnd & 1) xEnd--;
+
+  let yStart = Math.ceil(-dy);
+  if (yStart < 0) yStart = 0;
+  if (yStart & 1) yStart++;
+  let yEnd = Math.floor(maxY - dy);
+  if (yEnd > maxY) yEnd = maxY;
+  if (yEnd & 1) yEnd--;
+
+  if (xStart > xEnd || yStart > yEnd) return 4.0;
+
+  // Constant sub-pixel weights across the entire frame (dx, dy are exact 0.25 px steps)
+  const dxFloor = Math.floor(dx);
+  const dyFloor = Math.floor(dy);
+  const fx = dx - dxFloor;
+  const fy = dy - dyFloor;
+  const ix = 1 - fx;
+  const iy = 1 - fy;
+  const w00 = ix * iy;
+  const w10 = fx * iy;
+  const w01 = ix * fy;
+  const w11 = fx * fy;
+
+  const hist = _hist1;
+  hist.fill(0);
+  const xEndInt = (xEnd + dxFloor === maxX) ? xEnd - 2 : xEnd;
+  const x0Start4 = (xStart + dxFloor) << 2;
+  const xRefStart4 = xStart << 2;
+
+  for (let y = yStart; y <= yEnd; y += 2) {
+    const y0 = y + dyFloor;
     const y1 = y0 < maxY ? y0 + 1 : maxY;
-    const fy = sy - y0;
-    const iy = 1 - fy;
-    const row0 = y0 * w;
-    const row1 = y1 * w;
-    const refRow = y * w;
+    const row0_4 = (y0 * w) << 2;
+    const row1_4 = (y1 * w) << 2;
+    let p00 = row0_4 + x0Start4;
+    let p01 = row1_4 + x0Start4;
+    let rp = ((y * w) << 2) + xRefStart4;
 
-    for (let x = 0; x < w; x += 2) {
-      const sx = x + dx;
-      if (sx < 0 || sx > maxX) continue;
-      const x0 = Math.floor(sx);
-      const x1 = x0 < maxX ? x0 + 1 : maxX;
-      const fx = sx - x0;
-      const ix = 1 - fx;
-
-      const w00 = ix * iy;
-      const w10 = fx * iy;
-      const w01 = ix * fy;
-      const w11 = fx * fy;
-
-      const p00 = (row0 + x0) * 4;
-      const p10 = (row0 + x1) * 4;
-      const p01 = (row1 + x0) * 4;
-      const p11 = (row1 + x1) * 4;
-
-      const sr = w00 * supRgba[p00] + w10 * supRgba[p10] + w01 * supRgba[p01] + w11 * supRgba[p11];
-      const sg = w00 * supRgba[p00 + 1] + w10 * supRgba[p10 + 1] + w01 * supRgba[p01 + 1] + w11 * supRgba[p11 + 1];
-      const sb = w00 * supRgba[p00 + 2] + w10 * supRgba[p10 + 2] + w01 * supRgba[p01 + 2] + w11 * supRgba[p11 + 2];
-
-      const rp = (refRow + x) * 4;
+    for (let x = xStart; x <= xEndInt; x += 2, p00 += 8, p01 += 8, rp += 8) {
+      const sr = w00 * supRgba[p00] + w10 * supRgba[p00 + 4] + w01 * supRgba[p01] + w11 * supRgba[p01 + 4];
+      const sg = w00 * supRgba[p00 + 1] + w10 * supRgba[p00 + 5] + w01 * supRgba[p01 + 1] + w11 * supRgba[p01 + 5];
+      const sb = w00 * supRgba[p00 + 2] + w10 * supRgba[p00 + 6] + w01 * supRgba[p01 + 2] + w11 * supRgba[p01 + 6];
       const diff = (Math.abs(sr - refRgba[rp]) + Math.abs(sg - refRgba[rp + 1]) + Math.abs(sb - refRgba[rp + 2])) / 3.0;
-      const bin = diff < 0 ? 0 : (diff > 255 ? 255 : Math.floor(diff));
+      const bin = diff < 0 ? 0 : (diff > 255 ? 255 : (diff | 0));
       hist[bin]++;
-      total++;
+    }
+
+    if (xEndInt < xEnd) {
+      const sr = w00 * supRgba[p00] + w10 * supRgba[p00] + w01 * supRgba[p01] + w11 * supRgba[p01];
+      const sg = w00 * supRgba[p00 + 1] + w10 * supRgba[p00 + 1] + w01 * supRgba[p01 + 1] + w11 * supRgba[p01 + 1];
+      const sb = w00 * supRgba[p00 + 2] + w10 * supRgba[p00 + 2] + w01 * supRgba[p01 + 2] + w11 * supRgba[p01 + 2];
+      const diff = (Math.abs(sr - refRgba[rp]) + Math.abs(sg - refRgba[rp + 1]) + Math.abs(sb - refRgba[rp + 2])) / 3.0;
+      const bin = diff < 0 ? 0 : (diff > 255 ? 255 : (diff | 0));
+      hist[bin]++;
     }
   }
 
-  if (total <= 0) return 4.0;
+  const total = (((yEnd - yStart) >> 1) + 1) * (((xEnd - xStart) >> 1) + 1);
   const target = 0.5 * total;
   let acc = 0;
   for (let i = 0; i < 256; i++) {
@@ -767,7 +1067,7 @@ export function fuseBurstFrames(frames, metricsList = null, options = {}) {
   const outlierMadMult = Number(options.outlierMadMult ?? BURST_FUSION_DEFAULTS.outlierMadMult);
   const deconvAmount = Number(options.deconvAmount ?? BURST_FUSION_DEFAULTS.deconvAmount);
 
-  const canvases = frames.map((f) => toSourceCanvas(f));
+  const canvases = frames.map((f) => toOwnedSourceCanvas(f));
   const w = canvases[0].width;
   const h = canvases[0].height;
 
@@ -853,18 +1153,36 @@ export function fuseBurstFrames(frames, metricsList = null, options = {}) {
   const roiH = patchH + 2 * searchPad;
 
   const nPatch = patchW * patchH;
-  const refZm = new Float64Array(nPatch);
+  const refZm = getF64('bfRefZm', nPatch);
   let refMean = 0;
   for (let y = 0; y < patchH; y++) {
-    const srcRow = (py0 + y) * w + px0;
-    const dstRow = y * patchW;
-    for (let x = 0; x < patchW; x++) {
-      const p = (srcRow + x) << 2;
+    let p = ((py0 + y) * w + px0) << 2;
+    let dst = y * patchW;
+    const dstEnd = dst + patchW;
+    for (; dst < dstEnd; dst++, p += 4) {
       const v = 0.299 * refRgba[p] + 0.587 * refRgba[p + 1] + 0.114 * refRgba[p + 2];
-      refZm[dstRow + x] = v;
+      refZm[dst] = v;
       refMean += v;
     }
   }
+
+  // Extract coarse stride-2 reference patch directly from raw luma in refZm before zero-meaning
+  const cw = (patchW + 1) >> 1;
+  const ch = (patchH + 1) >> 1;
+  const nPatchC = cw * ch;
+  const refZmC = getF64('bfRefZmC', nPatchC);
+  let refMeanC = 0;
+  for (let cy = 0; cy < ch; cy++) {
+    let src = (cy << 1) * patchW;
+    let dst = cy * cw;
+    const dstEnd = dst + cw;
+    for (; dst < dstEnd; dst++, src += 2) {
+      const v = refZm[src];
+      refZmC[dst] = v;
+      refMeanC += v;
+    }
+  }
+
   refMean /= nPatch;
   let refNormSq = 0;
   for (let i = 0; i < nPatch; i++) {
@@ -874,21 +1192,6 @@ export function fuseBurstFrames(frames, metricsList = null, options = {}) {
   }
   const refNorm = Math.sqrt(refNormSq);
 
-  const cw = (patchW + 1) >> 1;
-  const ch = (patchH + 1) >> 1;
-  const nPatchC = cw * ch;
-  const refZmC = new Float64Array(nPatchC);
-  let refMeanC = 0;
-  for (let cy = 0; cy < ch; cy++) {
-    const srcRow = (py0 + (cy << 1)) * w + px0;
-    const dstRow = cy * cw;
-    for (let cx = 0; cx < cw; cx++) {
-      const p = (srcRow + (cx << 1)) << 2;
-      const v = 0.299 * refRgba[p] + 0.587 * refRgba[p + 1] + 0.114 * refRgba[p + 2];
-      refZmC[dstRow + cx] = v;
-      refMeanC += v;
-    }
-  }
   refMeanC /= nPatchC;
   let refNormCSq = 0;
   for (let i = 0; i < nPatchC; i++) {
@@ -929,11 +1232,12 @@ export function fuseBurstFrames(frames, metricsList = null, options = {}) {
   }];
   const acceptedSup = [];
   let framesRejected = dimRejected;
+  const supRoiLuma = getF64('bfSupRoi', roiW * roiH);
 
   for (let k = 1; k < selected.length; k++) {
     const item = selected[k];
     const supRgba = item.canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
-    const supRoiLuma = rgbaRoiToLumaFloat64(supRgba, w, roiX0, roiY0, roiW, roiH);
+    rgbaRoiToLumaFloat64Into(supRgba, w, roiX0, roiY0, roiW, roiH, supRoiLuma);
     const { dx, dy, ncc, within } = alignTranslationNcc(
       refZm, refNorm, refZmC, refNormC, cw, ch, supRoiLuma, roiW, searchPad, searchPad, patchW, patchH, maxShiftPx, searchPad
     );
@@ -996,96 +1300,98 @@ export function fuseBurstFrames(frames, metricsList = null, options = {}) {
   const scaleFactor = Math.round((outW / w) * 10000) / 10000;
   const outN = outW * outH;
 
-  const sxRef1D = new Float32Array(outW);
-  const syRef1D = new Float32Array(outH);
+  const sxRef1D = getF32('bfSxRef', outW);
+  const syRef1D = getF32('bfSyRef', outH);
   const stepX = w / outW;
   const stepY = h / outH;
   for (let ox = 0; ox < outW; ox++) sxRef1D[ox] = (ox + 0.5) * stepX - 0.5;
   for (let oy = 0; oy < outH; oy++) syRef1D[oy] = (oy + 0.5) * stepY - 0.5;
 
-  const refUpR = new Float32Array(outN);
-  const refUpG = new Float32Array(outN);
-  const refUpB = new Float32Array(outN);
-  const refIsGlare = new Uint8Array(outN);
-  const accR = new Float32Array(outN);
-  const accG = new Float32Array(outN);
-  const accB = new Float32Array(outN);
-  const accW = new Float32Array(outN);
+  // Interleaved [R, G, B, isGlare] and [accR, accG, accB, accW] keep all 4 lanes in 1 cache line
+  const refUp4 = getF32('bfRefUp4', outN << 2);
+  const acc4 = getF32('bfAcc4', outN << 2);
 
   const maxX = w - 1;
   const maxY = h - 1;
   const glareSpan = Math.max(1.0, 255.0 - glareThresh);
 
-  // Precompute 1D horizontal interpolation tables for the reference warp
-  const rx0 = new Int32Array(outW);
-  const rx1 = new Int32Array(outW);
-  const rfx = new Float32Array(outW);
-  const rix = new Float32Array(outW);
+  // Precompute 1D horizontal interpolation tables (pre-shifted by 4 bytes for RGBA offsets)
+  const x0Table = getI32('bfX0', outW);
+  const x1Table = getI32('bfX1', outW);
+  const fxTable = getF32('bfFx', outW);
+  const ixTable = getF32('bfIx', outW);
   for (let ox = 0; ox < outW; ox++) {
-    const sx = Math.max(0, Math.min(maxX, sxRef1D[ox]));
+    let sx = sxRef1D[ox];
+    if (sx < 0) sx = 0;
+    else if (sx > maxX) sx = maxX;
     const x0 = sx | 0;
-    rx0[ox] = x0;
-    rx1[ox] = x0 < maxX ? x0 + 1 : maxX;
+    x0Table[ox] = x0 << 2;
+    x1Table[ox] = (x0 < maxX ? x0 + 1 : maxX) << 2;
     const fx = sx - x0;
-    rfx[ox] = fx;
-    rix[ox] = 1 - fx;
+    fxTable[ox] = fx;
+    ixTable[ox] = 1 - fx;
   }
 
   for (let oy = 0; oy < outH; oy++) {
-    const sy = Math.max(0, Math.min(maxY, syRef1D[oy]));
+    let sy = syRef1D[oy];
+    if (sy < 0) sy = 0;
+    else if (sy > maxY) sy = maxY;
     const y0 = sy | 0;
     const y1 = y0 < maxY ? y0 + 1 : maxY;
     const fy = sy - y0;
     const iy = 1 - fy;
-    const row0 = y0 * w;
-    const row1 = y1 * w;
-    const outRow = oy * outW;
+    const row0_4 = (y0 * w) << 2;
+    const row1_4 = (y1 * w) << 2;
+    let oi4 = (oy * outW) << 2;
 
-    for (let ox = 0; ox < outW; ox++) {
-      const x0 = rx0[ox];
-      const x1 = rx1[ox];
-      const fx = rfx[ox];
-      const ix = rix[ox];
+    for (let ox = 0; ox < outW; ox++, oi4 += 4) {
+      const x0_4 = x0Table[ox];
+      const x1_4 = x1Table[ox];
+      const fx = fxTable[ox];
+      const ix = ixTable[ox];
 
       const w00 = ix * iy;
       const w10 = fx * iy;
       const w01 = ix * fy;
       const w11 = fx * fy;
 
-      const p00 = (row0 + x0) << 2;
-      const p10 = (row0 + x1) << 2;
-      const p01 = (row1 + x0) << 2;
-      const p11 = (row1 + x1) << 2;
+      const p00 = row0_4 + x0_4;
+      const p10 = row0_4 + x1_4;
+      const p01 = row1_4 + x0_4;
+      const p11 = row1_4 + x1_4;
 
       const r0 = w00 * refRgba[p00] + w10 * refRgba[p10] + w01 * refRgba[p01] + w11 * refRgba[p11];
       const g0 = w00 * refRgba[p00 + 1] + w10 * refRgba[p10 + 1] + w01 * refRgba[p01 + 1] + w11 * refRgba[p11 + 1];
       const b0 = w00 * refRgba[p00 + 2] + w10 * refRgba[p10 + 2] + w01 * refRgba[p01 + 2] + w11 * refRgba[p11 + 2];
 
-      const oi = outRow + ox;
-      refUpR[oi] = r0;
-      refUpG[oi] = g0;
-      refUpB[oi] = b0;
+      refUp4[oi4] = r0;
+      refUp4[oi4 + 1] = g0;
+      refUp4[oi4 + 2] = b0;
 
-      const minCh = r0 < g0 ? (r0 < b0 ? r0 : b0) : (g0 < b0 ? g0 : b0);
-      let wGlare = 1.0;
-      if (minCh > glareThresh) {
-        refIsGlare[oi] = 1;
-        wGlare = Math.max(0.08, 1.0 - 0.92 * ((minCh - glareThresh) / glareSpan));
+      if (r0 > glareThresh && g0 > glareThresh && b0 > glareThresh) {
+        const minCh = r0 < g0 ? (r0 < b0 ? r0 : b0) : (g0 < b0 ? g0 : b0);
+        const wGlare = Math.max(0.08, 1.0 - 0.92 * ((minCh - glareThresh) / glareSpan));
+        refUp4[oi4 + 3] = 1;
+        acc4[oi4] = r0 * wGlare;
+        acc4[oi4 + 1] = g0 * wGlare;
+        acc4[oi4 + 2] = b0 * wGlare;
+        acc4[oi4 + 3] = wGlare;
+      } else {
+        refUp4[oi4 + 3] = 0;
+        acc4[oi4] = r0;
+        acc4[oi4 + 1] = g0;
+        acc4[oi4 + 2] = b0;
+        acc4[oi4 + 3] = 1.0;
       }
-      accR[oi] = r0 * wGlare;
-      accG[oi] = g0 * wGlare;
-      accB[oi] = b0 * wGlare;
-      accW[oi] = wGlare;
     }
   }
 
-  const sx0Arr = new Int32Array(outW);
-  const sx1Arr = new Int32Array(outW);
-  const sfxArr = new Float32Array(outW);
-  const sixArr = new Float32Array(outW);
-
-  for (const sup of acceptedSup) {
-    const { rgba: supRgba, dx, dy, wFrame } = sup;
+  for (let sIdx = 0; sIdx < acceptedSup.length; sIdx++) {
+    const sup = acceptedSup[sIdx];
+    const supRgba = sup.rgba;
+    const dx = sup.dx;
+    const dy = sup.dy;
+    const wFrame = sup.wFrame;
     const madVal = estimateAlignedMadStride2(refRgba, supRgba, w, h, dx, dy);
     const thr = outlierMadMult * Math.max(4.0, madVal);
 
@@ -1098,11 +1404,11 @@ export function fuseBurstFrames(frames, metricsList = null, options = {}) {
         if (ox < oxStart) oxStart = ox;
         oxEnd = ox;
         const x0 = sx | 0;
-        sx0Arr[ox] = x0;
-        sx1Arr[ox] = x0 < maxX ? x0 + 1 : maxX;
+        x0Table[ox] = x0 << 2;
+        x1Table[ox] = (x0 < maxX ? x0 + 1 : maxX) << 2;
         const fx = sx - x0;
-        sfxArr[ox] = fx;
-        sixArr[ox] = 1 - fx;
+        fxTable[ox] = fx;
+        ixTable[ox] = 1 - fx;
       }
     }
     if (oxStart > oxEnd) continue;
@@ -1114,84 +1420,100 @@ export function fuseBurstFrames(frames, metricsList = null, options = {}) {
       const y1 = y0 < maxY ? y0 + 1 : maxY;
       const fy = sy - y0;
       const iy = 1 - fy;
-      const row0 = y0 * w;
-      const row1 = y1 * w;
-      const outRow = oy * outW;
+      const row0_4 = (y0 * w) << 2;
+      const row1_4 = (y1 * w) << 2;
+      let oi4 = (oy * outW + oxStart) << 2;
 
-      for (let ox = oxStart; ox <= oxEnd; ox++) {
-        const x0 = sx0Arr[ox];
-        const x1 = sx1Arr[ox];
-        const fx = sfxArr[ox];
-        const ix = sixArr[ox];
+      for (let ox = oxStart; ox <= oxEnd; ox++, oi4 += 4) {
+        const x0_4 = x0Table[ox];
+        const x1_4 = x1Table[ox];
+        const fx = fxTable[ox];
+        const ix = ixTable[ox];
 
         const w00 = ix * iy;
         const w10 = fx * iy;
         const w01 = ix * fy;
         const w11 = fx * fy;
 
-        const p00 = (row0 + x0) << 2;
-        const p10 = (row0 + x1) << 2;
-        const p01 = (row1 + x0) << 2;
-        const p11 = (row1 + x1) << 2;
+        const p00 = row0_4 + x0_4;
+        const p10 = row0_4 + x1_4;
+        const p01 = row1_4 + x0_4;
+        const p11 = row1_4 + x1_4;
 
         const sr = w00 * supRgba[p00] + w10 * supRgba[p10] + w01 * supRgba[p01] + w11 * supRgba[p11];
         const sg = w00 * supRgba[p00 + 1] + w10 * supRgba[p10 + 1] + w01 * supRgba[p01 + 1] + w11 * supRgba[p11 + 1];
         const sb = w00 * supRgba[p00 + 2] + w10 * supRgba[p10 + 2] + w01 * supRgba[p01 + 2] + w11 * supRgba[p11 + 2];
 
-        const oi = outRow + ox;
-        const minCh = sr < sg ? (sr < sb ? sr : sb) : (sg < sb ? sg : sb);
-        const supIsGlare = minCh > glareThresh;
-        const wGlare = supIsGlare
-          ? Math.max(0.08, 1.0 - 0.92 * ((minCh - glareThresh) / glareSpan))
-          : 1.0;
+        const dr = sr - refUp4[oi4];
+        const dg = sg - refUp4[oi4 + 1];
+        const db = sb - refUp4[oi4 + 2];
+        const diff = ((dr < 0 ? -dr : dr) + (dg < 0 ? -dg : dg) + (db < 0 ? -db : db)) * INV_3;
 
-        const diff = (Math.abs(sr - refUpR[oi]) + Math.abs(sg - refUpG[oi]) + Math.abs(sb - refUpB[oi])) * 0.3333333333333333;
-        let wOut = 1.0;
-        if (!(refIsGlare[oi] && !supIsGlare) && diff > thr) {
+        let wTot = wFrame;
+        if (sr > glareThresh && sg > glareThresh && sb > glareThresh) {
+          const minCh = sr < sg ? (sr < sb ? sr : sb) : (sg < sb ? sg : sb);
+          wTot *= Math.max(0.08, 1.0 - 0.92 * ((minCh - glareThresh) / glareSpan));
+          if (diff > thr) {
+            const ratio = thr / (diff > 1e-4 ? diff : 1e-4);
+            wTot *= ratio * ratio;
+          }
+        } else if (diff > thr && !refUp4[oi4 + 3]) {
           const ratio = thr / (diff > 1e-4 ? diff : 1e-4);
-          wOut = ratio * ratio;
+          wTot *= ratio * ratio;
         }
 
-        const wTot = wFrame * wGlare * wOut;
-        accR[oi] += sr * wTot;
-        accG[oi] += sg * wTot;
-        accB[oi] += sb * wTot;
-        accW[oi] += wTot;
+        acc4[oi4] += sr * wTot;
+        acc4[oi4 + 1] += sg * wTot;
+        acc4[oi4 + 2] += sb * wTot;
+        acc4[oi4 + 3] += wTot;
       }
     }
   }
 
-  for (let i = 0; i < outN; i++) {
-    const invW = 1.0 / Math.max(accW[i], 1e-6);
-    accR[i] *= invW;
-    accG[i] *= invW;
-    accB[i] *= invW;
-  }
+  const { canvas: outCanvas, ctx: outCtx } = createOwnedCanvas(outW, outH);
+  const outImg = outCtx.createImageData(outW, outH);
+  const od = outImg.data;
 
-  // 4. Gentle deterministic tent-filter deconvolution finish (only when upscaled with >=2 frames)
+  // 4. Normalize (+ gentle deterministic tent-filter deconvolution finish when upscaled with >=2 frames)
   if (deconvAmount > 0 && scaleFactor > 1.05) {
-    const rBlur = boxBlur3Float(accR, outW, outH);
-    const gBlur = boxBlur3Float(accG, outW, outH);
-    const bBlur = boxBlur3Float(accB, outW, outH);
-    for (let i = 0; i < outN; i++) {
-      accR[i] += deconvAmount * (accR[i] - rBlur[i]);
-      accG[i] += deconvAmount * (accG[i] - gBlur[i]);
-      accB[i] += deconvAmount * (accB[i] - bBlur[i]);
+    const accR = getF32('bfDeconvR', outN);
+    const accG = getF32('bfDeconvG', outN);
+    const accB = getF32('bfDeconvB', outN);
+    for (let i = 0, p = 0; i < outN; i++, p += 4) {
+      const aw = acc4[p + 3];
+      const invW = 1.0 / (aw > 1e-6 ? aw : 1e-6);
+      accR[i] = acc4[p] * invW;
+      accG[i] = acc4[p + 1] * invW;
+      accB[i] = acc4[p + 2] * invW;
+    }
+
+    unsharpMask3FloatInPlace(accR, outW, outH, deconvAmount, 'blurTmp');
+    unsharpMask3FloatInPlace(accG, outW, outH, deconvAmount, 'blurTmp');
+    unsharpMask3FloatInPlace(accB, outW, outH, deconvAmount, 'blurTmp');
+
+    for (let i = 0, p = 0; i < outN; i++, p += 4) {
+      const rv = Math.round(accR[i]);
+      const gv = Math.round(accG[i]);
+      const bv = Math.round(accB[i]);
+      od[p] = rv < 0 ? 0 : (rv > 255 ? 255 : rv);
+      od[p + 1] = gv < 0 ? 0 : (gv > 255 ? 255 : gv);
+      od[p + 2] = bv < 0 ? 0 : (bv > 255 ? 255 : bv);
+      od[p + 3] = 255;
+    }
+  } else {
+    for (let i = 0, p = 0; i < outN; i++, p += 4) {
+      const aw = acc4[p + 3];
+      const invW = 1.0 / (aw > 1e-6 ? aw : 1e-6);
+      const rv = Math.round(Math.fround(acc4[p] * invW));
+      const gv = Math.round(Math.fround(acc4[p + 1] * invW));
+      const bv = Math.round(Math.fround(acc4[p + 2] * invW));
+      od[p] = rv < 0 ? 0 : (rv > 255 ? 255 : rv);
+      od[p + 1] = gv < 0 ? 0 : (gv > 255 ? 255 : gv);
+      od[p + 2] = bv < 0 ? 0 : (bv > 255 ? 255 : bv);
+      od[p + 3] = 255;
     }
   }
 
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = outW;
-  outCanvas.height = outH;
-  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
-  const outImg = outCtx.createImageData(outW, outH);
-  const od = outImg.data;
-  for (let i = 0, p = 0; i < outN; i++, p += 4) {
-    od[p] = Math.max(0, Math.min(255, Math.round(accR[i])));
-    od[p + 1] = Math.max(0, Math.min(255, Math.round(accG[i])));
-    od[p + 2] = Math.max(0, Math.min(255, Math.round(accB[i])));
-    od[p + 3] = 255;
-  }
   outCtx.putImageData(outImg, 0, 0);
 
   return {

@@ -4,6 +4,8 @@
  * Optional JustTCG and Gemini API keys are stored strictly in localStorage (never exported).
  */
 
+import { DEFAULT_SETTINGS } from './portfolio.js';
+
 const DB_NAME = 'poke_scanner_pwa_v1';
 const DB_VERSION = 1;
 const STORES = {
@@ -17,6 +19,10 @@ const JUSTTCG_KEY_STORAGE = 'pokescanner_justtcg_api_key';
 const GEMINI_KEY_STORAGE = 'pokescanner_gemini_api_key';
 export const PRICE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const VALID_BASIS_MODES = new Set(['blendedAvg', 'blendedMedian', 'rangeMin', 'rangeMax']);
+const SNAPSHOT_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 let dbPromise = null;
 const memoryFallback = {
   portfolio: new Map(),
@@ -25,21 +31,182 @@ const memoryFallback = {
   settings: new Map(),
 };
 
+let memoryJustTcgKey = '';
+let justTcgKeyStorageFailed = false;
+let memoryGeminiKey = '';
+let geminiKeyStorageFailed = false;
+
+let settingsCacheGen = 0;
+let settingsCacheValid = false;
+let settingsCacheValue = null;
+let settingsCacheDefaults = null;
+let settingsCacheVersion = null;
+
+function cloneRecord(val) {
+  return val === undefined ? undefined : structuredClone(val);
+}
+
+function isPlainObject(val) {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const proto = Object.getPrototypeOf(val);
+  return proto === Object.prototype || proto === null;
+}
+
+function sanitizeQty(rawQty) {
+  if (rawQty === null || rawQty === undefined || rawQty === '' || typeof rawQty === 'boolean') {
+    return 1;
+  }
+  const n = Number(rawQty);
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(1, Math.trunc(n) || 1);
+}
+
+function sanitizeTtlMs(ttlMs) {
+  if (ttlMs === null || ttlMs === undefined || ttlMs === '' || typeof ttlMs === 'boolean') {
+    return PRICE_CACHE_TTL_MS;
+  }
+  const n = Number(ttlMs);
+  return Number.isFinite(n) && n >= 0 ? n : PRICE_CACHE_TTL_MS;
+}
+
+function sanitizeAddedAt(raw, fallbackIso) {
+  if (typeof raw === 'string' && raw.trim().length > 0 && !Number.isNaN(Date.parse(raw))) {
+    return raw;
+  }
+  return fallbackIso;
+}
+
+function normalizePortfolioRecord(item, now) {
+  const finish =
+    typeof item?.finish === 'string' && item.finish.trim().length > 0
+      ? item.finish.trim()
+      : 'holofoil';
+  const rawFinishes = Array.isArray(item?.availableFinishes)
+    ? item.availableFinishes
+        .filter((f) => typeof f === 'string' && f.trim().length > 0)
+        .map((f) => f.trim())
+    : [];
+  const availableFinishes = rawFinishes.length > 0 ? rawFinishes : [finish];
+  const uid =
+    typeof item?.uid === 'string' && item.uid.trim().length > 0
+      ? item.uid.trim()
+      : generateUid();
+  const cardId =
+    typeof item?.cardId === 'string'
+      ? item.cardId.trim()
+      : String(item?.cardId || '').trim();
+  const condition =
+    typeof item?.condition === 'string' && item.condition.trim().length > 0
+      ? item.condition.trim()
+      : 'NM';
+  const pricing =
+    item?.pricing && typeof item.pricing === 'object' && !Array.isArray(item.pricing)
+      ? item.pricing
+      : null;
+
+  return {
+    uid,
+    cardId,
+    name: String(item?.name || 'Unknown Card'),
+    localId: item?.localId == null ? '' : String(item.localId),
+    setId: item?.setId == null ? '' : String(item.setId),
+    setName: item?.setName == null ? '' : String(item.setName),
+    setOfficial: item?.setOfficial ?? null,
+    imageBase: item?.imageBase == null ? '' : String(item.imageBase),
+    finish,
+    availableFinishes,
+    condition,
+    qty: sanitizeQty(item?.qty),
+    notes: item?.notes == null ? '' : String(item.notes),
+    pricing,
+    addedAt: sanitizeAddedAt(item?.addedAt, now),
+    updatedAt: now,
+  };
+}
+
+function buildMergedPortfolioRecord(match, normalized, rawItem, now) {
+  const base = normalizePortfolioRecord(match, now);
+  const hasExplicitFinishes =
+    Array.isArray(rawItem?.availableFinishes) &&
+    rawItem.availableFinishes.some((f) => typeof f === 'string' && f.trim().length > 0);
+  return {
+    ...base,
+    qty: Math.max(1, base.qty + normalized.qty),
+    pricing: normalized.pricing || base.pricing,
+    availableFinishes: hasExplicitFinishes ? normalized.availableFinishes : base.availableFinishes,
+    updatedAt: now,
+  };
+}
+
+function sanitizeImportedSnapshot(snap, nowIso) {
+  if (!isPlainObject(snap)) return null;
+  if (typeof snap.date !== 'string' || !SNAPSHOT_DATE_RE.test(snap.date)) return null;
+
+  const parseFiniteField = (val, fallback) => {
+    if (val === undefined) return fallback;
+    if (val === null || val === '' || typeof val === 'boolean') return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  const marketTotal = parseFiniteField(snap.marketTotal, null);
+  const cashTotal = parseFiniteField(snap.cashTotal, 0);
+  const creditTotal = parseFiniteField(snap.creditTotal, 0);
+  const cardCount = parseFiniteField(snap.cardCount, 0);
+  const uniqueCount = parseFiniteField(snap.uniqueCount, 0);
+
+  if (
+    marketTotal === null ||
+    cashTotal === null ||
+    creditTotal === null ||
+    cardCount === null ||
+    uniqueCount === null
+  ) {
+    return null;
+  }
+
+  return {
+    date: snap.date,
+    marketTotal: Number(Math.max(0, marketTotal).toFixed(2)),
+    cashTotal: Number(Math.max(0, cashTotal).toFixed(2)),
+    creditTotal: Number(Math.max(0, creditTotal).toFixed(2)),
+    cardCount: Math.max(0, Math.trunc(cardCount)),
+    uniqueCount: Math.max(0, Math.trunc(uniqueCount)),
+    updatedAt: sanitizeAddedAt(snap.updatedAt, nowIso),
+  };
+}
+
+function invalidateSettingsCache() {
+  settingsCacheGen += 1;
+  settingsCacheValid = false;
+  settingsCacheValue = null;
+  settingsCacheDefaults = null;
+  settingsCacheVersion = null;
+}
+
 function openDB() {
   if (dbPromise) return dbPromise;
-  if (typeof indexedDB === 'undefined') {
-    dbPromise = Promise.resolve(null);
-    return dbPromise;
-  }
   dbPromise = new Promise((resolve) => {
     try {
+      if (typeof indexedDB === 'undefined') {
+        resolve(null);
+        return;
+      }
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = (ev) => {
         const db = ev.target.result;
+        const tx = ev.target.transaction;
+        let portfolioStore;
         if (!db.objectStoreNames.contains(STORES.PORTFOLIO)) {
-          const store = db.createObjectStore(STORES.PORTFOLIO, { keyPath: 'uid' });
-          store.createIndex('cardId', 'cardId', { unique: false });
-          store.createIndex('addedAt', 'addedAt', { unique: false });
+          portfolioStore = db.createObjectStore(STORES.PORTFOLIO, { keyPath: 'uid' });
+        } else {
+          portfolioStore = tx.objectStore(STORES.PORTFOLIO);
+        }
+        if (!portfolioStore.indexNames.contains('cardId')) {
+          portfolioStore.createIndex('cardId', 'cardId', { unique: false });
+        }
+        if (!portfolioStore.indexNames.contains('addedAt')) {
+          portfolioStore.createIndex('addedAt', 'addedAt', { unique: false });
         }
         if (!db.objectStoreNames.contains(STORES.PRICE_CACHE)) {
           db.createObjectStore(STORES.PRICE_CACHE, { keyPath: 'cardId' });
@@ -51,7 +218,24 @@ function openDB() {
           db.createObjectStore(STORES.SETTINGS, { keyPath: 'key' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onblocked = () => {
+        console.warn('[storage] IndexedDB open blocked by another connection.');
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {
+            // ignore close failure
+          }
+          dbPromise = null;
+        };
+        resolve(db);
+      };
       req.onerror = () => {
         console.warn('[storage] IndexedDB unavailable, using in-memory fallback.');
         resolve(null);
@@ -65,23 +249,63 @@ function openDB() {
 
 async function idbGet(storeName, key) {
   const db = await openDB();
-  if (!db) return memoryFallback[storeName].get(key) ?? null;
+  if (!db) {
+    const val = memoryFallback[storeName].get(key);
+    return val === undefined ? null : cloneRecord(val);
+  }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readonly');
     const req = tx.objectStore(storeName).get(key);
-    req.onsuccess = () => resolve(req.result ?? null);
-    req.onerror = () => reject(req.error);
+    let result = null;
+    req.onsuccess = () => {
+      result = req.result ?? null;
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB get failed (${storeName})`));
+    tx.onabort = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB get aborted (${storeName})`));
   });
 }
 
 async function idbGetAll(storeName) {
   const db = await openDB();
-  if (!db) return Array.from(memoryFallback[storeName].values());
+  if (!db) {
+    return Array.from(memoryFallback[storeName].values(), (row) => cloneRecord(row));
+  }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readonly');
     const req = tx.objectStore(storeName).getAll();
-    req.onsuccess = () => resolve(req.result || []);
-    req.onerror = () => reject(req.error);
+    let result = [];
+    req.onsuccess = () => {
+      result = req.result || [];
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB getAll failed (${storeName})`));
+    tx.onabort = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB getAll aborted (${storeName})`));
+  });
+}
+
+async function idbGetAllByIndex(storeName, indexName, query) {
+  const db = await openDB();
+  if (!db) {
+    const matches = [];
+    for (const row of memoryFallback[storeName].values()) {
+      if (row?.[indexName] === query) matches.push(cloneRecord(row));
+    }
+    return matches;
+  }
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const store = tx.objectStore(storeName);
+    const hasIndex = store.indexNames.contains(indexName);
+    const req = hasIndex ? store.index(indexName).getAll(query) : store.getAll();
+    let result = [];
+    req.onsuccess = () => {
+      const rows = req.result || [];
+      result = hasIndex ? rows : rows.filter((r) => r?.[indexName] === query);
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB index read failed (${storeName})`));
+    tx.onabort = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB index read aborted (${storeName})`));
   });
 }
 
@@ -91,14 +315,16 @@ async function idbPut(storeName, value) {
     const kp = storeName === STORES.PORTFOLIO ? 'uid'
       : storeName === STORES.PRICE_CACHE ? 'cardId'
       : storeName === STORES.SNAPSHOTS ? 'date' : 'key';
-    memoryFallback[storeName].set(value[kp], value);
-    return value;
+    const cloned = cloneRecord(value);
+    memoryFallback[storeName].set(cloned[kp], cloned);
+    return cloneRecord(cloned);
   }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
-    const req = tx.objectStore(storeName).put(value);
-    req.onsuccess = () => resolve(value);
-    req.onerror = () => reject(req.error);
+    tx.objectStore(storeName).put(value);
+    tx.oncomplete = () => resolve(cloneRecord(value));
+    tx.onerror = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB put failed (${storeName})`));
+    tx.onabort = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB put aborted (${storeName})`));
   });
 }
 
@@ -110,9 +336,10 @@ async function idbDelete(storeName, key) {
   }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
-    const req = tx.objectStore(storeName).delete(key);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    tx.objectStore(storeName).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB delete failed (${storeName})`));
+    tx.onabort = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB delete aborted (${storeName})`));
   });
 }
 
@@ -124,9 +351,10 @@ async function idbClear(storeName) {
   }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
-    const req = tx.objectStore(storeName).clear();
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    tx.objectStore(storeName).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB clear failed (${storeName})`));
+    tx.onabort = (ev) => reject(ev?.target?.error || tx.error || new Error(`IndexedDB clear aborted (${storeName})`));
   });
 }
 
@@ -146,50 +374,83 @@ export async function getPortfolioItems() {
 
 export async function savePortfolioItem(item) {
   const now = new Date().toISOString();
-  const record = {
-    uid: item.uid || generateUid(),
-    cardId: String(item.cardId || ''),
-    name: String(item.name || 'Unknown Card'),
-    localId: String(item.localId || ''),
-    setId: String(item.setId || ''),
-    setName: String(item.setName || ''),
-    setOfficial: item.setOfficial ?? null,
-    imageBase: String(item.imageBase || ''),
-    finish: String(item.finish || 'holofoil'),
-    availableFinishes: Array.isArray(item.availableFinishes) && item.availableFinishes.length
-      ? item.availableFinishes
-      : [String(item.finish || 'holofoil')],
-    condition: String(item.condition || 'NM'),
-    qty: Math.max(1, parseInt(item.qty, 10) || 1),
-    notes: String(item.notes || ''),
-    pricing: item.pricing || null,
-    addedAt: item.addedAt || now,
-    updatedAt: now,
-  };
+  const record = normalizePortfolioRecord(item, now);
   return idbPut(STORES.PORTFOLIO, record);
 }
 
 /**
  * Adds a card to the portfolio, merging quantity if an entry with the same
  * (cardId, finish, condition) already exists.
+ * Runs lookup, merge, qty clamp, and put inside a single readwrite transaction.
  */
 export async function addOrMergePortfolioItem(item) {
-  const existing = await getPortfolioItems();
-  const match = existing.find(
-    (row) =>
-      row.cardId === item.cardId &&
-      row.finish === item.finish &&
-      row.condition === item.condition
-  );
-  if (match) {
-    return savePortfolioItem({
-      ...match,
-      qty: (parseInt(match.qty, 10) || 1) + Math.max(1, parseInt(item.qty, 10) || 1),
-      pricing: item.pricing || match.pricing,
-      availableFinishes: item.availableFinishes?.length ? item.availableFinishes : match.availableFinishes,
-    });
+  const now = new Date().toISOString();
+  const normalized = normalizePortfolioRecord(item, now);
+  const { cardId, finish, condition } = normalized;
+
+  const db = await openDB();
+  if (!db) {
+    const store = memoryFallback[STORES.PORTFOLIO];
+    let match = null;
+    if (cardId) {
+      for (const row of store.values()) {
+        if (row && row.cardId === cardId && row.finish === finish && row.condition === condition) {
+          match = row;
+          break;
+        }
+      }
+    }
+    const record = match
+      ? buildMergedPortfolioRecord(match, normalized, item, now)
+      : normalized;
+    const cloned = cloneRecord(record);
+    store.set(cloned.uid, cloned);
+    return cloneRecord(cloned);
   }
-  return savePortfolioItem(item);
+
+  return new Promise((resolve, reject) => {
+    let finalRecord = null;
+    try {
+      const tx = db.transaction(STORES.PORTFOLIO, 'readwrite');
+      const store = tx.objectStore(STORES.PORTFOLIO);
+
+      const writeMerged = (candidates) => {
+        const match = cardId
+          ? candidates.find(
+              (row) =>
+                row &&
+                row.cardId === cardId &&
+                row.finish === finish &&
+                row.condition === condition
+            )
+          : null;
+        finalRecord = match
+          ? buildMergedPortfolioRecord(match, normalized, item, now)
+          : normalized;
+        store.put(finalRecord);
+      };
+
+      if (cardId) {
+        const hasIndex = store.indexNames.contains('cardId');
+        const req = hasIndex ? store.index('cardId').getAll(cardId) : store.getAll();
+        req.onsuccess = () => {
+          const rows = req.result || [];
+          const candidates = hasIndex ? rows : rows.filter((r) => r?.cardId === cardId);
+          writeMerged(candidates);
+        };
+      } else {
+        writeMerged([]);
+      }
+
+      tx.oncomplete = () => resolve(cloneRecord(finalRecord));
+      tx.onerror = (ev) =>
+        reject(ev?.target?.error || tx.error || new Error('IndexedDB addOrMerge failed'));
+      tx.onabort = (ev) =>
+        reject(ev?.target?.error || tx.error || new Error('IndexedDB addOrMerge aborted'));
+    } catch (err) {
+      reject(err);
+    }
+  });
 }
 
 export async function deletePortfolioItem(uid) {
@@ -203,19 +464,141 @@ export async function clearPortfolio() {
 // ── Price Cache (24h TTL) ───────────────────────────────────────────────────
 
 export async function getCachedPrice(cardId, ttlMs = PRICE_CACHE_TTL_MS) {
-  if (!cardId) return null;
+  if (typeof cardId !== 'string' || !cardId) return null;
+  const effectiveTtl = sanitizeTtlMs(ttlMs);
   const entry = await idbGet(STORES.PRICE_CACHE, cardId);
   if (!entry || !entry.bundle || !entry.fetchedAt) return null;
-  if (Date.now() - entry.fetchedAt > ttlMs) return null;
+  if (Date.now() - entry.fetchedAt > effectiveTtl) return null;
   return entry.bundle;
 }
 
 export async function setCachedPrice(cardId, bundle) {
-  if (!cardId || !bundle) return;
+  if (typeof cardId !== 'string' || !cardId || !bundle || typeof bundle !== 'object') return;
   await idbPut(STORES.PRICE_CACHE, {
     cardId,
     bundle,
     fetchedAt: Date.now(),
+  });
+}
+
+/**
+ * Batch-reads cached pricing bundles in a single readonly IndexedDB transaction.
+ * @param {Iterable<string>} cardIds
+ * @param {number} [ttlMs]
+ * @returns {Promise<Map<string, object>>} Map of fresh cardId -> bundle hits
+ */
+export async function getCachedPricesBatch(cardIds, ttlMs = PRICE_CACHE_TTL_MS) {
+  const result = new Map();
+  if (
+    !cardIds ||
+    typeof cardIds === 'string' ||
+    typeof cardIds[Symbol.iterator] !== 'function'
+  ) {
+    return result;
+  }
+  const effectiveTtl = sanitizeTtlMs(ttlMs);
+  const uniqueIds = [];
+  const seen = new Set();
+  for (const rawId of cardIds) {
+    if (typeof rawId !== 'string' || !rawId || seen.has(rawId)) continue;
+    seen.add(rawId);
+    uniqueIds.push(rawId);
+  }
+  if (uniqueIds.length === 0) return result;
+
+  const db = await openDB();
+  const now = Date.now();
+  if (!db) {
+    const store = memoryFallback[STORES.PRICE_CACHE];
+    for (let i = 0; i < uniqueIds.length; i++) {
+      const id = uniqueIds[i];
+      const entry = store.get(id);
+      if (entry && entry.bundle && entry.fetchedAt && now - entry.fetchedAt <= effectiveTtl) {
+        result.set(id, cloneRecord(entry.bundle));
+      }
+    }
+    return result;
+  }
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORES.PRICE_CACHE, 'readonly');
+    const store = tx.objectStore(STORES.PRICE_CACHE);
+    for (let i = 0; i < uniqueIds.length; i++) {
+      const id = uniqueIds[i];
+      const req = store.get(id);
+      req.onsuccess = () => {
+        const entry = req.result;
+        if (entry && entry.bundle && entry.fetchedAt && now - entry.fetchedAt <= effectiveTtl) {
+          result.set(id, entry.bundle);
+        }
+      };
+    }
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = (ev) =>
+      reject(ev?.target?.error || tx.error || new Error('IndexedDB batch read failed'));
+    tx.onabort = (ev) =>
+      reject(ev?.target?.error || tx.error || new Error('IndexedDB batch read aborted'));
+  });
+}
+
+/**
+ * Batch-writes cached pricing bundles in a single readwrite IndexedDB transaction.
+ * Accepts an iterable of `{ cardId, bundle }` objects, `[cardId, bundle]` pairs, or a `Map`.
+ * @param {Iterable<{cardId: string, bundle: object}|[string, object]>} entries
+ * @returns {Promise<number>} Count of written entries
+ */
+export async function setCachedPricesBatch(entries) {
+  if (
+    !entries ||
+    typeof entries === 'string' ||
+    typeof entries[Symbol.iterator] !== 'function'
+  ) {
+    return 0;
+  }
+  const deduped = new Map();
+  for (const item of entries) {
+    if (!item || typeof item !== 'object') continue;
+    let cardId;
+    let bundle;
+    if (Array.isArray(item)) {
+      cardId = item[0];
+      bundle = item[1];
+    } else {
+      cardId = item.cardId;
+      bundle = item.bundle;
+    }
+    if (typeof cardId !== 'string' || !cardId || !bundle || typeof bundle !== 'object') continue;
+    deduped.set(cardId, bundle);
+  }
+  if (deduped.size === 0) return 0;
+
+  const db = await openDB();
+  const now = Date.now();
+  const records = [];
+  for (const [cardId, bundle] of deduped.entries()) {
+    records.push({ cardId, bundle, fetchedAt: now });
+  }
+
+  if (!db) {
+    const store = memoryFallback[STORES.PRICE_CACHE];
+    for (let i = 0; i < records.length; i++) {
+      const cloned = cloneRecord(records[i]);
+      store.set(cloned.cardId, cloned);
+    }
+    return records.length;
+  }
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORES.PRICE_CACHE, 'readwrite');
+    const store = tx.objectStore(STORES.PRICE_CACHE);
+    for (let i = 0; i < records.length; i++) {
+      store.put(records[i]);
+    }
+    tx.oncomplete = () => resolve(records.length);
+    tx.onerror = (ev) =>
+      reject(ev?.target?.error || tx.error || new Error('IndexedDB batch write failed'));
+    tx.onabort = (ev) =>
+      reject(ev?.target?.error || tx.error || new Error('IndexedDB batch write aborted'));
   });
 }
 
@@ -227,18 +610,19 @@ export async function clearPriceCache() {
 
 export async function getSnapshots() {
   const list = await idbGetAll(STORES.SNAPSHOTS);
-  return list.sort((a, b) => a.date.localeCompare(b.date));
+  return list.sort((a, b) => String(a?.date || '').localeCompare(String(b?.date || '')));
 }
 
 export async function recordSnapshot({ marketTotal, cashTotal, creditTotal, cardCount, uniqueCount }) {
   const date = new Date().toISOString().slice(0, 10);
+  const safeNum = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
   const snap = {
     date,
-    marketTotal: Number((marketTotal || 0).toFixed(2)),
-    cashTotal: Number((cashTotal || 0).toFixed(2)),
-    creditTotal: Number((creditTotal || 0).toFixed(2)),
-    cardCount: parseInt(cardCount, 10) || 0,
-    uniqueCount: parseInt(uniqueCount, 10) || 0,
+    marketTotal: Number(safeNum(marketTotal).toFixed(2)),
+    cashTotal: Number(safeNum(cashTotal).toFixed(2)),
+    creditTotal: Number(safeNum(creditTotal).toFixed(2)),
+    cardCount: Math.max(0, parseInt(cardCount, 10) || 0),
+    uniqueCount: Math.max(0, parseInt(uniqueCount, 10) || 0),
     updatedAt: new Date().toISOString(),
   };
   return idbPut(STORES.SNAPSHOTS, snap);
@@ -251,10 +635,37 @@ export async function clearSnapshots() {
 // ── Settings & Local-Only API Keys (JustTCG + Gemini) ───────────────────────
 
 export async function loadSettings(defaults) {
-  const row = await idbGet(STORES.SETTINGS, 'appSettings');
-  if (!row || !row.value) return structuredClone(defaults);
-  const savedVersion = Number(row.value.settingsVersion) || 1;
   const targetVersion = Number(defaults?.settingsVersion) || 1;
+  if (
+    settingsCacheValid &&
+    settingsCacheDefaults === defaults &&
+    settingsCacheVersion === targetVersion
+  ) {
+    return structuredClone(settingsCacheValue);
+  }
+
+  const startGen = settingsCacheGen;
+  const row = await idbGet(STORES.SETTINGS, 'appSettings');
+  if (!row || !row.value) {
+    const cloned = structuredClone(defaults || {});
+    if (settingsCacheGen === startGen) {
+      settingsCacheValid = true;
+      settingsCacheValue = structuredClone(cloned);
+      settingsCacheDefaults = defaults;
+      settingsCacheVersion = targetVersion;
+    }
+    return cloned;
+  }
+
+  const rawSavedVer = row.value.settingsVersion;
+  const savedVersion =
+    rawSavedVer !== undefined &&
+    rawSavedVer !== null &&
+    rawSavedVer !== '' &&
+    typeof rawSavedVer !== 'boolean' &&
+    Number.isFinite(Number(rawSavedVer))
+      ? Number(rawSavedVer)
+      : 1;
   const merged = deepMergeSettings(defaults, row.value);
 
   // Cleanly migrate v1 -> v2 default: stop silently blending Cardmarket EUR into default USD prices
@@ -263,98 +674,247 @@ export async function loadSettings(defaults) {
       merged.activePlatforms.cardmarketTrendUsd = false;
     }
     merged.settingsVersion = targetVersion;
-    try {
-      await saveSettings(merged);
-    } catch {
-      // ignore storage write error during migration
+    if (settingsCacheGen === startGen) {
+      try {
+        await saveSettings(merged);
+      } catch {
+        // ignore storage write error during migration
+      }
     }
+  }
+
+  if (settingsCacheGen === startGen) {
+    settingsCacheValid = true;
+    settingsCacheValue = structuredClone(merged);
+    settingsCacheDefaults = defaults;
+    settingsCacheVersion = targetVersion;
   }
   return merged;
 }
 
 export async function saveSettings(settings) {
-  return idbPut(STORES.SETTINGS, {
-    key: 'appSettings',
-    value: settings,
-    updatedAt: new Date().toISOString(),
-  });
+  invalidateSettingsCache();
+  try {
+    return await idbPut(STORES.SETTINGS, {
+      key: 'appSettings',
+      value: settings,
+      updatedAt: new Date().toISOString(),
+    });
+  } finally {
+    invalidateSettingsCache();
+  }
 }
 
 function deepMergeSettings(base, saved) {
-  const out = structuredClone(base);
-  if (!saved || typeof saved !== 'object') return out;
-  if (Number.isFinite(Number(saved.settingsVersion))) {
-    out.settingsVersion = Number(saved.settingsVersion);
-  }
-  if (saved.activePlatforms && typeof saved.activePlatforms === 'object') {
-    out.activePlatforms = { ...out.activePlatforms, ...saved.activePlatforms };
-  }
-  if (typeof saved.basisMode === 'string') out.basisMode = saved.basisMode;
-  if (saved.conditionMultipliers && typeof saved.conditionMultipliers === 'object') {
-    out.conditionMultipliers = { ...out.conditionMultipliers, ...saved.conditionMultipliers };
-  }
-  if (typeof saved.activePresetId === 'string') out.activePresetId = saved.activePresetId;
-  if (saved.presets && typeof saved.presets === 'object') {
-    for (const [k, v] of Object.entries(saved.presets)) {
-      if (v && typeof v === 'object') {
-        out.presets[k] = { ...(out.presets[k] || {}), ...v };
-      }
+  const safeBase = base && typeof base === 'object' ? base : {};
+  const out = structuredClone(safeBase);
+  if (!isPlainObject(saved)) return out;
+
+  if (
+    saved.settingsVersion !== undefined &&
+    saved.settingsVersion !== null &&
+    saved.settingsVersion !== '' &&
+    typeof saved.settingsVersion !== 'boolean'
+  ) {
+    const ver = Number(saved.settingsVersion);
+    if (Number.isFinite(ver)) {
+      out.settingsVersion = ver;
     }
   }
+
+  if (isPlainObject(saved.activePlatforms)) {
+    const basePlats = isPlainObject(out.activePlatforms) ? out.activePlatforms : {};
+    const hasBaseKeys = Object.keys(basePlats).length > 0;
+    const mergedPlats = { ...basePlats };
+    for (const [k, v] of Object.entries(saved.activePlatforms)) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
+      if (hasBaseKeys && !Object.hasOwn(basePlats, k)) continue;
+      if (typeof v === 'boolean') {
+        mergedPlats[k] = v;
+      }
+    }
+    out.activePlatforms = mergedPlats;
+  }
+
+  if (typeof saved.basisMode === 'string' && VALID_BASIS_MODES.has(saved.basisMode)) {
+    out.basisMode = saved.basisMode;
+  }
+
+  if (isPlainObject(saved.conditionMultipliers)) {
+    const baseMults = isPlainObject(out.conditionMultipliers) ? out.conditionMultipliers : {};
+    const hasBaseKeys = Object.keys(baseMults).length > 0;
+    const mergedMults = { ...baseMults };
+    for (const [k, v] of Object.entries(saved.conditionMultipliers)) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
+      if (hasBaseKeys && !Object.hasOwn(baseMults, k)) continue;
+      if (v === null || v === '' || typeof v === 'boolean') continue;
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) {
+        mergedMults[k] = n;
+      }
+    }
+    out.conditionMultipliers = mergedMults;
+  }
+
+  const basePresets = isPlainObject(safeBase.presets) ? safeBase.presets : null;
+  if (basePresets && isPlainObject(saved.presets)) {
+    if (!isPlainObject(out.presets)) out.presets = structuredClone(basePresets);
+    for (const [k, v] of Object.entries(saved.presets)) {
+      if (FORBIDDEN_KEYS.has(k) || !Object.hasOwn(basePresets, k)) continue;
+      if (!isPlainObject(v)) continue;
+      const basePreset = out.presets[k];
+      if (!isPlainObject(basePreset)) continue;
+
+      const nextPreset = structuredClone(basePreset);
+      if (typeof v.label === 'string' && v.label.trim().length > 0) {
+        nextPreset.label = v.label.trim();
+      }
+
+      if (basePreset.type === 'tiered' || Array.isArray(basePreset.tiers)) {
+        if (Array.isArray(v.tiers) && v.tiers.length > 0) {
+          const validTiers = [];
+          let allValid = true;
+          for (const tier of v.tiers) {
+            if (!isPlainObject(tier)) {
+              allValid = false;
+              break;
+            }
+            let maxVal = null;
+            if (tier.max !== null) {
+              if (
+                tier.max === undefined ||
+                tier.max === '' ||
+                typeof tier.max === 'boolean'
+              ) {
+                allValid = false;
+                break;
+              }
+              const m = Number(tier.max);
+              if (!Number.isFinite(m) || m < 0) {
+                allValid = false;
+                break;
+              }
+              maxVal = m;
+            }
+            if (
+              tier.rate === null ||
+              tier.rate === undefined ||
+              tier.rate === '' ||
+              typeof tier.rate === 'boolean'
+            ) {
+              allValid = false;
+              break;
+            }
+            const r = Number(tier.rate);
+            if (!Number.isFinite(r) || r < 0 || r > 1) {
+              allValid = false;
+              break;
+            }
+            validTiers.push({ max: maxVal, rate: r });
+          }
+          if (allValid && validTiers.length > 0) {
+            nextPreset.tiers = validTiers;
+          }
+        }
+      } else {
+        if (
+          v.rate !== undefined &&
+          v.rate !== null &&
+          v.rate !== '' &&
+          typeof v.rate !== 'boolean'
+        ) {
+          const r = Number(v.rate);
+          if (Number.isFinite(r) && r >= 0 && r <= 1) {
+            nextPreset.rate = r;
+          }
+        }
+        if (
+          v.flatFee !== undefined &&
+          v.flatFee !== null &&
+          v.flatFee !== '' &&
+          typeof v.flatFee !== 'boolean'
+        ) {
+          const f = Number(v.flatFee);
+          if (Number.isFinite(f) && f >= 0) {
+            nextPreset.flatFee = f;
+          }
+        }
+      }
+      out.presets[k] = nextPreset;
+    }
+  }
+
+  if (typeof saved.activePresetId === 'string' && !FORBIDDEN_KEYS.has(saved.activePresetId)) {
+    if (!basePresets || Object.hasOwn(basePresets, saved.activePresetId)) {
+      out.activePresetId = saved.activePresetId;
+    }
+  }
+
   if (typeof saved.autoCapture === 'boolean') out.autoCapture = saved.autoCapture;
   if (typeof saved.useOcr === 'boolean') out.useOcr = saved.useOcr;
   return out;
 }
 
 export function getJustTcgApiKey() {
+  if (justTcgKeyStorageFailed) return memoryJustTcgKey;
   try {
     return (localStorage.getItem(JUSTTCG_KEY_STORAGE) || '').trim();
   } catch {
-    return '';
+    return memoryJustTcgKey;
   }
 }
 
 export function setJustTcgApiKey(key) {
+  const clean = String(key || '').trim();
+  memoryJustTcgKey = clean;
   try {
-    const clean = String(key || '').trim();
     if (!clean) {
       localStorage.removeItem(JUSTTCG_KEY_STORAGE);
     } else {
       localStorage.setItem(JUSTTCG_KEY_STORAGE, clean);
     }
+    justTcgKeyStorageFailed = false;
   } catch {
-    // Ignore storage quota / private mode failures
+    justTcgKeyStorageFailed = true;
   }
 }
 
 export function getGeminiApiKey() {
+  if (geminiKeyStorageFailed) return memoryGeminiKey;
   try {
     return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
   } catch {
-    return '';
+    return memoryGeminiKey;
   }
 }
 
 export function setGeminiApiKey(key) {
+  const clean = String(key || '').trim();
+  memoryGeminiKey = clean;
   try {
-    const clean = String(key || '').trim();
     if (!clean) {
       localStorage.removeItem(GEMINI_KEY_STORAGE);
     } else {
       localStorage.setItem(GEMINI_KEY_STORAGE, clean);
     }
+    geminiKeyStorageFailed = false;
   } catch {
-    // Ignore storage quota / private mode failures
+    geminiKeyStorageFailed = true;
   }
 }
 
 export async function resetAllData() {
-  await Promise.all([
-    clearPortfolio(),
-    clearPriceCache(),
-    clearSnapshots(),
-    idbClear(STORES.SETTINGS),
-  ]);
+  invalidateSettingsCache();
+  try {
+    await Promise.all([
+      clearPortfolio(),
+      clearPriceCache(),
+      clearSnapshots(),
+      idbClear(STORES.SETTINGS),
+    ]);
+  } finally {
+    invalidateSettingsCache();
+  }
 }
 
 // ── Export / Import ─────────────────────────────────────────────────────────
@@ -378,39 +938,173 @@ export async function exportPortfolioJSON(defaults) {
   );
 }
 
-export async function importPortfolioJSON(jsonText, { merge = false } = {}) {
+export async function importPortfolioJSON(jsonText, { merge = false, defaults = DEFAULT_SETTINGS } = {}) {
   const parsed = JSON.parse(jsonText);
-  if (!parsed || !Array.isArray(parsed.portfolio)) {
+  if (!isPlainObject(parsed) || !Array.isArray(parsed.portfolio)) {
     throw new Error('Invalid backup JSON: missing portfolio array.');
   }
-  if (!merge) {
-    await clearPortfolio();
-  }
-  let importedCount = 0;
+
+  // Validate & sanitize EVERYTHING before clearing or modifying IndexedDB
+  const now = new Date().toISOString();
+  const validPortfolio = [];
   for (const raw of parsed.portfolio) {
-    if (!raw || !raw.cardId) continue;
-    if (merge) {
-      await addOrMergePortfolioItem(raw);
-    } else {
-      await savePortfolioItem(raw);
-    }
-    importedCount += 1;
+    if (!isPlainObject(raw)) continue;
+    if (typeof raw.cardId !== 'string' || !raw.cardId.trim()) continue;
+    validPortfolio.push({
+      raw,
+      record: normalizePortfolioRecord(raw, now),
+    });
   }
+
+  const validSnapshots = [];
   if (Array.isArray(parsed.snapshots)) {
     for (const snap of parsed.snapshots) {
-      if (snap && typeof snap.date === 'string') {
-        await idbPut(STORES.SNAPSHOTS, snap);
-      }
+      const cleanSnap = sanitizeImportedSnapshot(snap, now);
+      if (cleanSnap) validSnapshots.push(cleanSnap);
     }
   }
-  if (parsed.settings && typeof parsed.settings === 'object') {
-    await saveSettings(parsed.settings);
+
+  const sanitizedSettings = isPlainObject(parsed.settings)
+    ? deepMergeSettings(defaults || DEFAULT_SETTINGS, parsed.settings)
+    : null;
+
+  const settingsRecord = sanitizedSettings
+    ? { key: 'appSettings', value: sanitizedSettings, updatedAt: now }
+    : null;
+
+  if (settingsRecord) invalidateSettingsCache();
+
+  try {
+    const db = await openDB();
+    if (!db) {
+      const pfMap = memoryFallback[STORES.PORTFOLIO];
+      if (!merge) {
+        pfMap.clear();
+        for (const { record } of validPortfolio) {
+          const cloned = cloneRecord(record);
+          pfMap.set(cloned.uid, cloned);
+        }
+      } else {
+        const byComposite = new Map();
+        for (const row of pfMap.values()) {
+          if (row && row.cardId) {
+            byComposite.set(`${row.cardId}\0${row.finish}\0${row.condition}`, row);
+          }
+        }
+        for (const { raw, record } of validPortfolio) {
+          const compositeKey = `${record.cardId}\0${record.finish}\0${record.condition}`;
+          const existing = byComposite.get(compositeKey);
+          if (existing) {
+            const merged = cloneRecord(buildMergedPortfolioRecord(existing, record, raw, now));
+            pfMap.set(merged.uid, merged);
+            byComposite.set(compositeKey, merged);
+          } else {
+            const cloned = cloneRecord(record);
+            if (pfMap.has(cloned.uid)) cloned.uid = generateUid();
+            pfMap.set(cloned.uid, cloned);
+            byComposite.set(compositeKey, cloned);
+          }
+        }
+      }
+
+      if (validSnapshots.length > 0) {
+        const snapMap = memoryFallback[STORES.SNAPSHOTS];
+        for (const snap of validSnapshots) {
+          const cloned = cloneRecord(snap);
+          snapMap.set(cloned.date, cloned);
+        }
+      }
+
+      if (settingsRecord) {
+        memoryFallback[STORES.SETTINGS].set('appSettings', cloneRecord(settingsRecord));
+      }
+
+      return { importedCount: validPortfolio.length };
+    }
+
+    const txStores = [STORES.PORTFOLIO];
+    if (validSnapshots.length > 0) txStores.push(STORES.SNAPSHOTS);
+    if (settingsRecord) txStores.push(STORES.SETTINGS);
+
+    return await new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction(txStores, 'readwrite');
+        const pfStore = tx.objectStore(STORES.PORTFOLIO);
+
+        const writeAuxStores = () => {
+          if (validSnapshots.length > 0) {
+            const snapStore = tx.objectStore(STORES.SNAPSHOTS);
+            for (const snap of validSnapshots) {
+              snapStore.put(snap);
+            }
+          }
+          if (settingsRecord) {
+            tx.objectStore(STORES.SETTINGS).put(settingsRecord);
+          }
+        };
+
+        if (!merge) {
+          pfStore.clear();
+          for (const { record } of validPortfolio) {
+            pfStore.put(record);
+          }
+          writeAuxStores();
+        } else {
+          const req = pfStore.getAll();
+          req.onsuccess = () => {
+            const existingRows = req.result || [];
+            const byComposite = new Map();
+            const existingUids = new Set();
+            for (const row of existingRows) {
+              if (!row) continue;
+              if (row.uid) existingUids.add(row.uid);
+              if (row.cardId) {
+                byComposite.set(`${row.cardId}\0${row.finish}\0${row.condition}`, row);
+              }
+            }
+            const toPut = new Map();
+            for (const { raw, record } of validPortfolio) {
+              const compositeKey = `${record.cardId}\0${record.finish}\0${record.condition}`;
+              const existing = byComposite.get(compositeKey);
+              if (existing) {
+                const merged = buildMergedPortfolioRecord(existing, record, raw, now);
+                byComposite.set(compositeKey, merged);
+                toPut.set(merged.uid, merged);
+              } else {
+                const next = existingUids.has(record.uid)
+                  ? { ...record, uid: generateUid() }
+                  : record;
+                existingUids.add(next.uid);
+                byComposite.set(compositeKey, next);
+                toPut.set(next.uid, next);
+              }
+            }
+            for (const rec of toPut.values()) {
+              pfStore.put(rec);
+            }
+            writeAuxStores();
+          };
+        }
+
+        tx.oncomplete = () => resolve({ importedCount: validPortfolio.length });
+        tx.onerror = (ev) =>
+          reject(ev?.target?.error || tx.error || new Error('IndexedDB import failed'));
+        tx.onabort = (ev) =>
+          reject(ev?.target?.error || tx.error || new Error('IndexedDB import aborted'));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  } finally {
+    if (settingsRecord) invalidateSettingsCache();
   }
-  return { importedCount };
 }
 
 function csvEscape(val) {
-  const s = val == null ? '' : String(val);
+  let s = val == null ? '' : String(val);
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   if (/[",\r\n]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }

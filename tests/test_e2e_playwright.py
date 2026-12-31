@@ -254,10 +254,20 @@ def test_condition_lab_standalone_and_modal(docs_server: str, browser, viewport:
     </body>
     </html>"""
 
+    tiny_svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="14"><rect width="10" height="14" fill="#1e293b"/></svg>'
+    page.route(
+        "https://assets.tcgdex.net/**",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="image/svg+xml",
+            headers={"Access-Control-Allow-Origin": "*"},
+            body=tiny_svg,
+        ),
+    )
     page.route(f"{docs_server}/__harness_condition.html", lambda route: route.fulfill(
         status=200, content_type="text/html; charset=utf-8", body=harness_html
     ))
-    page.goto(f"{docs_server}/__harness_condition.html", wait_until="networkidle")
+    page.goto(f"{docs_server}/__harness_condition.html", wait_until="domcontentloaded")
     page.wait_for_selector('[data-tier-btn="NM"]')
 
     _assert_no_horizontal_overflow(page, f"standalone-{label}")
@@ -1717,7 +1727,7 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
 
     # Switch to Benchmarks & Settings tab
     assert _click_tab(page, "settings"), "Could not click Benchmarks & Settings tab"
-    page.wait_for_timeout(600)
+    page.wait_for_selector("#benchmarksContent .bench-table", timeout=10000)
     _assert_no_horizontal_overflow(page, f"pwa-benchmarks-{label}")
     bench_text = page.locator("#benchmarksContent").inner_text()
     assert "90.7" in bench_text or "68/75" in bench_text, f"Expected Round 4 real_wild score in Benchmarks tab: {bench_text[:400]}"

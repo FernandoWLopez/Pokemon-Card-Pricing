@@ -5,7 +5,7 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v14';
+const CACHE_NAME = 'pokevault-static-v15';
 const MODEL_CACHE_NAME = 'pokevault-models-v1';
 const CORE_ASSETS = [
   './',
@@ -16,13 +16,13 @@ const CORE_ASSETS = [
   './assets/scene-wide.webp',
   './assets/scene-tall.webp',
   './assets/card-edges.bin.gz',
-  './css/styles.css?v=11',
-  './css/condition-lab.css?v=11',
-  './css/bubble.css?v=11',
-  './css/intro.css?v=11',
-  './js/intro.js?v=4',
-  './js/bubble-ui.js?v=11',
-  './js/app.js?v=11',
+  './css/styles.css?v=12',
+  './css/condition-lab.css?v=12',
+  './css/bubble.css?v=12',
+  './css/intro.css?v=12',
+  './js/intro.js?v=5',
+  './js/bubble-ui.js?v=12',
+  './js/app.js?v=12',
   './js/camera.js',
   './js/pricing.js',
   './js/portfolio.js',
@@ -57,15 +57,22 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((k) => k !== CACHE_NAME && k !== MODEL_CACHE_NAME && k !== 'pokevault-models-v1')
-          .map((k) => caches.delete(k))
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter(
+              (k) =>
+                k !== CACHE_NAME &&
+                k !== MODEL_CACHE_NAME &&
+                k !== 'pokevault-models-v1'
+            )
+            .map((k) => caches.delete(k))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -81,42 +88,76 @@ self.addEventListener('fetch', (event) => {
   const pathname = url.pathname;
   // Video needs byte-range responses (Safari), so leave the intro to the browser's own cache
   if (pathname.endsWith('.mp4')) return;
+
+  const isData = pathname.includes('/data/');
   const isHtmlOrData =
     req.mode === 'navigate' ||
     pathname.endsWith('/') ||
     pathname.endsWith('.html') ||
-    pathname.includes('/data/');
+    isData;
 
   if (isHtmlOrData) {
     // Network-first for HTML & data files
-    event.respondWith(
-      fetch(req)
-        .then((resp) => {
-          if (resp && resp.ok && resp.type === 'basic') {
-            const copy = resp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+    let cacheWrite = Promise.resolve();
+    const responsePromise = fetch(req)
+      .then((resp) => {
+        if (resp && resp.ok && resp.type === 'basic') {
+          const copy = resp.clone();
+          const cacheKey = isData ? url.origin + url.pathname : req;
+          cacheWrite = caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.put(cacheKey, copy))
+            .catch(() => {});
+        }
+        return resp;
+      })
+      .catch(async () => {
+        try {
+          const matchOpts = isData
+            ? { cacheName: CACHE_NAME, ignoreSearch: true }
+            : { cacheName: CACHE_NAME };
+          const cached = await caches.match(req, matchOpts);
+          if (cached) return cached;
+          if (req.mode === 'navigate') {
+            const fallback = await caches.match('./index.html', { cacheName: CACHE_NAME });
+            if (fallback) return fallback;
           }
-          return resp;
-        })
-        .catch(() => caches.match(req))
-    );
+        } catch (_) {
+          // Fall through to Response.error()
+        }
+        return Response.error();
+      });
+
+    event.respondWith(responsePromise);
+    event.waitUntil(responsePromise.then(() => cacheWrite).catch(() => {}));
     return;
   }
 
   // Cache-first with background revalidation for static JS/CSS/SVG
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      const networkFetch = fetch(req)
-        .then((resp) => {
-          if (resp && resp.ok && resp.type === 'basic') {
-            const copy = resp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
-          }
-          return resp;
-        })
-        .catch(() => cached);
-
-      return cached || networkFetch;
+  let cacheWrite = Promise.resolve();
+  const networkFetch = fetch(req)
+    .then((resp) => {
+      if (resp && resp.ok && resp.type === 'basic') {
+        const copy = resp.clone();
+        cacheWrite = caches
+          .open(CACHE_NAME)
+          .then((cache) => cache.put(req, copy))
+          .catch(() => {});
+      }
+      return resp;
     })
+    .catch(() => null);
+
+  event.waitUntil(networkFetch.then(() => cacheWrite).catch(() => {}));
+
+  event.respondWith(
+    caches
+      .match(req, { cacheName: CACHE_NAME })
+      .catch(() => undefined)
+      .then(async (cached) => {
+        if (cached) return cached;
+        const networkResp = await networkFetch;
+        return networkResp || Response.error();
+      })
   );
 });
