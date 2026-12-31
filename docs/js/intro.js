@@ -93,9 +93,9 @@
     g.clearRect(0, 0, w, h);
     g.globalAlpha = clamp((s + 0.035) / 0.045);
     var fill = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, m * 0.62);
-    fill.addColorStop(0, '#ecfff8');
-    fill.addColorStop(0.35, '#34d399');
-    fill.addColorStop(1, '#090d16');
+    fill.addColorStop(0, '#fffdf0');
+    fill.addColorStop(0.35, '#ffe694');
+    fill.addColorStop(1, '#f2a324');
     g.fillStyle = fill;
     g.fillRect(0, 0, w, h);
 
@@ -103,7 +103,7 @@
     g.translate(w / 2, h / 2);
     g.rotate(0.9 + s * 0.5);
     g.globalAlpha *= 0.5;
-    g.fillStyle = '#a7f3d0';
+    g.fillStyle = '#fffbe2';
     for (i = 0; i < 16; i++) {
       a = i * TAU / 16;
       var z = 0.05 + noise(i, 2) * 0.07;
@@ -128,10 +128,10 @@
     }
     g.beginPath();
     g.arc(w / 2, h / 2, rad, 0, TAU);
-    g.shadowColor = '#10b981';
+    g.shadowColor = '#ffb52e';
     g.shadowBlur = m * 0.04;
     g.lineWidth = m * 0.016;
-    g.strokeStyle = '#ecfff8';
+    g.strokeStyle = '#fffbe8';
     g.stroke();
     g.shadowBlur = 0;
     g.globalCompositeOperation = 'destination-out';
@@ -164,7 +164,7 @@
   var dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(innerWidth * dpr);
   canvas.height = Math.round(innerHeight * dpr);
-  video.src = innerWidth / innerHeight < 0.85 ? './assets/intro-tall.mp4' : './assets/intro-wide.mp4';
+  video.src = innerWidth / innerHeight < 0.85 ? './assets/intro-tall.mp4?v=3' : './assets/intro-wide.mp4?v=3';
   var p = video.play();
   if (p && p.catch) p.catch(function () { finish(true); });
 })();
