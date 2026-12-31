@@ -27,6 +27,7 @@ export const VERIFIER_CONFIG = Object.freeze({
   headerBox: Object.freeze([0.05, 0.03, 0.95, 0.14]),
   midBandBox: Object.freeze([0.05, 0.50, 0.95, 0.60]),
   midRightBox: Object.freeze([0.74, 0.50, 0.96, 0.60]),
+  setSymbolBox: Object.freeze([0.81, 0.535, 0.925, 0.590]),
   footerBox: Object.freeze([0.05, 0.85, 0.95, 0.96]),
   footerLeftBox: Object.freeze([0.05, 0.86, 0.45, 0.96]),
   footerRightBox: Object.freeze([0.62, 0.86, 0.96, 0.96]),
@@ -47,6 +48,7 @@ const SNAKE_TO_CAMEL = {
   header_box: 'headerBox',
   mid_band_box: 'midBandBox',
   mid_right_box: 'midRightBox',
+  set_symbol_box: 'setSymbolBox',
   footer_box: 'footerBox',
   footer_left_box: 'footerLeftBox',
   footer_right_box: 'footerRightBox',
@@ -60,6 +62,7 @@ const SNAKE_TO_CAMEL = {
 const SAME_ART_WORK_WIDTH = 160;
 const SAME_ART_WORK_HEIGHT = 224;
 const SAME_ART_MAX_SHIFT = 3;
+const SAME_ART_ART_KEEP = 0.18;
 
 const MICRO_OFFSETS = [
   [0, 0],
@@ -82,6 +85,7 @@ function resolveConfig(override) {
   let explicitW = false;
   let explicitH = false;
   let explicitShift = false;
+  let explicitArtKeep = false;
   if (override) {
     for (const [k, v] of Object.entries(override)) {
       const canon = SNAKE_TO_CAMEL[k] || k;
@@ -90,6 +94,7 @@ function resolveConfig(override) {
         if (canon === 'workWidth') explicitW = true;
         else if (canon === 'workHeight') explicitH = true;
         else if (canon === 'maxShift') explicitShift = true;
+        else if (canon === 'artKeep') explicitArtKeep = true;
       }
     }
   }
@@ -97,6 +102,7 @@ function resolveConfig(override) {
     if (!explicitW) merged.workWidth = SAME_ART_WORK_WIDTH;
     if (!explicitH) merged.workHeight = SAME_ART_WORK_HEIGHT;
     if (!explicitShift) merged.maxShift = SAME_ART_MAX_SHIFT;
+    if (!explicitArtKeep) merged.artKeep = SAME_ART_ART_KEEP;
   }
   return merged;
 }
@@ -454,6 +460,111 @@ function computeFeatures(rgb, w, h) {
   }
 
   return { luma, lLoc, gx, gy, gmag, rgLoc, byLoc };
+}
+
+/**
+ * Deterministic sRGB -> CIE Lab (D65) warm-gold vs cool-silver chromaticity signature.
+ * Stride-2 exact float64 parity mirror of `_compute_metallic_chroma_sig` in `ml/verifier.py`.
+ */
+function computeMetallicChromaSig(rgb, w, h, wGlare) {
+  const sw = Math.ceil(w / 2);
+  const sh = Math.ceil(h / 2);
+  const [ix0, iy0, ix1, iy1] = boxCoords([0.03, 0.03, 0.97, 0.97], sw, sh);
+  const [bx0, by0, bx1, by1] = boxCoords([0.02, 0.02, 0.98, 0.98], sw, sh);
+  const [cx0, cy0, cx1, cy1] = boxCoords([0.10, 0.10, 0.90, 0.90], sw, sh);
+
+  const eps = 216.0 / 24389.0;
+  const kap = 24389.0 / 27.0;
+  const inv116 = 1.0 / 116.0;
+  const inv255 = 1.0 / 255.0;
+  const inv1292 = 1.0 / 12.92;
+  const inv1055 = 1.0 / 1.055;
+  const invXn = 1.0 / 0.95047;
+  const invZn = 1.0 / 1.08883;
+
+  let wsum = 0;
+  let sa = 0;
+  let sb = 0;
+  let goldW = 0;
+  let silvW = 0;
+  let wbsum = 0;
+  let sba = 0;
+  let sbb = 0;
+
+  for (let sy = 0; sy < sh; sy++) {
+    const inIntY = sy >= iy0 && sy < iy1;
+    const inBdrY = sy >= by0 && sy < by1;
+    const inCtrY = sy >= cy0 && sy < cy1;
+    if (!inIntY && !inBdrY) continue;
+    const row = (sy * 2) * w;
+    for (let sx = 0; sx < sw; sx++) {
+      const inInt = inIntY && sx >= ix0 && sx < ix1;
+      const inBdr = inBdrY && sx >= bx0 && sx < bx1 && !(inCtrY && sx >= cx0 && sx < cx1);
+      if (!inInt && !inBdr) continue;
+
+      const idx = row + sx * 2;
+      const p = idx * 3;
+      let sr = rgb[p] * inv255;
+      let sg = rgb[p + 1] * inv255;
+      let sbv = rgb[p + 2] * inv255;
+      if (sr < 0) sr = 0; else if (sr > 1) sr = 1;
+      if (sg < 0) sg = 0; else if (sg > 1) sg = 1;
+      if (sbv < 0) sbv = 0; else if (sbv > 1) sbv = 1;
+
+      const lr = sr <= 0.04045 ? sr * inv1292 : Math.pow((sr + 0.055) * inv1055, 2.4);
+      const lg = sg <= 0.04045 ? sg * inv1292 : Math.pow((sg + 0.055) * inv1055, 2.4);
+      const lb = sbv <= 0.04045 ? sbv * inv1292 : Math.pow((sbv + 0.055) * inv1055, 2.4);
+
+      const X = (0.4124564 * lr + 0.3575761 * lg + 0.1804375 * lb) * invXn;
+      const Y = 0.2126729 * lr + 0.7151522 * lg + 0.0721750 * lb;
+      const Z = (0.0193339 * lr + 0.1191920 * lg + 0.9503041 * lb) * invZn;
+
+      const fx = X > eps ? Math.cbrt(X) : (kap * X + 16.0) * inv116;
+      const fy = Y > eps ? Math.cbrt(Y) : (kap * Y + 16.0) * inv116;
+      const fz = Z > eps ? Math.cbrt(Z) : (kap * Z + 16.0) * inv116;
+
+      const L = 116.0 * fy - 16.0;
+      if (!(L > 10.0 && L < 95.0)) continue;
+      const wt = wGlare ? wGlare[idx] : 1.0;
+      if (wt === 0) continue;
+
+      const a = 500.0 * (fx - fy);
+      const b = 200.0 * (fy - fz);
+      if (inInt) {
+        wsum += wt;
+        sa += wt * a;
+        sb += wt * b;
+        if (b > 26.0 && a > -10.0 && a < 34.0 && b > 1.15 * Math.abs(a)) {
+          goldW += wt;
+        }
+        if (Math.hypot(a, b) < 12.0 && L > 38.0) {
+          silvW += wt;
+        }
+      }
+      if (inBdr) {
+        wbsum += wt;
+        sba += wt * a;
+        sbb += wt * b;
+      }
+    }
+  }
+
+  if (wsum < 1e-4) {
+    return { a: 0.0, b: 0.0, ba: 0.0, bb: 0.0, goldF: 0.0, silvF: 0.0, ok: false };
+  }
+  const ma = sa / wsum;
+  const mb = sb / wsum;
+  const ba = wbsum >= 1e-4 ? sba / wbsum : ma;
+  const bb = wbsum >= 1e-4 ? sbb / wbsum : mb;
+  return {
+    a: ma,
+    b: mb,
+    ba,
+    bb,
+    goldF: goldW / wsum,
+    silvF: silvW / wsum,
+    ok: true,
+  };
 }
 
 function standardizeGlobal(feat, wArr, n) {
@@ -954,7 +1065,7 @@ async function fetchRefRgbF32(cand, workW, workH, timeoutMs, cacheMax) {
     return Float32Array.from(cached);
   }
 
-  const url = `${imageBase}/low.webp`;
+  const url = /\.(?:webp|png|jpe?g|avif)$/i.test(imageBase) ? imageBase : `${imageBase}/low.webp`;
   let srcRgba = null;
 
   if (typeof fetch === 'function') {
@@ -1072,6 +1183,8 @@ function neutralEntry(id, validMass) {
  * @param {{
  *   refCanvases?: Map<string, any>|Record<string, any>,
  *   refLoader?: (cand: object) => Promise<any>|any,
+ *   rawQueryCanvas?: HTMLCanvasElement|OffscreenCanvas|ImageBitmap|HTMLImageElement|ImageData,
+ *   rawQuery?: HTMLCanvasElement|OffscreenCanvas|ImageBitmap|HTMLImageElement|ImageData,
  *   sameArtworkMode?: boolean,
  *   same_artwork_mode?: boolean,
  *   artKeep?: number,
@@ -1138,6 +1251,17 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
   const qf = computeFeatures(qRgb, workW, workH);
   const wq = glareDistanceWeights(qf.luma, workW, workH, glareThr, sigmaD);
 
+  const rawIn = options?.rawQueryCanvas ?? options?.rawQuery ?? options?.raw_query_pil ?? queryCanvas?._rawCanvas ?? null;
+  let qRawRgb = qRgb;
+  if (rawIn) {
+    const rawRgba = sourceToRgba(rawIn);
+    if (rawRgba && rawRgba.width >= 8 && rawRgba.height >= 8) {
+      const rawSrc = rgbaToRgbF32PremultBlack(rawRgba.data, rawRgba.width, rawRgba.height);
+      qRawRgb = resampleRgbF32(rawSrc, rawRgba.width, rawRgba.height, workW, workH);
+    }
+  }
+  const qChromaSig = computeMetallicChromaSig(qRawRgb, workW, workH, wq);
+
   const [ix0, iy0, ix1, iy1] = boxCoords(interiorBox, workW, workH);
   const intMask = new Float32Array(n);
   const wInt = new Float32Array(n);
@@ -1160,8 +1284,10 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
   }
 
   const [ax0, ay0, ax1, ay1] = boxCoords(cfg.artBox, workW, workH);
+  const [sx0, sy0, sx1, sy1] = boxCoords(cfg.setSymbolBox, workW, workH);
   let wqNonArt = null;
   let nonArtIntArea = 1;
+  let qBodG = 1e-4;
   if (sameArt) {
     wqNonArt = new Float32Array(wq);
     for (let y = ay0; y < ay1; y++) {
@@ -1171,12 +1297,22 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
       }
     }
     let cnt = 0;
+    let naWsum = 0;
+    let naGsum = 0;
     for (let y = iy0; y < iy1; y++) {
+      const row = y * workW;
       for (let x = ix0; x < ix1; x++) {
-        if (!(x >= ax0 && x < ax1 && y >= ay0 && y < ay1)) cnt++;
+        if (!(x >= ax0 && x < ax1 && y >= ay0 && y < ay1)) {
+          cnt++;
+          const idx = row + x;
+          const wt = wqNonArt[idx];
+          naWsum += wt;
+          naGsum += wt * qf.gmag[idx];
+        }
       }
     }
     nonArtIntArea = Math.max(1, cnt);
+    qBodG = Math.max(1e-4, naGsum / Math.max(1e-4, naWsum));
   }
 
   const qn = standardizeGlobal(qf, wInt, n);
@@ -1190,6 +1326,9 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
   const normList = [];
   const shifts = [];
   const absScores = [];
+  const refChromaSigs = [];
+  const refSymRatios = [];
+  const qSymRatios = [];
   const results = [];
 
   for (let i = 0; i < candidates.length; i++) {
@@ -1200,6 +1339,9 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
       normList.push(null);
       shifts.push([0, 0]);
       absScores.push(0.5);
+      refChromaSigs.push(null);
+      refSymRatios.push(null);
+      qSymRatios.push(null);
       results.push(neutralEntry(cid, validMass));
       continue;
     }
@@ -1209,6 +1351,51 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
     const rn = standardizeGlobal(rf, intMask, n);
     normList.push(rn);
     shifts.push([dx, dy]);
+    refChromaSigs.push(computeMetallicChromaSig(rRgb, workW, workH, null));
+
+    if (sameArt) {
+      let rBodSum = 0;
+      for (let y = iy0; y < iy1; y++) {
+        const row = y * workW;
+        for (let x = ix0; x < ix1; x++) {
+          if (!(x >= ax0 && x < ax1 && y >= ay0 && y < ay1)) {
+            rBodSum += rf.gmag[row + x];
+          }
+        }
+      }
+      const rBodG = Math.max(1e-4, rBodSum / nonArtIntArea);
+      let rSymSum = 0;
+      const symArea = Math.max(1, (sy1 - sy0) * (sx1 - sx0));
+      for (let y = sy0; y < sy1; y++) {
+        const row = y * workW;
+        for (let x = sx0; x < sx1; x++) {
+          rSymSum += rf.gmag[row + x];
+        }
+      }
+      const rSymR = (rSymSum / symArea) / rBodG;
+
+      const qx0S = Math.max(0, Math.min(workW - 1, sx0 + dx));
+      const qy0S = Math.max(0, Math.min(workH - 1, sy0 + dy));
+      const qx1S = Math.max(qx0S + 1, Math.min(workW, sx1 + dx));
+      const qy1S = Math.max(qy0S + 1, Math.min(workH, sy1 + dy));
+      let qws = 0;
+      let qgs = 0;
+      for (let y = qy0S; y < qy1S; y++) {
+        const row = y * workW;
+        for (let x = qx0S; x < qx1S; x++) {
+          const idx = row + x;
+          const wt = wq[idx];
+          qws += wt;
+          qgs += wt * qf.gmag[idx];
+        }
+      }
+      const qSymR = qws >= 10.0 ? (qgs / qws) / qBodG : null;
+      refSymRatios.push(rSymR);
+      qSymRatios.push(qSymR);
+    } else {
+      refSymRatios.push(null);
+      qSymRatios.push(null);
+    }
 
     const artS = scoreZone(qf, rf, wq, workW, workH, cfg.artBox, dx, dy, tau, minMass, true, true);
 
@@ -1347,31 +1534,95 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
           }
         }
 
-        if (wSumIJ / totalArea < minMass) continue;
+        let hasSig = (wSumIJ / totalArea) >= minMass;
+        let margin = 0.0;
+        if (hasSig) {
+          let bestTop = -1.0;
+          let cSi = 0.5;
+          let cSj = 0.5;
+          for (let m = 0; m < qMicro.length; m++) {
+            const qm = qMicro[m];
+            const si = cauchyResidualSimFlat(qm, ri, wIJ, n, tauS);
+            const sj = cauchyResidualSimFlat(qm, rj, wIJ, n, tauS);
+            const top = si >= sj ? si : sj;
+            if (top > bestTop) {
+              bestTop = top;
+              cSi = si;
+              cSj = sj;
+            }
+          }
+          const mCauchy = (cSi - cSj) * 2.0;
 
-        let bestTop = -1.0;
-        let cSi = 0.5;
-        let cSj = 0.5;
-        for (let m = 0; m < qMicro.length; m++) {
-          const qm = qMicro[m];
-          const si = cauchyResidualSimFlat(qm, ri, wIJ, n, tauS);
-          const sj = cauchyResidualSimFlat(qm, rj, wIJ, n, tauS);
-          const top = si >= sj ? si : sj;
-          if (top > bestTop) {
-            bestTop = top;
-            cSi = si;
-            cSj = sj;
+          const siL = weightedNccFlat(qn.lLoc, ri.lLoc, wIJ, n);
+          const sjL = weightedNccFlat(qn.lLoc, rj.lLoc, wIJ, n);
+          const siG = weightedGradOrientFlat(qn.gx, qn.gy, ri.gx, ri.gy, wIJ, n);
+          const sjG = weightedGradOrientFlat(qn.gx, qn.gy, rj.gx, rj.gy, wIJ, n);
+          const mNcc = 0.5 * (siL + siG) - 0.5 * (sjL + sjG);
+
+          margin = 0.55 * mCauchy + 0.45 * mNcc;
+        }
+
+        // WOTC/vintage set-symbol presence/absence contrast (sameArtworkMode)
+        if (sameArt) {
+          const isr = refSymRatios[i];
+          const jsr = refSymRatios[j];
+          const qsrI = qSymRatios[i];
+          const qsrJ = qSymRatios[j];
+          if (isr !== null && jsr !== null && qsrI !== null && qsrJ !== null && Math.abs(isr - jsr) >= 0.35) {
+            const diffSr = isr - jsr;
+            const ramp = Math.min(1.0, (Math.abs(diffSr) - 0.35) / 0.40 + 0.35);
+            let projS = (2.0 * (0.5 * (qsrI + qsrJ) - 0.5 * (isr + jsr))) / diffSr;
+            if (projS < -1.0) projS = -1.0;
+            else if (projS > 1.0) projS = 1.0;
+            margin += 0.45 * ramp * projS;
+            hasSig = true;
           }
         }
-        const mCauchy = (cSi - cSj) * 2.0;
 
-        const siL = weightedNccFlat(qn.lLoc, ri.lLoc, wIJ, n);
-        const sjL = weightedNccFlat(qn.lLoc, rj.lLoc, wIJ, n);
-        const siG = weightedGradOrientFlat(qn.gx, qn.gy, ri.gx, ri.gy, wIJ, n);
-        const sjG = weightedGradOrientFlat(qn.gx, qn.gy, rj.gx, rj.gy, wIJ, n);
-        const mNcc = 0.5 * (siL + siG) - 0.5 * (sjL + sjG);
+        // Pre-WB Gold-vs-Silver CIE Lab metallic chromaticity comparison
+        // Strictly gated on BOTH interior & outer-border reference chromaticity shift
+        const ci = refChromaSigs[i];
+        const cj = refChromaSigs[j];
+        if (qChromaSig.ok && ci && cj && ci.ok && cj.ok) {
+          const refDb = Math.abs(ci.b - cj.b);
+          const refDbb = Math.abs(ci.bb - cj.bb);
+          const refDg = Math.abs(ci.goldF - cj.goldF);
+          const minGf = ci.goldF <= cj.goldF ? ci.goldF : cj.goldF;
+          if (refDb >= 16.0 && refDbb >= 14.0 && refDg >= 0.22 && minGf <= 0.16) {
+            const cg = Math.min(
+              1.0,
+              Math.min((refDb - 14.0) / 14.0, (refDbb - 12.0) / 14.0, (refDg - 0.18) / 0.22)
+            );
+            const daG = ci.a - cj.a;
+            const dbG = ci.b - cj.b;
+            const dn2G = daG * daG + dbG * dbG;
+            let pg = 0.0;
+            if (dn2G > 16.0) {
+              pg = (2.0 * ((qChromaSig.a - 0.5 * (ci.a + cj.a)) * daG + (qChromaSig.b - 0.5 * (ci.b + cj.b)) * dbG)) / dn2G;
+              if (pg < -1.2) pg = -1.2;
+              else if (pg > 1.2) pg = 1.2;
+            }
+            const daB = ci.ba - cj.ba;
+            const dbB = ci.bb - cj.bb;
+            const dn2B = daB * daB + dbB * dbB;
+            let pb = 0.0;
+            if (dn2B > 16.0) {
+              pb = (2.0 * ((qChromaSig.ba - 0.5 * (ci.ba + cj.ba)) * daB + (qChromaSig.bb - 0.5 * (ci.bb + cj.bb)) * dbB)) / dn2B;
+              if (pb < -1.2) pb = -1.2;
+              else if (pb > 1.2) pb = 1.2;
+            }
+            let pgf = (2.0 * (qChromaSig.goldF - 0.5 * (ci.goldF + cj.goldF))) / (ci.goldF - cj.goldF);
+            if (pgf < -1.2) pgf = -1.2;
+            else if (pgf > 1.2) pgf = 1.2;
 
-        const margin = 0.55 * mCauchy + 0.45 * mNcc;
+            const mCh = 0.40 * pg + 0.35 * pb + 0.25 * pgf;
+            margin += 0.55 * cg * mCh;
+            hasSig = true;
+          }
+        }
+
+        if (!hasSig) continue;
+
         advSum[i] += margin;
         advSum[j] -= margin;
         if (margin < advMin[i]) advMin[i] = margin;
@@ -1381,7 +1632,7 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
       }
     }
 
-    const pairWeight = sameArt ? 0.18 : 0.28;
+    const pairWeight = sameArt ? 0.26 : 0.28;
     const absWeight = 1.0 - pairWeight;
     for (const i of validIdxs) {
       if (advCnt[i] > 0) {

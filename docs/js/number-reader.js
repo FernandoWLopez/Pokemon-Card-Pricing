@@ -56,11 +56,35 @@ for (let i = 0; i < CHARSET.length; i++) {
 // Mirror of GRIDS in ml/number_reader.py: [dys, dxs, scales]
 const GRIDS = Object.freeze({
   compact: [[-0.012, 0.0, 0.012], [0.0], [1.0]],                           // 18 strips
-  balanced: [[-0.014, 0.0, 0.014], [0.0], [0.92, 1.12]],                  // 36 strips
-  wide: [[-0.02, -0.01, 0.0, 0.01, 0.02], [0.0], [0.92, 1.12]],           // 60 strips
+  balanced: [[-0.014, 0.0, 0.014], [0.0], [0.92, 1.12]],                  // 36 base + 12 corner = 48 strips
+  wide: [[-0.02, -0.01, 0.0, 0.01, 0.02], [0.0], [0.92, 1.12]],           // 60 base + 12 corner = 72 strips
   aligned: [[-0.008, 0.0, 0.008], [0.0], [0.92, 1.12]],                   // 36 strips
   box: [[-0.025, -0.012, 0.0, 0.012, 0.025], [-0.04, 0.0, 0.04], [0.92, 1.12]], // 180 strips
 });
+
+// Targeted corner/e-Card/binder strips appended for 'balanced' and 'wide' grids: [cx, cy, w, h, scale].
+// Verbatim parity with EXTRA_CORNER_STRIPS in ml/number_reader.py.
+export const EXTRA_CORNER_STRIPS = Object.freeze([
+  // Extreme bottom-right WOTC / LC / EX / e-Card corner
+  Object.freeze([0.905, 0.950, 0.108, 0.017, 0.92]),
+  Object.freeze([0.905, 0.950, 0.108, 0.017, 1.12]),
+  Object.freeze([0.905, 0.964, 0.108, 0.017, 0.92]),
+  Object.freeze([0.905, 0.964, 0.108, 0.017, 1.12]),
+  Object.freeze([0.905, 0.976, 0.108, 0.017, 0.92]),
+  Object.freeze([0.905, 0.976, 0.108, 0.017, 1.12]),
+  // Mid-right shifted WOTC / binder pocket
+  Object.freeze([0.870, 0.968, 0.102, 0.017, 1.12]),
+  // Upper-right e-Card dot-code clearance & tilted cards
+  Object.freeze([0.830, 0.932, 0.102, 0.017, 1.12]),
+  Object.freeze([0.875, 0.932, 0.105, 0.017, 1.12]),
+  // Tight/binder extreme bottom-right wide footer
+  Object.freeze([0.722, 0.983, 0.360, 0.023, 1.00]),
+  // Tight/binder extreme bottom-left SV / ME / SWSH corner
+  Object.freeze([0.130, 0.976, 0.130, 0.020, 1.12]),
+  Object.freeze([0.161, 0.976, 0.187, 0.025, 1.00]),
+]);
+const GRIDS_WITH_CORNER_EXPANSION = new Set(['balanced', 'wide']);
+const FREE_READ_MIN_CHAR_CONF = 0.72;
 
 const DEFAULT_GRID = 'balanced';
 const ORT_CDN_URL = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.wasm.min.mjs';
@@ -473,6 +497,8 @@ function plausibleCode(s) {
 
 function decodeStrip(logits, stripOff, T, C) {
   let confSum = 0;
+  let charConfSum = 0;
+  let charCount = 0;
   let prev = 0;
   let text = '';
   for (let t = 0; t < T; t++) {
@@ -490,20 +516,28 @@ function decodeStrip(logits, stripOff, T, C) {
     for (let c = 0; c < C; c++) {
       sumExp += Math.exp(logits[rowOff + c] - bestVal);
     }
-    confSum += 1.0 / sumExp;
+    const pMax = 1.0 / sumExp;
+    confSum += pMax;
     if (bestIdx !== 0 && bestIdx !== prev) {
       text += CHARSET[bestIdx - 1];
+      charConfSum += pMax;
+      charCount += 1;
     }
     prev = bestIdx;
   }
-  return { text, conf: confSum / T };
+  return {
+    text,
+    conf: confSum / T,
+    charConf: charCount > 0 ? charConfSum / charCount : 0.0,
+  };
 }
 
-export function readLogits(logits, V, T = 96, C = NUM_CLASSES, denoms = DENOM_SET) {
+export function readLogits(logits, V, T = 96, C = NUM_CLASSES, denoms = DENOM_SET, minCharConf = FREE_READ_MIN_CHAR_CONF) {
   const votes = new Map();
   const stride = T * C;
   for (let j = 0; j < V; j++) {
-    const { text, conf } = decodeStrip(logits, j * stride, T, C);
+    const { text, conf, charConf } = decodeStrip(logits, j * stride, T, C);
+    if (charConf < minCharConf) continue;
     const nd = parseNd(text);
     const key = nd ? `nd:${nd[0]}/${nd[1]}` : (plausibleCode(text) ? `cd:${text}` : null);
     if (!key) continue;
@@ -579,10 +613,12 @@ export function extractStrips(imageOrCanvas, grid = DEFAULT_GRID, settings = NUM
   const { w: W, h: H } = getDimensions(src);
   const [stripH, stripW] = settings.strip || [STRIP_H, STRIP_W];
   const slots = settings.slots;
-  const gridSpec = GRIDS[grid] || GRIDS[DEFAULT_GRID];
+  const effGrid = GRIDS[grid] ? grid : DEFAULT_GRID;
+  const gridSpec = GRIDS[effGrid];
   const [dys, dxs, scs] = gridSpec;
+  const addCorner = GRIDS_WITH_CORNER_EXPANSION.has(effGrid);
 
-  const numStrips = slots.length * dys.length * dxs.length * scs.length;
+  const numStrips = slots.length * dys.length * dxs.length * scs.length + (addCorner ? EXTRA_CORNER_STRIPS.length : 0);
   const planeSize = stripH * stripW;
   const out = new Float32Array(numStrips * planeSize);
   out.fill(0.5);
@@ -595,6 +631,46 @@ export function extractStrips(imageOrCanvas, grid = DEFAULT_GRID, settings = NUM
   }
 
   let idx = 0;
+  const renderBox = (cx, cy, bw, bh) => {
+    const x0 = Math.trunc(cx - bw / 2);
+    const y0 = Math.trunc(cy - bh / 2);
+    const x1 = Math.trunc(cx + bw / 2);
+    const y1 = Math.trunc(cy + bh / 2);
+    const cw = Math.max(1, x1 - x0);
+    const ch = Math.max(1, y1 - y0);
+    const dstW = Math.min(stripW, Math.max(16, Math.trunc(cw * stripH / ch)));
+
+    // PIL crop pads out-of-bounds areas with black (0) without stretching.
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, dstW, stripH);
+
+    const sx0 = Math.max(0, x0);
+    const sy0 = Math.max(0, y0);
+    const sx1 = Math.min(W, x1);
+    const sy1 = Math.min(H, y1);
+    if (sx1 > sx0 && sy1 > sy0) {
+      const dx0 = ((sx0 - x0) * dstW) / cw;
+      const dy0 = ((sy0 - y0) * stripH) / ch;
+      const dw = ((sx1 - sx0) * dstW) / cw;
+      const dh = ((sy1 - sy0) * stripH) / ch;
+      ctx.drawImage(src, sx0, sy0, sx1 - sx0, sy1 - sy0, dx0, dy0, dw, dh);
+    }
+
+    const imgData = ctx.getImageData(0, 0, dstW, stripH).data;
+    const base = idx * planeSize;
+    for (let y = 0; y < stripH; y++) {
+      const rowOut = base + y * stripW;
+      const rowIn = y * dstW * 4;
+      for (let x = 0; x < dstW; x++) {
+        const p = rowIn + x * 4;
+        // Match Pillow convert('L') ITU-R 601 luminance
+        const luma = 0.299 * imgData[p] + 0.587 * imgData[p + 1] + 0.114 * imgData[p + 2];
+        out[rowOut + x] = luma / 255.0;
+      }
+    }
+    idx++;
+  };
+
   for (let si = 0; si < slots.length; si++) {
     const s = slots[si];
     for (let yi = 0; yi < dys.length; yi++) {
@@ -607,52 +683,22 @@ export function extractStrips(imageOrCanvas, grid = DEFAULT_GRID, settings = NUM
           const bh = s.h * H * 2.1 * sc;
           const cx = (s.cx + dx) * W;
           const cy = (s.cy + dy) * H;
-          const x0 = Math.trunc(cx - bw / 2);
-          const y0 = Math.trunc(cy - bh / 2);
-          const x1 = Math.trunc(cx + bw / 2);
-          const y1 = Math.trunc(cy + bh / 2);
-          const cw = Math.max(1, x1 - x0);
-          const ch = Math.max(1, y1 - y0);
-          const dstW = Math.min(stripW, Math.max(16, Math.trunc(cw * stripH / ch)));
-
-          // PIL crop pads out-of-bounds areas with black (0) without stretching.
-          ctx.fillStyle = '#000000';
-          ctx.fillRect(0, 0, dstW, stripH);
-
-          const sx0 = Math.max(0, x0);
-          const sy0 = Math.max(0, y0);
-          const sx1 = Math.min(W, x1);
-          const sy1 = Math.min(H, y1);
-          if (sx1 > sx0 && sy1 > sy0) {
-            const dx0 = ((sx0 - x0) * dstW) / cw;
-            const dy0 = ((sy0 - y0) * stripH) / ch;
-            const dw = ((sx1 - sx0) * dstW) / cw;
-            const dh = ((sy1 - sy0) * stripH) / ch;
-            ctx.drawImage(src, sx0, sy0, sx1 - sx0, sy1 - sy0, dx0, dy0, dw, dh);
-          }
-
-          const imgData = ctx.getImageData(0, 0, dstW, stripH).data;
-          const base = idx * planeSize;
-          for (let y = 0; y < stripH; y++) {
-            const rowOut = base + y * stripW;
-            const rowIn = y * dstW * 4;
-            for (let x = 0; x < dstW; x++) {
-              const p = rowIn + x * 4;
-              // Match Pillow convert('L') ITU-R 601 luminance
-              const luma = 0.299 * imgData[p] + 0.587 * imgData[p + 1] + 0.114 * imgData[p + 2];
-              out[rowOut + x] = luma / 255.0;
-            }
-          }
-          idx++;
+          renderBox(cx, cy, bw, bh);
         }
       }
+    }
+  }
+  if (addCorner) {
+    for (let ci = 0; ci < EXTRA_CORNER_STRIPS.length; ci++) {
+      const [cxF, cyF, wF, hF, sc] = EXTRA_CORNER_STRIPS[ci];
+      renderBox(cxF * W, cyF * H, wF * W * 1.55 * sc, hF * H * 2.1 * sc);
     }
   }
 
   return { data: out, numStrips, stripH, stripW };
 }
 
-export async function runStripBatch(stripsFloat32, numStrips, batchSize = 36) {
+export async function runStripBatch(stripsFloat32, numStrips, batchSize = 48) {
   if (!_session || !_ort) {
     throw new Error('Number reader not initialized; call initNumberReader() first');
   }
@@ -711,7 +757,7 @@ function fitFromLogits(logits, V, T, C, candidates) {
       key = String(item.id || item.card_id || item.cardId || '');
       if (!key) continue;
       const lid = item.localId ?? item.local_id ?? item.number ?? '';
-      const tot = item.setTotal ?? item.set_total ?? null;
+      const tot = item.setTotal ?? item.set_total ?? item.setOfficial ?? item.set_official ?? null;
       const sid = item.setId ?? item.set_id ?? '';
       spellings = candidateNumberStrings(String(lid), tot, sid);
     } else {
@@ -755,7 +801,7 @@ export async function readCardNumberAndFit(imageOrCanvas, candidates = [], optio
   const t0 = performance.now();
   const grid = options.grid || DEFAULT_GRID;
   const { data, numStrips } = extractStrips(imageOrCanvas, grid);
-  const { logits, T, C } = await runStripBatch(data, numStrips, options.batchSize || 36);
+  const { logits, T, C } = await runStripBatch(data, numStrips, options.batchSize || 48);
   const freeRead = readLogits(logits, numStrips, T, C);
   const fit = fitFromLogits(logits, numStrips, T, C, candidates);
   const elapsedMs = Math.round((performance.now() - t0) * 100) / 100;

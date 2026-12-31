@@ -71,15 +71,43 @@ DENOMS: frozenset[int] = frozenset(NUMBER_READER_SETTINGS["denominators"])
 STRIP_H, STRIP_W = NUMBER_READER_SETTINGS["strip"]
 
 # Strip offset grids: (dys, dxs, scales)
-# Default "fast" = 36 strips (6 slots x 3 dy x 1 dx x 2 scale) or tuned after benchmark.
+# Default "balanced" = 36 base strips (6 slots x 3 dy x 1 dx x 2 scale) + 12 targeted corner strips = 48 strips.
 GRIDS: dict[str, tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...]]] = {
     "compact": ((-0.012, 0.0, 0.012), (0.0,), (1.0,)),                   # 6*3*1*1 = 18
-    "balanced": ((-0.014, 0.0, 0.014), (0.0,), (0.92, 1.12)),           # 6*3*1*2 = 36
-    "wide": ((-0.02, -0.01, 0.0, 0.01, 0.02), (0.0,), (0.92, 1.12)),    # 6*5*1*2 = 60
+    "balanced": ((-0.014, 0.0, 0.014), (0.0,), (0.92, 1.12)),           # 6*3*1*2 + 12 corner = 48
+    "wide": ((-0.02, -0.01, 0.0, 0.01, 0.02), (0.0,), (0.92, 1.12)),    # 6*5*1*2 + 12 corner = 72
     "aligned": ((-0.008, 0.0, 0.008), (0.0,), (0.92, 1.12)),            # 6*3*1*2 = 36
     "box": ((-0.025, -0.012, 0.0, 0.012, 0.025), (-0.04, 0.0, 0.04), (0.92, 1.12)),  # 180
 }
 DEFAULT_GRID = "balanced"
+
+# Targeted corner/e-Card/binder strips appended for "balanced" and "wide" grids: (cx, cy, w, h, scale).
+# Recovers extreme bottom-right WOTC/LC/EX numbers, upper-right e-Card numbers above dot-code bars,
+# and tight/binder-shifted bottom-left SV/ME/SWSH numbers (verbatim parity with docs/js/number-reader.js).
+EXTRA_CORNER_STRIPS: tuple[tuple[float, float, float, float, float], ...] = (
+    # Extreme bottom-right WOTC / LC / EX / e-Card corner
+    (0.905, 0.950, 0.108, 0.017, 0.92),
+    (0.905, 0.950, 0.108, 0.017, 1.12),
+    (0.905, 0.964, 0.108, 0.017, 0.92),
+    (0.905, 0.964, 0.108, 0.017, 1.12),
+    (0.905, 0.976, 0.108, 0.017, 0.92),
+    (0.905, 0.976, 0.108, 0.017, 1.12),
+    # Mid-right shifted WOTC / binder pocket
+    (0.870, 0.968, 0.102, 0.017, 1.12),
+    # Upper-right e-Card dot-code clearance & tilted cards
+    (0.830, 0.932, 0.102, 0.017, 1.12),
+    (0.875, 0.932, 0.105, 0.017, 1.12),
+    # Tight/binder extreme bottom-right wide footer
+    (0.722, 0.983, 0.360, 0.023, 1.00),
+    # Tight/binder extreme bottom-left SV / ME / SWSH corner
+    (0.130, 0.976, 0.130, 0.020, 1.12),
+    (0.161, 0.976, 0.187, 0.025, 1.00),
+)
+_GRIDS_WITH_CORNER_EXPANSION: frozenset[str] = frozenset({"balanced", "wide"})
+
+# Minimum mean non-blank character probability required to cast a freeRead consensus vote.
+# Eliminates CTC prior hallucinations ("1/123", "2/123") on dark/noisy strips while keeping true reads.
+FREE_READ_MIN_CHAR_CONF: float = 0.72
 
 _ND_RE = re.compile(r"^(\d{1,3})/(\d{1,3})$")
 _CODE_RE = re.compile(r"^[0-9A-Z][0-9A-Z/.\-]{1,11}$")
@@ -384,7 +412,7 @@ def _ctc_log_likelihood_batch(log_probs_v_t_c: np.ndarray, target_str: str) -> n
     return np.where(m_end > (NEG_INF * 0.5), res, -math.inf)
 
 
-def _decode_strip(logits_t_c: np.ndarray) -> tuple[str, float]:
+def _decode_strip_with_char_conf(logits_t_c: np.ndarray) -> tuple[str, float, float]:
     best = np.argmax(logits_t_c, axis=-1)
     # Softmax max per timestep
     shifted = logits_t_c - np.max(logits_t_c, axis=-1, keepdims=True)
@@ -393,19 +421,33 @@ def _decode_strip(logits_t_c: np.ndarray) -> tuple[str, float]:
     conf = float(np.mean(probs_max))
 
     out: list[str] = []
+    char_probs: list[float] = []
     prev = 0
-    for t in best.tolist():
+    for idx_t, t in enumerate(best.tolist()):
         if t != 0 and t != prev:
             out.append(CHARSET[t - 1])
+            char_probs.append(float(probs_max[idx_t]))
         prev = t
-    return "".join(out), conf
+    char_conf = float(sum(char_probs) / len(char_probs)) if char_probs else 0.0
+    return "".join(out), conf, char_conf
 
 
-def read_logits(logits: np.ndarray, denoms: frozenset[int] | set[int] = DENOMS) -> dict[str, Any] | None:
+def _decode_strip(logits_t_c: np.ndarray) -> tuple[str, float]:
+    text, conf, _ = _decode_strip_with_char_conf(logits_t_c)
+    return text, conf
+
+
+def read_logits(
+    logits: np.ndarray,
+    denoms: frozenset[int] | set[int] = DENOMS,
+    min_char_conf: float = FREE_READ_MIN_CHAR_CONF,
+) -> dict[str, Any] | None:
     """CardCorpus free consensus read over strip logits ``(V, T, C)``."""
     votes: dict[Any, dict[str, Any]] = {}
     for j in range(logits.shape[0]):
-        text, conf = _decode_strip(logits[j])
+        text, conf, char_conf = _decode_strip_with_char_conf(logits[j])
+        if char_conf < min_char_conf:
+            continue
         nd = _parse_nd(text)
         key: Any = nd if nd is not None else (text if _plausible_code(text) else None)
         if key is not None:
@@ -484,6 +526,14 @@ def extract_strips(
                     cy = (s["cy"] + dy) * H
                     box = (int(cx - bw / 2), int(cy - bh / 2), int(cx + bw / 2), int(cy + bh / 2))
                     variants.append(_resize_pad_strip(gray.crop(box), strip_h, strip_w))
+    if grid in _GRIDS_WITH_CORNER_EXPANSION:
+        for cx_f, cy_f, w_f, h_f, sc in EXTRA_CORNER_STRIPS:
+            bw = w_f * W * 1.55 * sc
+            bh = h_f * H * 2.1 * sc
+            cx = cx_f * W
+            cy = cy_f * H
+            box = (int(cx - bw / 2), int(cy - bh / 2), int(cx + bw / 2), int(cy + bh / 2))
+            variants.append(_resize_pad_strip(gray.crop(box), strip_h, strip_w))
     return np.stack(variants, axis=0)
 
 
@@ -506,7 +556,7 @@ class NumberReader:
         self.input_name = self.session.get_inputs()[0].name
         self.output_name = self.session.get_outputs()[0].name
 
-    def run_strips(self, strips: np.ndarray, batch_size: int = 36) -> np.ndarray:
+    def run_strips(self, strips: np.ndarray, batch_size: int = 48) -> np.ndarray:
         """Run CRNN on ``(V, 1, 48, 384)`` float32 strips -> ``(V, 96, 41)`` logits."""
         V = strips.shape[0]
         if V <= batch_size:
@@ -549,7 +599,13 @@ class NumberReader:
                 if not key:
                     continue
                 lid = item.get("localId") or item.get("local_id") or item.get("number") or ""
-                tot = item.get("setTotal") or item.get("set_total")
+                tot = item.get("setTotal")
+                if tot is None:
+                    tot = item.get("set_total")
+                if tot is None:
+                    tot = item.get("setOfficial")
+                if tot is None:
+                    tot = item.get("set_official")
                 sid = item.get("setId") or item.get("set_id")
                 spellings = candidate_number_strings(str(lid), tot, sid)
             else:

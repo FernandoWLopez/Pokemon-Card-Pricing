@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31T08:30:09Z",
+  "updatedAt": "2026-12-31T11:35:21Z",
   "rounds": [
     {
       "round": 4,
@@ -2227,6 +2227,534 @@
             "top1": 37,
             "top3": 39,
             "top5": 39,
+            "top1Rate": 0.881,
+            "top3Rate": 0.9286
+          }
+        }
+      },
+      "synthetic_stress": {
+        "total": 50,
+        "top1": 50,
+        "top3": 50,
+        "top5": 50,
+        "lookAlikeTotal": 22,
+        "lookAlikeTop1": 22,
+        "lookAlikeWarningRecall": 0.8636,
+        "multiCardRecall": 1.0,
+        "multiCardPrecision": 1.0
+      }
+    },
+    {
+      "round": 13,
+      "label": "V6 Round 13 - 21,453 Physical Catalog + V6 Signals (Initial Wiring)",
+      "changes": "Promoted V6 21,453 physical-only catalog (dropped 2,321 Pocket, added 1,647 missing English cards incl. 30th-c/cel25cc/TG/GG/SV); .avif direct URL support; V6 quad/CRNN 48-strip corner expansion + 0.72 char conf; pre-WB raw_query_pil/rawQueryCanvas metallic chroma + classic reprint serial equalization; bounded foilTieBreaker (w=0.04, gap=0.045, minConf=0.25); fusion_config v7.0.0; SW v9 + IDB v6",
+      "v2": {
+        "bucketFilter": "all",
+        "ringAlignedParamSupported": true,
+        "real_wild_all": {
+          "total": 256,
+          "top1": 240,
+          "top3": 250,
+          "top5": 253,
+          "top1Rate": 0.9375,
+          "top3Rate": 0.9766,
+          "serialExact": 240,
+          "medianLatencyMs": 1537.23
+        },
+        "real_wild_sharp": {
+          "total": 81,
+          "top1": 76,
+          "top3": 80,
+          "top1Rate": 0.9383
+        },
+        "real_wild_blurry_hard": {
+          "total": 175,
+          "top1": 164,
+          "top3": 170,
+          "top1Rate": 0.9371
+        },
+        "webcam_blur_gauntlet": {
+          "total": 100,
+          "top1": 99,
+          "top3": 100,
+          "top5": 100,
+          "top1Rate": 0.99,
+          "top3Rate": 1.0,
+          "medianLatencyMs": 1295.09,
+          "bySubBucket": {
+            "webcam_320p": {
+              "total": 25,
+              "top1": 25,
+              "top3": 25,
+              "top5": 25,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "defocus_r4": {
+              "total": 20,
+              "top1": 20,
+              "top3": 20,
+              "top5": 20,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "defocus_r6": {
+              "total": 15,
+              "top1": 15,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "motion_blur": {
+              "total": 15,
+              "top1": 14,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 0.9333,
+              "top3Rate": 1.0
+            },
+            "bad_framing_glare": {
+              "total": 10,
+              "top1": 10,
+              "top3": 10,
+              "top5": 10,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "look_alike_blur": {
+              "total": 15,
+              "top1": 15,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            }
+          },
+          "byRingAligned": {
+            "true": {
+              "total": 21,
+              "top1": 21,
+              "top3": 21,
+              "top1Rate": 1.0
+            },
+            "false": {
+              "total": 79,
+              "top1": 78,
+              "top3": 79,
+              "top1Rate": 0.9873
+            }
+          }
+        },
+        "look_alike_traps": {
+          "v1_synthetic_look_alike": {
+            "total": 22,
+            "top1": 22,
+            "top3": 22,
+            "serialExact": 22,
+            "warningCount": 19,
+            "warningRecall": 0.8636
+          },
+          "gauntlet_look_alike_blur": {
+            "total": 15,
+            "top1": 15,
+            "top3": 15,
+            "serialExact": 15,
+            "warningCount": 15,
+            "warningRecall": 1.0
+          },
+          "combined": {
+            "total": 37,
+            "top1": 37,
+            "top3": 37,
+            "serialExact": 37,
+            "warningCount": 34,
+            "warningRecall": 0.9189
+          }
+        },
+        "multi_card": {
+          "real_wild": {
+            "multiCardImages": 9,
+            "expectedTotal": 51,
+            "detectedTotal": 51,
+            "matchedTotal": 49,
+            "recall": 0.9608,
+            "precision": 0.9608,
+            "top1AmongDetected": 0.9608
+          },
+          "synthetic_stress": {
+            "multiCardImages": 10,
+            "expectedTotal": 30,
+            "detectedTotal": 30,
+            "matchedTotal": 30,
+            "recall": 1.0,
+            "precision": 1.0,
+            "top1AmongDetected": 1.0
+          }
+        }
+      },
+      "real_wild": {
+        "total": 256,
+        "top1": 240,
+        "top3": 250,
+        "top5": 253,
+        "serialExact": 240,
+        "medianLatencyMs": 1537.23,
+        "multiCardImages": 9,
+        "multiCardExpectedTotal": 51,
+        "multiCardMatchedTotal": 49,
+        "multiCardRecall": 0.9608,
+        "multiCardPrecision": 0.9608,
+        "byTag": {
+          "binder": {
+            "total": 28,
+            "top1": 24,
+            "top3": 28,
+            "top5": 28,
+            "top1Rate": 0.8571,
+            "top3Rate": 1.0
+          },
+          "blurry": {
+            "total": 15,
+            "top1": 10,
+            "top3": 12,
+            "top5": 14,
+            "top1Rate": 0.6667,
+            "top3Rate": 0.8
+          },
+          "cluttered_bg": {
+            "total": 92,
+            "top1": 82,
+            "top3": 89,
+            "top5": 90,
+            "top1Rate": 0.8913,
+            "top3Rate": 0.9674
+          },
+          "dark": {
+            "total": 165,
+            "top1": 157,
+            "top3": 161,
+            "top5": 163,
+            "top1Rate": 0.9515,
+            "top3Rate": 0.9758
+          },
+          "glare": {
+            "total": 162,
+            "top1": 155,
+            "top3": 157,
+            "top5": 160,
+            "top1Rate": 0.9568,
+            "top3Rate": 0.9691
+          },
+          "hand_held": {
+            "total": 15,
+            "top1": 12,
+            "top3": 14,
+            "top5": 14,
+            "top1Rate": 0.8,
+            "top3Rate": 0.9333
+          },
+          "holo_foil": {
+            "total": 189,
+            "top1": 179,
+            "top3": 184,
+            "top5": 187,
+            "top1Rate": 0.9471,
+            "top3Rate": 0.9735
+          },
+          "low_res": {
+            "total": 18,
+            "top1": 13,
+            "top3": 15,
+            "top5": 17,
+            "top1Rate": 0.7222,
+            "top3Rate": 0.8333
+          },
+          "promo_or_reprint": {
+            "total": 21,
+            "top1": 20,
+            "top3": 20,
+            "top5": 21,
+            "top1Rate": 0.9524,
+            "top3Rate": 0.9524
+          },
+          "sleeved": {
+            "total": 122,
+            "top1": 111,
+            "top3": 118,
+            "top5": 121,
+            "top1Rate": 0.9098,
+            "top3Rate": 0.9672
+          },
+          "tilted": {
+            "total": 42,
+            "top1": 37,
+            "top3": 39,
+            "top5": 41,
+            "top1Rate": 0.881,
+            "top3Rate": 0.9286
+          }
+        }
+      },
+      "synthetic_stress": {
+        "total": 50,
+        "top1": 50,
+        "top3": 50,
+        "top5": 50,
+        "lookAlikeTotal": 22,
+        "lookAlikeTop1": 22,
+        "lookAlikeWarningRecall": 0.8636,
+        "multiCardRecall": 1.0,
+        "multiCardPrecision": 1.0
+      }
+    },
+    {
+      "round": 14,
+      "label": "V6 Round 14 - Shipped V6 Physical Catalog + Tuned Signals (fusion_config v7.0.0)",
+      "changes": "Principled V6 Round 14 tuning (fusion_config v7.0.0): promoted 21,453 physical-only catalog (dropped 2,321 Pocket, added 1,647 missing English cards incl. 30th-c/cel25cc/TG/GG/SV); .avif direct URL support; V6 quad + 48-strip CRNN corner expansion (charConf>=0.72, freeVisualGap=0.22, abstainTop1Gap=2.5); pre-WB raw_query_pil/rawQueryCanvas metallic Gold-vs-Silver CIE Lab verifier + Classic Collection (30th-c/cel25cc) shared-serial equalization; same-artwork cosine-gated (cos>=0.78) bounded foilTieBreaker (w=0.035, scoreGap=0.035, visGap=0.045); SW v9 + IDB v6 stale-key pruning",
+      "v2": {
+        "bucketFilter": "all",
+        "ringAlignedParamSupported": true,
+        "real_wild_all": {
+          "total": 256,
+          "top1": 242,
+          "top3": 251,
+          "top5": 253,
+          "top1Rate": 0.9453,
+          "top3Rate": 0.9805,
+          "serialExact": 242,
+          "medianLatencyMs": 1452.29
+        },
+        "real_wild_sharp": {
+          "total": 81,
+          "top1": 76,
+          "top3": 80,
+          "top1Rate": 0.9383
+        },
+        "real_wild_blurry_hard": {
+          "total": 175,
+          "top1": 166,
+          "top3": 171,
+          "top1Rate": 0.9486
+        },
+        "webcam_blur_gauntlet": {
+          "total": 100,
+          "top1": 99,
+          "top3": 100,
+          "top5": 100,
+          "top1Rate": 0.99,
+          "top3Rate": 1.0,
+          "medianLatencyMs": 1308.91,
+          "bySubBucket": {
+            "webcam_320p": {
+              "total": 25,
+              "top1": 25,
+              "top3": 25,
+              "top5": 25,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "defocus_r4": {
+              "total": 20,
+              "top1": 20,
+              "top3": 20,
+              "top5": 20,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "defocus_r6": {
+              "total": 15,
+              "top1": 15,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "motion_blur": {
+              "total": 15,
+              "top1": 14,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 0.9333,
+              "top3Rate": 1.0
+            },
+            "bad_framing_glare": {
+              "total": 10,
+              "top1": 10,
+              "top3": 10,
+              "top5": 10,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "look_alike_blur": {
+              "total": 15,
+              "top1": 15,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            }
+          },
+          "byRingAligned": {
+            "true": {
+              "total": 21,
+              "top1": 21,
+              "top3": 21,
+              "top1Rate": 1.0
+            },
+            "false": {
+              "total": 79,
+              "top1": 78,
+              "top3": 79,
+              "top1Rate": 0.9873
+            }
+          }
+        },
+        "look_alike_traps": {
+          "v1_synthetic_look_alike": {
+            "total": 22,
+            "top1": 22,
+            "top3": 22,
+            "serialExact": 22,
+            "warningCount": 19,
+            "warningRecall": 0.8636
+          },
+          "gauntlet_look_alike_blur": {
+            "total": 15,
+            "top1": 15,
+            "top3": 15,
+            "serialExact": 15,
+            "warningCount": 15,
+            "warningRecall": 1.0
+          },
+          "combined": {
+            "total": 37,
+            "top1": 37,
+            "top3": 37,
+            "serialExact": 37,
+            "warningCount": 34,
+            "warningRecall": 0.9189
+          }
+        },
+        "multi_card": {
+          "real_wild": {
+            "multiCardImages": 9,
+            "expectedTotal": 51,
+            "detectedTotal": 51,
+            "matchedTotal": 50,
+            "recall": 0.9804,
+            "precision": 0.9804,
+            "top1AmongDetected": 0.9804
+          },
+          "synthetic_stress": {
+            "multiCardImages": 10,
+            "expectedTotal": 30,
+            "detectedTotal": 30,
+            "matchedTotal": 30,
+            "recall": 1.0,
+            "precision": 1.0,
+            "top1AmongDetected": 1.0
+          }
+        }
+      },
+      "real_wild": {
+        "total": 256,
+        "top1": 242,
+        "top3": 251,
+        "top5": 253,
+        "serialExact": 242,
+        "medianLatencyMs": 1452.29,
+        "multiCardImages": 9,
+        "multiCardExpectedTotal": 51,
+        "multiCardMatchedTotal": 50,
+        "multiCardRecall": 0.9804,
+        "multiCardPrecision": 0.9804,
+        "byTag": {
+          "binder": {
+            "total": 28,
+            "top1": 25,
+            "top3": 28,
+            "top5": 28,
+            "top1Rate": 0.8929,
+            "top3Rate": 1.0
+          },
+          "blurry": {
+            "total": 15,
+            "top1": 10,
+            "top3": 12,
+            "top5": 14,
+            "top1Rate": 0.6667,
+            "top3Rate": 0.8
+          },
+          "cluttered_bg": {
+            "total": 92,
+            "top1": 83,
+            "top3": 89,
+            "top5": 90,
+            "top1Rate": 0.9022,
+            "top3Rate": 0.9674
+          },
+          "dark": {
+            "total": 165,
+            "top1": 159,
+            "top3": 162,
+            "top5": 163,
+            "top1Rate": 0.9636,
+            "top3Rate": 0.9818
+          },
+          "glare": {
+            "total": 162,
+            "top1": 156,
+            "top3": 158,
+            "top5": 160,
+            "top1Rate": 0.963,
+            "top3Rate": 0.9753
+          },
+          "hand_held": {
+            "total": 15,
+            "top1": 12,
+            "top3": 14,
+            "top5": 14,
+            "top1Rate": 0.8,
+            "top3Rate": 0.9333
+          },
+          "holo_foil": {
+            "total": 189,
+            "top1": 180,
+            "top3": 185,
+            "top5": 187,
+            "top1Rate": 0.9524,
+            "top3Rate": 0.9788
+          },
+          "low_res": {
+            "total": 18,
+            "top1": 13,
+            "top3": 15,
+            "top5": 17,
+            "top1Rate": 0.7222,
+            "top3Rate": 0.8333
+          },
+          "promo_or_reprint": {
+            "total": 21,
+            "top1": 21,
+            "top3": 21,
+            "top5": 21,
+            "top1Rate": 1.0,
+            "top3Rate": 1.0
+          },
+          "sleeved": {
+            "total": 122,
+            "top1": 113,
+            "top3": 119,
+            "top5": 121,
+            "top1Rate": 0.9262,
+            "top3Rate": 0.9754
+          },
+          "tilted": {
+            "total": 42,
+            "top1": 37,
+            "top3": 39,
+            "top5": 41,
             "top1Rate": 0.881,
             "top3Rate": 0.9286
           }

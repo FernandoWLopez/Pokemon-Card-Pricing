@@ -45,15 +45,16 @@ import {
 } from './number-reader.js';
 import { verifyCandidates } from './card-verifier.js';
 import { detectCardMarks } from './card-marks.js';
+import { classifyFoil, scoreFinishCompatibility } from './foil-detector.js';
 
 const TRANSFORMERS_CDN_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.2/dist/transformers.min.js';
 const IDB_NAME = 'pokemon-card-scanner-index';
 const IDB_VERSION = 1;
 const IDB_STORE = 'blobs';
 
-// Mirrors ml/fusion_config.json v6.0.0 identically
+// Mirrors ml/fusion_config.json v7.0.0 identically
 const FUSION_CONFIG = {
-  version: '6.0.0',
+  version: '7.0.0',
   dinov2InputSize: 224,
   imagenetMean: [0.485, 0.456, 0.406],
   imagenetStd: [0.229, 0.224, 0.225],
@@ -111,11 +112,12 @@ const FUSION_CONFIG = {
     numfitScale: 5.0,
     abstainVotes: 10,
     abstainMargin: 0.8,
+    abstainTop1Gap: 2.5,
     fitSameSpeciesOnly: true,
     fitVisualGap: 0.08,
     fitWeight: 0.12,
     freeWeight: 0.18,
-    freeVisualGap: 0.15,
+    freeVisualGap: 0.22,
   },
   verifier: {
     enabled: true,
@@ -137,6 +139,19 @@ const FUSION_CONFIG = {
     sameArtworkCrnnFitSep: 0.35,
     sameArtworkWeight: 0.24,
     sameArtworkPoolSize: 6,
+  },
+  foilTieBreaker: {
+    enabled: true,
+    weight: 0.035,
+    maxCandidates: 5,
+    scoreGap: 0.035,
+    visualGap: 0.045,
+    sameArtworkCosine: 0.78,
+    minConfidence: 0.25,
+    sameSpeciesOnly: true,
+    clearOcrSerialTop1: 0.95,
+    clearOcrSerialTop2Below: 0.50,
+    clearCrnnFitSep: 0.35,
   },
   phash: {
     fullWeight: 0.45,
@@ -204,6 +219,8 @@ const SPECIES_POSSESSIVE_RE = /^.+?['\u2019]s\s+/i;
 const SPECIES_PREFIX_RE = /^(?:mega|m|primal|shining|dark|light|radiant|alolan|galarian|hisuian|paldean|flying|surfing|detective|armored|origin\s+forme|shadow\s+rider|ice\s+rider|rapid\s+strike|single\s+strike|fusion\s+strike)\s+/i;
 const SPECIES_SUFFIX_RE = /(?:[\s\-]+(?:ex|gx|vmax|vstar|v-union|v|break|prime|legend|lv\.?\s*x|star|\u2606|\u25c7|\u03b4|delta|prism\s*star|tag\s*team|x|y|gl|fb|e4|sp|g|c|4))+\s*$/i;
 const UPSIDE_DOWN_CUE_RE = /(?:\bdH\b|lepeds|8Jeu3|qOVN|ezoz|T35V|39VLS)/i;
+// Anniversary Classic Collection subsets whose physical cards print the original set's historical serial number
+const CLASSIC_REPRINT_SETS = new Set(['30th-c', 'cel25cc']);
 
 // V5 Contextual sibling surfacing constants (100% dual-parity with ml/recognizer.py)
 const SIBLING_WEAK_VISUAL_GAP = 0.08;
@@ -733,6 +750,31 @@ async function idbSet(key, value) {
     });
   } catch (_) {
     // quota exceeded or private browsing — gracefully continue without persistence
+  }
+}
+
+async function idbPruneOtherKeys(keepKey) {
+  try {
+    const db = await openIndexDB();
+    if (!db) return;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          if (cursor.key !== keepKey) {
+            cursor.delete();
+          }
+          cursor.continue();
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (_) {
+    // non-fatal stale cache cleanup
   }
 }
 
@@ -1684,15 +1726,10 @@ export async function initScanner(onProgress) {
       const wantAdapter = Boolean(FUSION_CONFIG.v2.adapterEnabled && FUSION_CONFIG.v2.adapterFile);
       const finishesUrl = resolveDataUrl(manifest.files?.cardFinishes || 'data/card-finishes.bin.gz');
 
-      const cacheKey = `v5:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp3' : 'base'}`;
-      const legacyV3Key = `v3:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp3' : 'base'}`;
+      const cacheKey = `v6:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp3' : 'base'}`;
       emitProgress('cache-check', 'Checking local IndexedDB cache...', 0.12, 'loading');
-      let cached = await idbGet(cacheKey);
-      let fromLegacyCache = false;
-      if (!cached) {
-        cached = await idbGet(legacyV3Key);
-        fromLegacyCache = Boolean(cached);
-      }
+      const cached = await idbGet(cacheKey);
+      const fromLegacyCache = false;
 
       if (
         cached &&
@@ -1760,7 +1797,7 @@ export async function initScanner(onProgress) {
         const validFin = finishesBuf && finishesBuf.byteLength === state.count ? finishesBuf : null;
         state.finishes = validFin ? new Uint8Array(validFin) : null;
 
-        // Cache in IndexedDB asynchronously without blocking scan readiness
+        // Cache in IndexedDB asynchronously without blocking scan readiness (and drop stale v3/v5 blobs)
         idbSet(cacheKey, {
           meta: state.meta,
           embeddings: embBuf,
@@ -1769,7 +1806,7 @@ export async function initScanner(onProgress) {
           adapter: adapterBuf || null,
           phash: phashBuf,
           cardFinishes: validFin,
-        });
+        }).then(() => idbPruneOtherKeys(cacheKey));
       }
 
       buildAuxLookups();
@@ -1937,6 +1974,9 @@ function rotateCanvas180(canvas) {
   if (canvas._ocrCanvas) {
     out._ocrCanvas = rotateCanvas180(canvas._ocrCanvas);
   }
+  if (canvas._rawCanvas) {
+    out._rawCanvas = rotateCanvas180(canvas._rawCanvas);
+  }
   return out;
 }
 
@@ -1956,6 +1996,9 @@ function rotateCanvas90(canvas, deg) {
   ctx.drawImage(canvas, 0, 0);
   if (canvas._ocrCanvas) {
     out._ocrCanvas = rotateCanvas90(canvas._ocrCanvas, deg);
+  }
+  if (canvas._rawCanvas) {
+    out._rawCanvas = rotateCanvas90(canvas._rawCanvas, deg);
   }
   return out;
 }
@@ -2501,6 +2544,7 @@ export async function identifyCard(cropCanvas, options = {}) {
   const useVerifier = options.useVerifier !== false;
   const useNumberReader = options.useNumberReader !== false;
   const useMarks = options.useMarks !== false;
+  const useFoil = options.useFoil !== false;
   const excludePocket = options.includePocket !== undefined
     ? !options.includePocket
     : Boolean(FUSION_CONFIG.excludePocketByDefault);
@@ -2740,11 +2784,12 @@ export async function identifyCard(cropCanvas, options = {}) {
   const nrNumfitScale = Math.max(1e-4, Number(nrCfg.numfitScale ?? 5.0));
   const nrAbstainVotes = Math.round(nrCfg.abstainVotes ?? 10);
   const nrAbstainMargin = Number(nrCfg.abstainMargin ?? 0.8);
+  const nrAbstainTop1Gap = Number(nrCfg.abstainTop1Gap ?? 2.5);
   const nrFitSameSpecies = Boolean(nrCfg.fitSameSpeciesOnly ?? true);
   const nrFitVisGap = Number(nrCfg.fitVisualGap ?? 0.08);
   const nrFitWeight = Number(nrCfg.fitWeight ?? 0.12);
   const nrFreeWeight = Number(nrCfg.freeWeight ?? 0.18);
-  const nrFreeVisGap = Number(nrCfg.freeVisualGap ?? 0.15);
+  const nrFreeVisGap = Number(nrCfg.freeVisualGap ?? 0.22);
 
   const nrMeta = {
     ran: false,
@@ -2854,9 +2899,11 @@ export async function identifyCard(cropCanvas, options = {}) {
             const bestLl = fitVals[0];
             const secondLl = fitVals[1];
             const margin = bestLl - secondLl;
+            const top1Ll = Number(fitMap[fitSlots[0][1].id]);
+            const top1Rejected = nrAbstainTop1Gap > 0 && (bestLl - top1Ll) >= nrAbstainTop1Gap;
             nrMeta.bestLl = Math.round(bestLl * 1000) / 1000;
             nrMeta.margin = Math.round(margin * 1000) / 1000;
-            const abstain = votes < nrAbstainVotes && margin < nrAbstainMargin;
+            const abstain = votes < nrAbstainVotes && margin < nrAbstainMargin && !top1Rejected;
             if (bestLl >= nrNumfitGate && !abstain) {
               const fitSlotIndices = fitSlots.map(([si]) => si);
               const fitCands = fitSlots.map(([, c]) => c);
@@ -2927,6 +2974,7 @@ export async function identifyCard(cropCanvas, options = {}) {
     if (winningCanvas._ocrCanvas && !winVerQuery._ocrCanvas) {
       winVerQuery._ocrCanvas = winningCanvas._ocrCanvas;
     }
+    const rawVerQuery = winningCanvas._rawCanvas || winVerQuery;
 
     const siblingSlots = [];
     if (saEnabled && base0 && saWeight > 0) {
@@ -2941,9 +2989,12 @@ export async function identifyCard(cropCanvas, options = {}) {
       }
     }
 
+    const hasClassicReprint = siblingSlots.some(
+      ([, cand]) => CLASSIC_REPRINT_SETS.has(String(cand.setId || '').toLowerCase())
+    );
     let saClearOcr = false;
     let saClearCrnn = false;
-    if (siblingSlots.length >= saMinSibs) {
+    if (siblingSlots.length >= saMinSibs && !hasClassicReprint) {
       const s0 = siblingSlots[0][1];
       const s1 = siblingSlots[1][1];
       saClearOcr =
@@ -2967,6 +3018,7 @@ export async function identifyCard(cropCanvas, options = {}) {
         const userVerOpts = options.verifierOptions || {};
         verResults = await verifyCandidates(winVerQuery, verTargets, {
           ...userVerOpts,
+          rawQueryCanvas: userVerOpts.rawQueryCanvas ?? rawVerQuery,
           config: { ...(userVerOpts.config || {}), maxPrints: saMaxPrints, sameArtworkMode: true },
         });
       } catch (_) {
@@ -2988,14 +3040,44 @@ export async function identifyCard(cropCanvas, options = {}) {
           if (verMargin >= saMinMargin) {
             const oldTop1Id = cands[0].id;
             const meanOk = okScores.reduce((acc, s) => acc + s, 0) / countOk;
+            let maxNonClassicSer = 0.0;
+            let maxNonClassicFree = 0.0;
+            if (hasClassicReprint) {
+              for (const c of verTargets) {
+                if (CLASSIC_REPRINT_SETS.has(String(c.setId || '').toLowerCase())) continue;
+                const os = Number(c.signals.ocrSerial ?? 0);
+                const cf = Number(c.signals.crnnFree ?? 0);
+                if (os > maxNonClassicSer) maxNonClassicSer = os;
+                if (cf > maxNonClassicFree) maxNonClassicFree = cf;
+              }
+            }
+            const wOsEff = rankCtx ? Number(rankCtx.wOs ?? 0.20) : 0.20;
             for (const c of verTargets) {
+              let baseSc = Number(c.score);
+              if (hasClassicReprint && CLASSIC_REPRINT_SETS.has(String(c.setId || '').toLowerCase())) {
+                if (maxNonClassicSer >= 0.75 && Number(c.signals.ocrSerial ?? 0) < 0.50) {
+                  let og = 1.0;
+                  if (rankCtx) {
+                    const vg = Math.max(0, Number(rankCtx.maxVis) - Number(c.signals.visual ?? 0));
+                    og = vg <= rankCtx.fullGap
+                      ? 1.0
+                      : Math.max(rankCtx.minGate, 1.0 - (vg - rankCtx.fullGap) / Math.max(1e-6, rankCtx.decaySpan));
+                  }
+                  let serComp = og * wOsEff * maxNonClassicSer;
+                  if (nrMeta.appliedFree) serComp *= (1.0 - nrFreeWeight);
+                  baseSc = Math.min(1.0, baseSc + serComp);
+                }
+                if (nrMeta.appliedFree && maxNonClassicFree >= 0.75 && Number(c.signals.crnnFree ?? 0) < 0.50) {
+                  baseSc = Math.min(1.0, baseSc + nrFreeWeight * maxNonClassicFree);
+                }
+              }
               const vr = verById.get(c.id);
               if (vr && vr.ok) {
                 const vSc = Number(vr.score);
                 c.signals.verifier = Math.round(vSc * 100000) / 100000;
-                c.score = Math.round(((1.0 - saWeight) * c.score + saWeight * vSc) * 100000) / 100000;
+                c.score = Math.round(((1.0 - saWeight) * baseSc + saWeight * vSc) * 100000) / 100000;
               } else if (vr) {
-                c.score = Math.round(((1.0 - saWeight) * c.score + saWeight * meanOk) * 100000) / 100000;
+                c.score = Math.round(((1.0 - saWeight) * baseSc + saWeight * meanOk) * 100000) / 100000;
               }
             }
             verTargets.sort((a, b) => b.score - a.score);
@@ -3054,6 +3136,7 @@ export async function identifyCard(cropCanvas, options = {}) {
         const userVerOpts = options.verifierOptions || {};
         verResults = await verifyCandidates(winVerQuery, verTargets, {
           ...userVerOpts,
+          rawQueryCanvas: userVerOpts.rawQueryCanvas ?? rawVerQuery,
           config: { ...(userVerOpts.config || {}), maxPrints: verMaxPrints, sameArtworkMode: false },
         });
       } catch (_) {
@@ -3108,6 +3191,150 @@ export async function identifyCard(cropCanvas, options = {}) {
   }
 
   res.verifier = verifierMeta;
+
+  // V6 Bounded Foil/Finish Tie-Breaker (0.0 ms skip unless close same-artwork/species tie differs in NORMAL-only vs HOLOFOIL-only mask)
+  const foilCfg = FUSION_CONFIG.foilTieBreaker || {};
+  const foilEnabled = Boolean(foilCfg.enabled ?? true) && useFoil;
+  const foilWeight = Number(foilCfg.weight ?? 0.035);
+  const foilMaxCands = Math.max(2, Math.round(foilCfg.maxCandidates ?? 5));
+  const foilScoreGap = Number(foilCfg.scoreGap ?? 0.035);
+  const foilVisGap = Number(foilCfg.visualGap ?? 0.045);
+  const foilSaCos = Number(foilCfg.sameArtworkCosine ?? 0.78);
+  const foilMinConf = Number(foilCfg.minConfidence ?? 0.25);
+  const foilSameSpecies = Boolean(foilCfg.sameSpeciesOnly ?? true);
+  const foilClearOcr1 = Number(foilCfg.clearOcrSerialTop1 ?? 0.95);
+  const foilClearOcr2 = Number(foilCfg.clearOcrSerialTop2Below ?? 0.50);
+  const foilClearCrnnSep = Number(foilCfg.clearCrnnFitSep ?? 0.35);
+
+  let foilMeta = {
+    ran: false,
+    applied: false,
+    predictedFinish: 'uncertain',
+    confidence: 0.0,
+  };
+  cands = res.candidates || [];
+  if (foilEnabled && foilWeight > 0 && useDinov2 && cands.length >= 2) {
+    const c0 = cands[0];
+    const vis0 = Number(c0.signals.visual ?? 0);
+    const score0 = Number(c0.score ?? 0);
+    const base0 = basePokemonName(c0.name || '');
+    const idx0 = state.idToIdx ? state.idToIdx.get(c0.id) : undefined;
+    const foilSlots = [];
+    for (let slotI = 0; slotI < Math.min(foilMaxCands, cands.length); slotI++) {
+      const cand = cands[slotI];
+      if (slotI === 0) {
+        foilSlots.push([slotI, cand]);
+        continue;
+      }
+      if (foilSameSpecies && (!base0 || basePokemonName(cand.name || '') !== base0)) continue;
+      if ((score0 - Number(cand.score ?? 0)) > foilScoreGap || (vis0 - Number(cand.signals.visual ?? 0)) > foilVisGap) {
+        continue;
+      }
+      if (foilSaCos > 0 && idx0 !== undefined && state.idToIdx && state.embeddings && state.embNorms) {
+        const idxJ = state.idToIdx.get(cand.id);
+        if (idxJ !== undefined) {
+          const dim = state.dim;
+          const off0 = idx0 * dim;
+          const offJ = idxJ * dim;
+          let dot = 0;
+          for (let d = 0; d < dim; d++) dot += state.embeddings[off0 + d] * state.embeddings[offJ + d];
+          const embCos = dot / (state.embNorms[idx0] * state.embNorms[idxJ]);
+          if (embCos < foilSaCos) continue;
+        }
+      }
+      foilSlots.push([slotI, cand]);
+    }
+
+    if (foilSlots.length >= 2) {
+      const f0 = foilSlots[0][1];
+      const f1 = foilSlots[1][1];
+      const foilClearOcr =
+        (Number(f0.signals.ocrSerial ?? 0) >= foilClearOcr1 && Number(f1.signals.ocrSerial ?? 0) < foilClearOcr2) ||
+        (Number(f0.signals.crnnFree ?? 0) >= 0.95 && Number(f1.signals.crnnFree ?? 0) < 0.50);
+      const foilClearCrnn = Boolean(
+        nrMeta.appliedFit &&
+        (Number(f0.signals.crnnFit ?? 0) - Number(f1.signals.crnnFit ?? 0)) >= foilClearCrnnSep
+      );
+      const hasNormalOnly = foilSlots.some(([, c]) => {
+        const m = Number(c.finishMask || 0);
+        return ((m & FINISH_NORMAL) !== 0) && ((m & (FINISH_HOLOFOIL | FINISH_FULL_ART_OR_ULTRA)) === 0);
+      });
+      const hasHoloOnly = foilSlots.some(([, c]) => {
+        const m = Number(c.finishMask || 0);
+        return ((m & (FINISH_HOLOFOIL | FINISH_FULL_ART_OR_ULTRA)) !== 0) && ((m & FINISH_NORMAL) === 0);
+      });
+
+      if (!foilClearOcr && !foilClearCrnn && hasNormalOnly && hasHoloOnly) {
+        const rawFoilSrc = winningCanvas._rawCanvas || winningCanvas;
+        const tF0 = performance.now();
+        let foilRes = null;
+        try {
+          foilRes = classifyFoil(rawFoilSrc);
+        } catch (_) {
+          foilRes = null;
+        }
+        const foilMs = performance.now() - tF0;
+        res.timingsMs.foil = Math.round(foilMs * 100) / 100;
+        res.timingsMs.total = Math.round(((res.timingsMs.total || 0) + foilMs) * 100) / 100;
+
+        if (foilRes && typeof foilRes === 'object') {
+          const predF = String(foilRes.predictedFinish || 'uncertain');
+          const confF = Number(foilRes.confidence || 0);
+          foilMeta = {
+            ran: true,
+            applied: false,
+            predictedFinish: predF,
+            confidence: Math.round(confF * 10000) / 10000,
+            isHoloLikelihood: Math.round(Number(foilRes.isHoloLikelihood || 0) * 10000) / 10000,
+            isReverseLikelihood: Math.round(Number(foilRes.isReverseLikelihood || 0) * 10000) / 10000,
+            goldMetallicScore: Math.round(Number(foilRes.goldMetallicScore || 0) * 10000) / 10000,
+            silverMetallicScore: Math.round(Number(foilRes.silverMetallicScore || 0) * 10000) / 10000,
+            glareFraction: Math.round(Number(foilRes.glareFraction || 0) * 10000) / 10000,
+          };
+
+          if (predF !== 'uncertain' && confF >= foilMinConf) {
+            const compats = foilSlots.map(([, c]) => scoreFinishCompatibility(foilRes, Number(c.finishMask || 0)));
+            const maxC = Math.max(...compats);
+            const minC = Math.min(...compats);
+            if (maxC - minC > 1e-6) {
+              const oldTop1Id = cands[0].id;
+              const slotIndices = foilSlots.map(([si]) => si);
+              const foilCands = foilSlots.map(([, c]) => c);
+              for (let i = 0; i < foilCands.length; i++) {
+                const c = foilCands[i];
+                const compatV = compats[i];
+                c.signals.foilCompat = Math.round(compatV * 100000) / 100000;
+                const newSc = Math.max(0.0, Math.min(1.0, Number(c.score) + foilWeight * compatV));
+                c.score = Math.round(newSc * 100000) / 100000;
+              }
+              foilCands.sort((a, b) => b.score - a.score);
+              for (let i = 0; i < slotIndices.length; i++) {
+                cands[slotIndices[i]] = foilCands[i];
+              }
+              res.candidates = cands;
+              foilMeta.applied = true;
+
+              const newC0 = res.candidates[0];
+              if (newC0.id !== oldTop1Id) {
+                const wasWarned = Boolean(res.lookAlikeWarning);
+                const laNext = computeLookAlike(res.candidates, res.ocr || {}, useDinov2);
+                if (laNext.lookAlikeWarning) {
+                  res.lookAlikeWarning = true;
+                  res.lookAlikeReason = laNext.lookAlikeReason;
+                } else if (wasWarned) {
+                  const newC1 = res.candidates[1];
+                  res.lookAlikeWarning = true;
+                  res.lookAlikeReason = `Close finish variants refined by foil detector (${predF}: ${newC0.name} ${newC0.setName} #${newC0.localId} vs ${newC1.name} ${newC1.setName} #${newC1.localId}). Verify finish & card number.`;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  res.foil = foilMeta;
 
   // Retain lightweight Top-60 shortlist (with any CRNN/verifier updates synced) before slicing to topK
   const rawShortlist = Array.isArray(res._shortlist) ? res._shortlist : [];
