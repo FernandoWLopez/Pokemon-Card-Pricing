@@ -12,10 +12,10 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="assets/icon.svg" />
-  <link rel="stylesheet" href="css/styles.css?v=9" />
-  <link rel="stylesheet" href="css/condition-lab.css?v=9" />
-  <link rel="stylesheet" href="css/bubble.css?v=9" />
-  <link rel="stylesheet" href="css/intro.css?v=9" />
+  <link rel="stylesheet" href="css/styles.css?v=10" />
+  <link rel="stylesheet" href="css/condition-lab.css?v=10" />
+  <link rel="stylesheet" href="css/bubble.css?v=10" />
+  <link rel="stylesheet" href="css/intro.css?v=10" />
   <link rel="preload" href="assets/fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin />
 </head>
 <body data-view="scan">
@@ -119,6 +119,17 @@
                     <p class="fallback-msg" data-camera-fallback-msg>Line it up inside the green corners and it scans by itself.</p>
                     <button class="btn btn-secondary" id="heroUploadBtn" type="button" hidden>Upload Photos</button>
                   </div>
+                  <svg class="orb-gloss" viewBox="0 0 200 200" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="glossA" x2=".4" y2="1"><stop stop-color="#fff" stop-opacity=".98"/><stop offset="1" stop-color="#fff" stop-opacity=".25"/></linearGradient>
+                      <linearGradient id="glossB" x1="1" y1="1" x2="0" y2="0"><stop stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+                      <filter id="glossC" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation=".7"/></filter>
+                    </defs>
+                    <g filter="url(#glossC)"><g fill="url(#glossA)"><path d="M23 60C28 46 37 35 48.5 28l4.5 7C43.5 41 36 51 31.5 63z"/><path d="M52 26c4.5-2.6 9-4.5 13.5-6l2.5 7.6c-4 1.2-7.8 2.9-11.6 5.2z"/><path d="M21.5 64.5l8.3 2.3c-1 3.4-1.6 6.7-1.9 10l-8.7-.6c.4-3.9 1.2-7.8 2.3-11.7z"/></g><path d="M178 137c-9 19-24 32-43 39l-1.8-4.8c16-6.7 29-18.5 37.5-35z" fill="url(#glossB)"/></g>
+                    <path d="M14 118a88 88 0 0 0 56 66" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".5" filter="url(#glossC)"/>
+                    <circle cx="148" cy="30" r="2.6" fill="#fff" opacity=".9"/><circle cx="155" cy="36" r="1.3" fill="#fff" opacity=".8"/>
+                    <circle cx="100" cy="100" r="99.3" fill="none" stroke="#fff" stroke-width="1" opacity=".9"/>
+                  </svg>
                 </div>
 
                 <button class="orbit orbit-tl" id="torchBtn" type="button" title="Flash" aria-label="Toggle flash" disabled><svg width="32" height="32" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M27 4 10 27c-1 1.4 0 3 1.6 3H21l-3 13c-.4 1.8 1.6 2.7 2.8 1.3L38.5 22c1.1-1.4.1-3.3-1.6-3.3H28l2.2-13C30.5 3.8 28.2 2.5 27 4z" fill="#ffc94a" stroke="#2f2747" stroke-width="3.4" stroke-linejoin="round"/><path d="M25 12l-7.5 10.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg></button>
@@ -488,7 +499,7 @@
   <!-- Toast Stack -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script type="module" src="js/bubble-ui.js?v=9"></script>
-  <script type="module" src="js/app.js?v=9"></script>
+  <script type="module" src="js/bubble-ui.js?v=10"></script>
+  <script type="module" src="js/app.js?v=10"></script>
 </body>
 </html>
