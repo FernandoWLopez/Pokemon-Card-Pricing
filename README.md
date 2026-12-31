@@ -23,9 +23,9 @@ Zero-cost, zero-build Progressive Web App (PWA) for scanning ungraded English Po
    - Smooth crisp-to-blur domain ramp + anchor-relative discordant-branch Huber outlier damping (no single-branch holo/glare outlier knocks down `#1` DINOv2 matches).
    - Pure US **TCGplayer Market USD** default (`$13.27 USD`), explicit `€XX.XX EUR` Cardmarket ref + buyout-spread warnings, static daily-refreshed **TCGCSV fallback** (`1.15 MB`, `29,987` entries resolving promos like `bwp-BW38`), and interactive **`NM`–`DMG` Condition Lab** (30 hotspot pins, 3× macro loupes, photo comparator, 26-item checklist wizard).
 
-## Vault Opening Animation
+## Opening Animation
 
-Corin, an original character, throws a gold ball at the screen and a green flash opens onto the app. It lasts about 2.6 seconds and plays every time the site is opened, while the app and scanner load underneath.
+Corin, an original character, throws a gold ball at the screen and a golden flash opens onto the app. It lasts about 2.6 seconds and plays every time the site is opened, while the app and scanner load underneath.
 
 - **Player:** `docs/js/intro.js` and `docs/css/intro.css`. **Videos:** `docs/assets/intro-wide.mp4` and `docs/assets/intro-tall.mp4` (phones).
 - **Skip it:** add `?intro=0` to the address.
