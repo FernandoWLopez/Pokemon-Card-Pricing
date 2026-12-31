@@ -578,7 +578,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
         "./js/card-marks.js",
         "./js/card-verifier.js",
         "./css/intro.css",
-        "./js/intro.js?v=2",
+        "./js/intro.js?v=3",
     ):
         assert f"'{asset}'" in sw_src, f"docs/sw.js must precache {asset}"
     assert ".endsWith('.mp4')" in sw_src
