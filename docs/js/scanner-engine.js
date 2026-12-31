@@ -1,19 +1,20 @@
 /**
- * Browser-side Pokémon Card Scanner Engine — PokéVault V2 Multi-Domain Vision + OCR (pure ES6, zero-build).
+ * Browser-side Pokémon Card Scanner Engine — PokéVault V7 DINOv3 Multi-Domain Vision + OCR (pure ES6, zero-build).
  *
- * Implements CONTRACTS.md verbatim + 100% dual-parity with ml/recognizer.py & ml/fusion_config.json v4.0.0:
+ * Implements CONTRACTS.md verbatim + 100% dual-parity with ml/recognizer.py & ml/fusion_config.json v8.0.0:
  *   - initScanner(onProgress)
  *   - getScannerStatus()
  *   - searchCatalog(query, limit)
  *   - detectCardsInImage(source, options)
  *   - identifyCard(cropCanvas, options)
  *
- * V2 Features:
- *   - Native DecompressionStream('gzip') decompression of V2 multi-domain assets:
- *       embeddings-int8.bin.gz (384-D sharp CLS), embeddings-blur-int8.bin.gz (384-D blur CLS+0.60*PatchMean),
+ * V7 Features:
+ *   - Native DecompressionStream('gzip') decompression of V7 multi-domain assets (manifest v3.0.0):
+ *       embeddings-int8.bin.gz (384-D sharp CLS), embeddings-blur-int8.bin.gz (384-D 3view_balanced CLS+0.60*PatchMean),
  *       spatial-layout-int8.bin.gz (366-D blur-immune spatial layout), phash-index.bin.gz (28B), cards-meta.json.gz
- *   - Low-RAM typed arrays (~26 MB total in browser) + IndexedDB persistence keyed by manifest version 2.0.0
- *   - Single DINOv2-small forward pass extracts q_cls, q_patch, and q_blur = L2Norm(q_cls + 0.60 * q_patch)
+ *   - Low-RAM typed arrays (~26 MB total in browser) + IndexedDB persistence keyed by v7:manifest v3.0.0
+ *   - Direct onnxruntime-web@1.20.1 DINOv3 ViT-S+/16 Q4 loader (`./dinov3-loader.js`) — zero external transformers wrapper
+ *   - Single DINOv3 forward pass (bit-exact Pillow BILINEAR 224x224, patchTokenStart=5) extracts q_cls, q_patch, and q_blur
  *   - Bit-exact JS mirror of ml/spatial_layout.py (exact integer box-bins, per_channel_chroma, artWeight=0.85)
  *   - Per-query z-score calibration + sharpness-adaptive multi-domain fusion + smooth sigmoid calibration
  *   - Image quality assessment (measureImageQuality), gentle enhancement (enhanceForRecognition),
@@ -46,21 +47,26 @@ import {
 import { verifyCandidates } from './card-verifier.js';
 import { detectCardMarks } from './card-marks.js';
 import { classifyFoil, scoreFinishCompatibility } from './foil-detector.js';
+import {
+  DINOV3_MODEL_CONFIG,
+  loadDinov3Session,
+  embedCardCrop,
+  isDinov3Ready,
+} from './dinov3-loader.js';
 
-const TRANSFORMERS_CDN_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.2/dist/transformers.min.js';
 const IDB_NAME = 'pokemon-card-scanner-index';
 const IDB_VERSION = 1;
 const IDB_STORE = 'blobs';
 
-// Mirrors ml/fusion_config.json v7.0.0 identically
+// Mirrors ml/fusion_config.json v8.0.0 identically
 const FUSION_CONFIG = {
-  version: '7.0.0',
+  version: '8.0.0',
   dinov2InputSize: 224,
   imagenetMean: [0.485, 0.456, 0.406],
   imagenetStd: [0.229, 0.224, 0.225],
   excludePocketByDefault: true,
   v2: {
-    patchTokenStart: 1,
+    patchTokenStart: 5,
     patchMeanAlpha: 0.60,
     blurrySharpnessThreshold: 48.0,
     sharpRampLow: 20.0,
@@ -96,10 +102,10 @@ const FUSION_CONFIG = {
     altCropUnlockMinZ: 3.5,
     adapterEnabled: true,
     adapterFile: 'data/adapter-weights.bin.gz',
-    adapterAlphaSharpS: 0.30,
-    adapterAlphaBlurS: 1.0,
-    adapterAlphaSharpB: 0.90,
-    adapterAlphaBlurB: 1.0,
+    adapterAlphaSharpS: 0.7,
+    adapterAlphaBlurS: 0.9,
+    adapterAlphaSharpB: 0.8,
+    adapterAlphaBlurB: 0.9,
   },
   numberReader: {
     enabled: true,
@@ -114,7 +120,7 @@ const FUSION_CONFIG = {
     abstainMargin: 0.8,
     abstainTop1Gap: 2.5,
     fitSameSpeciesOnly: true,
-    fitVisualGap: 0.08,
+    fitVisualGap: 0.06,
     fitWeight: 0.12,
     freeWeight: 0.18,
     freeVisualGap: 0.22,
@@ -162,10 +168,10 @@ const FUSION_CONFIG = {
     shortlistSize: 220,
     ocrRescueLimit: 30,
     defaultTopK: 5,
-    try180FlipBelowVisual: 0.70,
+    try180FlipBelowVisual: 0.80,
     try180FlipBelowPhash: 0.72,
     try180FlipTieMargin: 0.03,
-    try180FlipTieMaxZ: 5.2,
+    try180FlipTieMaxZ: 6.0,
     flipOrientGainMin: 0.045,
     try90FlipMaxZ: 4.2,
     try90FlipMaxOcrName: 0.35,
@@ -193,7 +199,7 @@ const FUSION_CONFIG = {
     sameNameVisualGap: 0.22,
     sameNameScoreGap: 0.18,
     speciesTokenGap: 0.14,
-    catalogTwinCosine: 0.79,
+    catalogTwinCosine: 0.72,
     visualTensionMargin: 0.02,
   },
 };
@@ -659,9 +665,9 @@ const state = {
   spatialNorms: null,      // Float32Array (count)
   spatialConfig: DEFAULT_SPATIAL_CONFIG,
   spatialDim: 366,
-  patchTokenStart: 1,
+  patchTokenStart: 5,
   patchMeanAlpha: 0.60,
-  adapter: null,           // Parsed rank-128 contrastive adapter weights (optional, ~188 KB gz)
+  adapter: null,           // Parsed rank-256 contrastive adapter weights (optional, ~368 KB gz)
   phash: null,             // Uint8Array (count * 28)
   finishes: null,          // Uint8Array (count) - optional V5 1-byte per-card finish bitmask
   isPocket: null,          // Uint8Array (count) - 1 if digital TCG Pocket card
@@ -679,7 +685,6 @@ const state = {
   modelLoading: false,
   modelBackend: null,
   model: null,
-  TensorClass: null,
   mode: 'loading',         // 'loading' | 'phash-ready' | 'full-ready' | 'error'
   error: null,
   initPromise: null,
@@ -1162,59 +1167,65 @@ export function computePhashBytes(cropCanvas) {
   return out;
 }
 
-// --- Lazy DINOv2-small ONNX Loader & Single-Pass Dual-Domain Inference ---
+// --- Lazy DINOv3 ViT-S+/16 Q4 Direct ONNX Loader & Single-Pass Dual-Domain Inference ---
 
-async function loadDinov2ModelBackground() {
+async function loadDinov3ModelBackground() {
   if (state.modelReady || state.modelLoading) return state.modelPromise;
   state.modelLoading = true;
 
   state.modelPromise = (async () => {
     try {
-      emitProgress('model-import', 'Loading DINOv2-small vision runtime...', 0.68, 'phash-ready');
-      const tf = await import(/* @vite-ignore */ TRANSFORMERS_CDN_URL);
-      const AutoModel = tf.AutoModel || tf.default?.AutoModel;
-      const Tensor = tf.Tensor || tf.default?.Tensor;
-      const env = tf.env || tf.default?.env;
-      if (!AutoModel || !Tensor) {
-        throw new Error('@huggingface/transformers exports missing AutoModel/Tensor');
-      }
-      if (env) {
-        env.allowLocalModels = false;
-        env.useBrowserCache = true;
-      }
-      state.TensorClass = Tensor;
+      emitProgress('model-import', 'Loading DINOv3 ViT-S+/16 vision runtime...', 0.68, 'phash-ready');
+      const modelId = state.manifest?.modelId || DINOV3_MODEL_CONFIG.modelId;
+      const onnxFile = state.manifest?.onnxVariant || DINOV3_MODEL_CONFIG.onnxFile;
+      const externalDataFile = state.manifest?.externalData || DINOV3_MODEL_CONFIG.externalDataFile;
+      const externalDataName = String(externalDataFile).split('/').pop() || DINOV3_MODEL_CONFIG.externalDataName;
+      const baseUrl =
+        modelId === DINOV3_MODEL_CONFIG.modelId
+          ? DINOV3_MODEL_CONFIG.baseUrl
+          : `https://huggingface.co/${modelId}/resolve/main`;
 
-      const modelId = state.manifest?.modelId || 'onnx-community/dinov2-small';
-      const progressCb = (info) => {
-        if (info?.status === 'progress' && typeof info.progress === 'number') {
-          const pct = Math.max(0, Math.min(100, info.progress));
-          const overall = 0.70 + 0.28 * (pct / 100);
-          emitProgress(
-            'model-download',
-            `Downloading DINOv2-small (${Math.round(pct)}%)...`,
-            overall,
-            'phash-ready',
-          );
-        }
+      const modelConfig = {
+        modelId,
+        baseUrl,
+        onnxFile,
+        externalDataFile,
+        externalDataName,
+        inputSize: FUSION_CONFIG.dinov2InputSize || DINOV3_MODEL_CONFIG.inputSize,
+        dim: state.dim || DINOV3_MODEL_CONFIG.dim,
+        patchTokenStart: state.patchTokenStart,
+        patchMeanAlpha: state.patchMeanAlpha,
+        imagenetMean: FUSION_CONFIG.imagenetMean,
+        imagenetStd: FUSION_CONFIG.imagenetStd,
       };
 
-      // Use WASM backend with q8 quantization: verified cosine = 0.99035 vs Python ORT.
-      const model = await AutoModel.from_pretrained(modelId, {
-        dtype: 'q8',
-        device: 'wasm',
-        progress_callback: progressCb,
-      });
+      const progressCb = (info) => {
+        if (!info || info.stage === 'ready') return;
+        const pct = Math.max(0, Math.min(100, Number(info.pct) || 0));
+        const overall = 0.70 + 0.28 * (pct / 100);
+        const msg =
+          info.stage === 'session'
+            ? 'Initializing DINOv3 WASM session...'
+            : info.stage === 'cache-hit'
+              ? 'Loading cached DINOv3 ViT-S+/16 weights...'
+              : `Downloading DINOv3 ViT-S+/16 (${Math.round(pct)}%)...`;
+        emitProgress('model-download', msg, overall, 'phash-ready');
+      };
+
+      const loaded = await loadDinov3Session({ onProgress: progressCb, modelConfig });
       const backend = 'wasm';
 
-      state.model = model;
+      state.model = loaded.session;
       state.modelBackend = backend;
-      state.modelReady = true;
+      state.modelReady = Boolean(loaded.ready && isDinov3Ready());
       state.modelLoading = false;
-      state.mode = 'full-ready';
-      emitProgress('ready', `DINOv2-small V2 ready (${backend.toUpperCase()})`, 1.0, 'full-ready');
-      return true;
+      state.mode = state.modelReady ? 'full-ready' : 'phash-ready';
+      if (state.modelReady) {
+        emitProgress('ready', `DINOv3 ViT-S+/16 V7 ready (${backend.toUpperCase()})`, 1.0, 'full-ready');
+      }
+      return state.modelReady;
     } catch (err) {
-      console.warn('[scanner-engine] DINOv2-small unavailable; continuing in pHash+OCR mode:', err);
+      console.warn('[scanner-engine] DINOv3 ViT-S+/16 unavailable; continuing in pHash+OCR mode:', err);
       state.modelLoading = false;
       state.modelReady = false;
       if (state.indexLoaded) {
@@ -1228,86 +1239,22 @@ async function loadDinov2ModelBackground() {
   return state.modelPromise;
 }
 
-function preprocessCanvasToTensorData(cropCanvas) {
-  const size = FUSION_CONFIG.dinov2InputSize;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(cropCanvas, 0, 0, size, size);
-
-  const rgba = ctx.getImageData(0, 0, size, size).data;
-  const plane = size * size;
-  const data = new Float32Array(3 * plane);
-  const [mR, mG, mB] = FUSION_CONFIG.imagenetMean;
-  const [sR, sG, sB] = FUSION_CONFIG.imagenetStd;
-  const inv255 = 1 / 255;
-
-  for (let i = 0, p = 0; i < plane; i++, p += 4) {
-    data[i] = (rgba[p] * inv255 - mR) / sR;
-    data[plane + i] = (rgba[p + 1] * inv255 - mG) / sG;
-    data[2 * plane + i] = (rgba[p + 2] * inv255 - mB) / sB;
-  }
-  return data;
-}
-
 /**
- * Single DINOv2-small forward pass returning unit-normalized `{ qCls, qPatch, qBlur }`.
- * Mirrors ml/recognizer.py `embed_image_dual()` bit-for-bit.
+ * Single DINOv3 ViT-S+/16 Q4 forward pass returning unit-normalized `{ qCls, qPatch, qBlur }`.
+ * Mirrors ml/recognizer.py `embed_image_dual()` bit-for-bit via `dinov3-loader.js`.
  */
 async function computeVisualEmbeddings(cropCanvas) {
-  const tensorData = preprocessCanvasToTensorData(cropCanvas);
-  const size = FUSION_CONFIG.dinov2InputSize;
-  const pixelValues = new state.TensorClass('float32', tensorData, [1, 3, size, size]);
-  const outputs = await state.model({ pixel_values: pixelValues });
-  const hidden = outputs.last_hidden_state || Object.values(outputs)[0];
-  const raw = hidden.data;
-  const dim = state.dim;
-  const seqLen = Math.floor(raw.length / dim);
-  const patchStart = state.patchTokenStart;
-  const alpha = state.patchMeanAlpha;
-
-  const qCls = new Float32Array(dim);
-  let clsSq = 0;
-  for (let d = 0; d < dim; d++) {
-    const v = raw[d]; // Token 0 = [CLS]
-    qCls[d] = v;
-    clsSq += v * v;
-  }
-  const invCls = 1 / Math.max(Math.sqrt(clsSq), 1e-12);
-  for (let d = 0; d < dim; d++) qCls[d] *= invCls;
-
-  const qPatch = new Float32Array(dim);
-  const nPatch = Math.max(1, seqLen - patchStart);
-  for (let t = patchStart; t < seqLen; t++) {
-    const off = t * dim;
-    for (let d = 0; d < dim; d++) {
-      qPatch[d] += raw[off + d];
-    }
-  }
-  const invCount = 1 / nPatch;
-  let patchSq = 0;
-  for (let d = 0; d < dim; d++) {
-    const v = qPatch[d] * invCount;
-    qPatch[d] = v;
-    patchSq += v * v;
-  }
-  const invPatch = 1 / Math.max(Math.sqrt(patchSq), 1e-12);
-  for (let d = 0; d < dim; d++) qPatch[d] *= invPatch;
-
-  const qBlur = new Float32Array(dim);
-  let blurSq = 0;
-  for (let d = 0; d < dim; d++) {
-    const v = qCls[d] + alpha * qPatch[d];
-    qBlur[d] = v;
-    blurSq += v * v;
-  }
-  const invBlur = 1 / Math.max(Math.sqrt(blurSq), 1e-12);
-  for (let d = 0; d < dim; d++) qBlur[d] *= invBlur;
-
-  return { qCls, qPatch, qBlur };
+  const emb = await embedCardCrop(cropCanvas, {
+    inputSize: FUSION_CONFIG.dinov2InputSize || DINOV3_MODEL_CONFIG.inputSize,
+    dim: state.dim || DINOV3_MODEL_CONFIG.dim,
+    patchTokenStart: state.patchTokenStart,
+    patchMeanAlpha: state.patchMeanAlpha,
+  });
+  return {
+    qCls: emb.cls,
+    qPatch: emb.patchMean,
+    qBlur: emb.blurProto,
+  };
 }
 
 // --- Per-Query Z-Score & Multi-Domain Scoring Helpers (mirrors ml/recognizer.py) ---
@@ -1675,8 +1622,8 @@ async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sha
 // --- Public Contract Functions (CONTRACTS.md) ---
 
 /**
- * Initializes the V2 multi-domain card index (from IndexedDB cache or docs/data/*.gz)
- * and lazily loads DINOv2-small ONNX via @huggingface/transformers (WASM).
+ * Initializes the V7 multi-domain card index (from IndexedDB cache or docs/data/*.gz)
+ * and lazily loads DINOv3 ViT-S+/16 Q4 ONNX directly via `onnxruntime-web@1.20.1` (WASM).
  * @param {(info: { stage: string, message: string, progress: number, mode: 'loading'|'phash-ready'|'full-ready'|'error' }) => void} [onProgress]
  * @returns {Promise<{ count: number, modelReady: boolean, mode: string }>}
  */
@@ -1726,7 +1673,7 @@ export async function initScanner(onProgress) {
       const wantAdapter = Boolean(FUSION_CONFIG.v2.adapterEnabled && FUSION_CONFIG.v2.adapterFile);
       const finishesUrl = resolveDataUrl(manifest.files?.cardFinishes || 'data/card-finishes.bin.gz');
 
-      const cacheKey = `v6:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp3' : 'base'}`;
+      const cacheKey = `v7:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp7' : 'base'}`;
       emitProgress('cache-check', 'Checking local IndexedDB cache...', 0.12, 'loading');
       const cached = await idbGet(cacheKey);
       const fromLegacyCache = false;
@@ -1815,12 +1762,12 @@ export async function initScanner(onProgress) {
       state.error = null;
       emitProgress(
         'phash-ready',
-        `V2 Catalog ready (${state.count.toLocaleString()} cards). Loading DINOv2-small...`,
+        `V7 Catalog ready (${state.count.toLocaleString()} cards). Loading DINOv3 ViT-S+/16...`,
         0.65,
         'phash-ready',
       );
 
-      loadDinov2ModelBackground();
+      loadDinov3ModelBackground();
       initNumberReader().catch(() => false);
 
       return { count: state.count, modelReady: state.modelReady, mode: state.mode };
@@ -1840,12 +1787,15 @@ export async function initScanner(onProgress) {
  * Returns readiness and index stats.
  */
 export function getScannerStatus() {
+  const readyModel = Boolean(state.modelReady || isDinov3Ready());
   return {
     ready: state.indexLoaded,
     indexLoaded: state.indexLoaded,
-    modelReady: state.modelReady,
+    modelReady: readyModel,
     modelLoading: state.modelLoading,
     modelBackend: state.modelBackend,
+    modelId: state.manifest?.modelId || DINOV3_MODEL_CONFIG.modelId,
+    patchTokenStart: state.patchTokenStart,
     mode: state.mode,
     count: state.count,
     version: state.manifest?.version || null,
@@ -2017,7 +1967,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
   const count = state.count;
   const dim = state.dim;
   const v2 = FUSION_CONFIG.v2;
-  const useDinov2 = state.modelReady && !forcePhashOnly;
+  const useDinov2 = (state.modelReady || isDinov3Ready()) && !forcePhashOnly;
 
   const cropCanon = ensureCanonicalCanvas(cropCanvas);
 
@@ -2150,19 +2100,19 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
   } else {
     if (hasName && hasSerial) {
       weights = FUSION_CONFIG.weights.fullWithOcr;
-      mode = 'dinov2+phash+ocr';
+      mode = 'dinov3+phash+ocr';
     } else if (hasSerial) {
       weights = FUSION_CONFIG.weights.fullWithSerialOnly;
-      mode = 'dinov2+phash+ocr';
+      mode = 'dinov3+phash+ocr';
     } else if (hasName) {
       weights = FUSION_CONFIG.weights.fullWithNameOnly;
-      mode = 'dinov2+phash+ocr';
+      mode = 'dinov3+phash+ocr';
     } else if (isBlurry && FUSION_CONFIG.weights.blurNoOcr) {
       weights = FUSION_CONFIG.weights.blurNoOcr;
-      mode = 'dinov2+phash';
+      mode = 'dinov3+phash';
     } else {
       weights = FUSION_CONFIG.weights.fullNoOcr;
-      mode = 'dinov2+phash';
+      mode = 'dinov3+phash';
     }
     const bw = isBlurry && FUSION_CONFIG.weights.blurNoOcr
       ? FUSION_CONFIG.weights.blurNoOcr
@@ -2551,7 +2501,7 @@ export async function identifyCard(cropCanvas, options = {}) {
   const v2 = FUSION_CONFIG.v2;
   const nrCfg = FUSION_CONFIG.numberReader || {};
   const verCfg = FUSION_CONFIG.verifier || {};
-  const useDinov2 = state.modelReady && !forcePhashOnly;
+  const useDinov2 = (state.modelReady || isDinov3Ready()) && !forcePhashOnly;
   const qualityMetrics = options.qualityMetrics || null;
 
   const nrMaxCands = Math.max(2, Math.round(nrCfg.maxCandidates ?? 8));

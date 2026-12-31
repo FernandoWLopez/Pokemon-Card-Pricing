@@ -1,12 +1,13 @@
-"""Unified Pokémon Card Recognizer — PokéVault V2 Multi-Domain Vision + OCR Engine.
+"""Unified Pokémon Card Recognizer — PokéVault V7 DINOv3 Multi-Domain Vision + OCR Engine.
 
-V2 upgrades (100% dual-parity with docs/js/scanner-engine.js & ml/fusion_config.json):
-- Multi-domain 22,127-card index:
-    * Sharp DINOv2-small CLS embeddings (`embeddings-int8.bin.gz`)
-    * Blur-domain DINOv2-small CLS + 0.60*PatchMean prototypes (`embeddings-blur-int8.bin.gz`)
+V7 upgrades (100% dual-parity with docs/js/scanner-engine.js, docs/js/dinov3-loader.js & ml/fusion_config.json):
+- Multi-domain 21,453-card physical English index (manifest v3.0.0):
+    * Sharp DINOv3 ViT-S+/16 Q4 CLS embeddings (`embeddings-int8.bin.gz`)
+    * Blur-domain DINOv3 ViT-S+/16 Q4 `3view_balanced` CLS + 0.60*PatchMean prototypes (`embeddings-blur-int8.bin.gz`)
     * Blur-immune 366-D spatial color layout descriptors (`spatial-layout-int8.bin.gz`)
     * 28-byte multi-zone dHash + 2x2 color signatures (`phash-index.bin.gz`)
-- Single ONNX forward pass extracts both `q_cls` and `q_blur = L2Norm(q_cls + 0.60 * q_patch)`
+- Single DINOv3 ViT-S+/16 Q4 ONNX forward pass (`PIL.Image.Resampling.BILINEAR` 224x224, ImageNet mean/std)
+  extracts both `q_cls` (token 0) and `q_blur = L2Norm(q_cls + 0.60 * q_patch)` (`patchTokenStart=5`, skipping 1 CLS + 4 registers)
 - Per-query z-score calibration across active physical cards eliminates blur/spatial baseline
   drift before sharpness-adaptive fusion + smooth sigmoid mapping into calibrated [0, 1] scores
 - Image quality assessment (`measure_image_quality`) + gentle glare/dark/cast enhancement
@@ -33,16 +34,6 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-from ml.build_index import (
-    BLUR_PATCH_ALPHA,
-    EMBED_DIM,
-    MODEL_DIR,
-    ONNX_VARIANT,
-    PATCH_TOKEN_START,
-    QUANT_SCALE,
-    ensure_onnx_model,
-    preprocess_for_dinov2,
-)
 from ml.enhance import enhance_for_recognition, measure_image_quality
 from ml.foil_detector import classify_foil, score_finish_compatibility
 from ml.marks import detect_card_marks
@@ -69,6 +60,57 @@ from ml.verifier import verify_candidates
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "docs" / "data"
 FUSION_CONFIG_PATH = ROOT_DIR / "ml" / "fusion_config.json"
+
+# V7 DINOv3 ViT-S+/16 Q4 backbone contract (bit-exact with docs/js/dinov3-loader.js)
+EMBED_DIM = 384
+QUANT_SCALE = 127.0
+BLUR_PATCH_ALPHA = 0.60
+PATCH_TOKEN_START = 5  # Token 0 = CLS, tokens 1..4 = 4 register tokens, tokens 5..200 = 196 patches
+DINOV3_INPUT_SIZE = 224
+DINOV3_MODEL_ID = "onnx-community/dinov3-vits16plus-pretrain-lvd1689m-ONNX"
+DINOV3_MODEL_DIR = ROOT_DIR / "ml" / ".cache" / "dinov3-vits16plus-q4"
+DINOV3_ONNX_VARIANT = "onnx/model_q4.onnx"
+DINOV3_EXTERNAL_DATA = "onnx/model_q4.onnx_data"
+_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(3, 1, 1)
+_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(3, 1, 1)
+
+
+def ensure_dinov3_onnx_model(
+    model_dir: Path = DINOV3_MODEL_DIR,
+    model_id: str = DINOV3_MODEL_ID,
+    onnx_variant: str = DINOV3_ONNX_VARIANT,
+    external_data: str | None = DINOV3_EXTERNAL_DATA,
+) -> Path:
+    """Return local DINOv3 ViT-S+/16 Q4 ONNX path (+ sibling .onnx_data), downloading via hf_hub_download if absent."""
+    model_dir = Path(model_dir)
+    onnx_path = model_dir / onnx_variant
+    ext_path = (model_dir / external_data) if external_data else None
+    need_onnx = not (onnx_path.is_file() and onnx_path.stat().st_size > 0)
+    need_ext = bool(ext_path is not None and not (ext_path.is_file() and ext_path.stat().st_size > 0))
+    if not need_onnx and not need_ext:
+        return onnx_path
+
+    from huggingface_hub import hf_hub_download
+
+    model_dir.mkdir(parents=True, exist_ok=True)
+    if need_onnx:
+        hf_hub_download(repo_id=model_id, filename=onnx_variant, local_dir=str(model_dir))
+    if need_ext and external_data:
+        hf_hub_download(repo_id=model_id, filename=external_data, local_dir=str(model_dir))
+    return onnx_path
+
+
+def preprocess_for_dinov3(
+    img: Image.Image,
+    input_size: int = DINOV3_INPUT_SIZE,
+    mean: np.ndarray = _IMAGENET_MEAN,
+    std: np.ndarray = _IMAGENET_STD,
+) -> np.ndarray:
+    """Canonical 224x224 PIL BILINEAR resize + ImageNet normalization -> contiguous CHW float32."""
+    rgb = img.convert("RGB").resize((input_size, input_size), Image.Resampling.BILINEAR)
+    arr = np.asarray(rgb, dtype=np.float32) * (1.0 / 255.0)
+    arr = np.transpose(arr, (2, 0, 1))
+    return np.ascontiguousarray((arr - mean) / std, dtype=np.float32)
 
 _POCKET_SET_RE = re.compile(r"^(?:A\d+[a-z]?|B\d+[a-z]?|P-[A-Z])$")
 _BASE_NAME_SUFFIX_RE = re.compile(
@@ -557,7 +599,7 @@ def _has_full_quality_metrics(q: Any) -> bool:
 
 
 class CardRecognizer:
-    """In-memory V2 multi-domain card index + ONNX DINOv2-small session + adaptive fusion ranker."""
+    """In-memory V7 multi-domain card index + ONNX DINOv3 ViT-S+/16 Q4 session + adaptive fusion ranker."""
 
     def __init__(
         self,
@@ -682,9 +724,23 @@ class CardRecognizer:
                 if any(ch.isalpha() for ch in lid_nz):
                     self._serial_lookup.setdefault(lid_nz, []).append(idx)
 
-        self._model_path = Path(model_path) if model_path else (MODEL_DIR / ONNX_VARIANT)
+        self._model_id: str = str(self.manifest.get("modelId") or DINOV3_MODEL_ID)
+        self._onnx_variant: str = str(self.manifest.get("onnxVariant") or DINOV3_ONNX_VARIANT)
+        self._external_data: str | None = (
+            str(self.manifest["externalData"])
+            if self.manifest.get("externalData")
+            else (DINOV3_EXTERNAL_DATA if self._onnx_variant == DINOV3_ONNX_VARIANT else None)
+        )
+        self._input_size: int = int(self.config.get("dinov2InputSize", DINOV3_INPUT_SIZE))
+        mean_cfg = self.config.get("imagenetMean") or [0.485, 0.456, 0.406]
+        std_cfg = self.config.get("imagenetStd") or [0.229, 0.224, 0.225]
+        self._imagenet_mean: np.ndarray = np.array(mean_cfg, dtype=np.float32).reshape(3, 1, 1)
+        self._imagenet_std: np.ndarray = np.array(std_cfg, dtype=np.float32).reshape(3, 1, 1)
+        self._model_path = Path(model_path) if model_path else (DINOV3_MODEL_DIR / self._onnx_variant)
         self._intra_threads = intra_threads
         self._ort_session: ort.InferenceSession | None = None
+        self._ort_input_name: str = "pixel_values"
+        self._ort_output_name: str = "last_hidden_state"
 
     @staticmethod
     def _normalize_i8_matrix(arr_i8: np.ndarray) -> np.ndarray:
@@ -730,8 +786,17 @@ class CardRecognizer:
 
     def _get_session(self) -> ort.InferenceSession:
         if self._ort_session is None:
-            if not self._model_path.exists():
-                self._model_path = ensure_onnx_model()
+            ext_missing = False
+            if self._external_data:
+                sib_ext = self._model_path.parent / Path(self._external_data).name
+                ext_missing = not (sib_ext.is_file() and sib_ext.stat().st_size > 0)
+            if not self._model_path.is_file() or ext_missing:
+                self._model_path = ensure_dinov3_onnx_model(
+                    model_dir=DINOV3_MODEL_DIR,
+                    model_id=self._model_id,
+                    onnx_variant=self._onnx_variant,
+                    external_data=self._external_data,
+                )
             opts = ort.SessionOptions()
             opts.intra_op_num_threads = self._intra_threads
             opts.inter_op_num_threads = 1
@@ -739,13 +804,26 @@ class CardRecognizer:
             self._ort_session = ort.InferenceSession(
                 str(self._model_path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
+            in_names = [inp.name for inp in self._ort_session.get_inputs()]
+            out_names = [out.name for out in self._ort_session.get_outputs()]
+            if in_names:
+                self._ort_input_name = in_names[0]
+            if "last_hidden_state" in out_names:
+                self._ort_output_name = "last_hidden_state"
+            elif out_names:
+                self._ort_output_name = out_names[0]
         return self._ort_session
 
     def embed_image_dual(self, crop_pil: Image.Image) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Single ONNX forward pass returning `(q_cls, q_patch, q_blur)` unit float32 vectors (384,)."""
+        """Single DINOv3 ONNX forward pass returning `(q_cls, q_patch, q_blur)` unit float32 vectors (384,)."""
         sess = self._get_session()
-        tensor = preprocess_for_dinov2(crop_pil)[None, ...]
-        hidden = sess.run(None, {"pixel_values": tensor})[0]  # (1, 257, 384)
+        tensor = preprocess_for_dinov3(
+            crop_pil,
+            input_size=self._input_size,
+            mean=self._imagenet_mean,
+            std=self._imagenet_std,
+        )[None, ...]
+        hidden = sess.run([self._ort_output_name], {self._ort_input_name: tensor})[0]  # (1, 201, 384)
         cls = hidden[0, 0, :].astype(np.float32)
         cls /= max(float(np.linalg.norm(cls)), 1e-12)
 
@@ -757,7 +835,7 @@ class CardRecognizer:
         return cls, patch_mean, q_blur
 
     def embed_image(self, crop_pil: Image.Image) -> np.ndarray:
-        """Compute L2-normalized 384-dim DINOv2-small CLS embedding (float32)."""
+        """Compute L2-normalized 384-dim DINOv3 ViT-S+/16 CLS embedding (float32)."""
         q_cls, _, _ = self.embed_image_dual(crop_pil)
         return q_cls
 
@@ -1045,19 +1123,19 @@ class CardRecognizer:
         else:
             if has_name and has_serial:
                 weights = w_cfg["fullWithOcr"]
-                mode = "dinov2+phash+ocr"
+                mode = "dinov3+phash+ocr"
             elif has_serial:
                 weights = w_cfg["fullWithSerialOnly"]
-                mode = "dinov2+phash+ocr"
+                mode = "dinov3+phash+ocr"
             elif has_name:
                 weights = w_cfg["fullWithNameOnly"]
-                mode = "dinov2+phash+ocr"
+                mode = "dinov3+phash+ocr"
             elif is_blurry and "blurNoOcr" in w_cfg:
                 weights = w_cfg["blurNoOcr"]
-                mode = "dinov2+phash"
+                mode = "dinov3+phash"
             else:
                 weights = w_cfg["fullNoOcr"]
-                mode = "dinov2+phash"
+                mode = "dinov3+phash"
 
             bw = w_cfg.get("blurNoOcr", w_cfg["fullNoOcr"]) if is_blurry else w_cfg["fullNoOcr"]
             base_scores = (

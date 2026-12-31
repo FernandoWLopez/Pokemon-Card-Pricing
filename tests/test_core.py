@@ -279,10 +279,28 @@ def test_binary_index_manifest_and_decode_parity():
         pytest.skip("docs/data/index-manifest.json not generated yet")
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    for key in ["version", "modelId", "dim", "count", "quantScale", "phashBytesPerCard", "files", "spatialConfig"]:
+    for key in [
+        "version",
+        "modelId",
+        "onnxVariant",
+        "patchTokenStart",
+        "resizeResample",
+        "dim",
+        "count",
+        "quantScale",
+        "phashBytesPerCard",
+        "files",
+        "spatialConfig",
+    ]:
         assert key in manifest, f"Manifest missing key: {key}"
 
-    assert manifest["version"] == "2.0.0", f"Expected V2 manifest version 2.0.0, got {manifest['version']}"
+    assert manifest["version"] == "3.0.0", f"Expected V7 manifest version 3.0.0, got {manifest['version']}"
+    assert manifest["modelId"] == "onnx-community/dinov3-vits16plus-pretrain-lvd1689m-ONNX", (
+        f"Unexpected V7 modelId: {manifest['modelId']}"
+    )
+    assert manifest["onnxVariant"] == "onnx/model_q4.onnx", f"Unexpected V7 onnxVariant: {manifest['onnxVariant']}"
+    assert int(manifest["patchTokenStart"]) == 5, f"Expected patchTokenStart=5, got {manifest['patchTokenStart']}"
+    assert manifest["resizeResample"] == "bilinear", f"Expected resizeResample='bilinear', got {manifest['resizeResample']}"
     count = int(manifest["count"])
     dim = int(manifest["dim"])
     spatial_dim = int(manifest["spatialConfig"]["dim"])
@@ -290,7 +308,7 @@ def test_binary_index_manifest_and_decode_parity():
     phash_bytes = int(manifest["phashBytesPerCard"])
 
     assert count == 21453, f"Expected 21453 indexed cards, got {count}"
-    assert dim == 384, f"Expected DINOv2-small dim=384, got {dim}"
+    assert dim == 384, f"Expected DINOv3 ViT-S+/16 dim=384, got {dim}"
     assert spatial_dim == 366, f"Expected spatial layout dim=366, got {spatial_dim}"
     assert phash_bytes == 28, f"Expected phashBytesPerCard=28, got {phash_bytes}"
 
@@ -314,7 +332,7 @@ def test_binary_index_manifest_and_decode_parity():
     assert isinstance(sample_row, list) and len(sample_row) == 7, f"Expected 7-element tuple, got {sample_row}"
     assert all(isinstance(meta[i][0], str) and meta[i][0] for i in range(0, count, max(1, count // 50)))
 
-    # Sharp & Blur DINOv2 embeddings decode & L2 norm sanity
+    # Sharp & Blur DINOv3 embeddings decode & L2 norm sanity
     _assert_unit_norm_i8_bin(emb_path, count, dim, qscale, "embeddings-int8")
     _assert_unit_norm_i8_bin(blur_path, count, dim, qscale, "embeddings-blur-int8")
 
@@ -439,7 +457,7 @@ def test_v2_zero_leakage_and_git_size_cap():
 
 def test_v3_fusion_config_modules_and_zero_leakage():
     fusion_cfg = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
-    assert fusion_cfg.get("version") == "7.0.0", f"Expected fusion_config v7.0.0, got {fusion_cfg.get('version')}"
+    assert fusion_cfg.get("version") == "8.0.0", f"Expected fusion_config v8.0.0, got {fusion_cfg.get('version')}"
     assert fusion_cfg.get("v2", {}).get("adapterEnabled") is True
     assert fusion_cfg.get("verifier", {}).get("enabled") is True
 
@@ -523,9 +541,9 @@ def test_v4_fusion_config_modules_sw_and_notice():
         f"docs/data/ exceeds 19.5 MiB guardrail: {total_data_bytes / (1024 * 1024):.2f} MiB"
     )
 
-    # 3. fusion_config.json v7.0.0 flags
+    # 3. fusion_config.json v8.0.0 flags
     fusion_cfg = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
-    assert fusion_cfg.get("version") == "7.0.0", f"Expected fusion_config v7.0.0, got {fusion_cfg.get('version')}"
+    assert fusion_cfg.get("version") == "8.0.0", f"Expected fusion_config v8.0.0, got {fusion_cfg.get('version')}"
     assert fusion_cfg.get("numberReader", {}).get("enabled") is True
     assert fusion_cfg.get("verifier", {}).get("sameArtworkEnabled") is True
 
@@ -583,14 +601,15 @@ def test_v4_fusion_config_modules_sw_and_notice():
     js_ver = (JS / "card-verifier.js").read_text(encoding="utf-8")
     assert "sameArtworkMode" in js_ver and "same_artwork_mode" in js_ver
 
-    # 5. Service worker merges V4/V5/V6 + Claude PR #2-#10 cleanly
+    # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v13';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v14';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
         "./js/card-verifier.js",
         "./js/foil-detector.js",
+        "./js/dinov3-loader.js",
     ):
         assert f"'{asset}'" in sw_src, f"docs/sw.js must precache {asset}"
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src), (
@@ -600,6 +619,10 @@ def test_v4_fusion_config_modules_sw_and_notice():
         "docs/sw.js must precache './js/intro.js?v=<n>'"
     )
     assert ".endsWith('.mp4')" in sw_src
+    activate_match = re.search(r"addEventListener\(\s*'activate'(.*?)\n\}\);", sw_src, re.S)
+    assert activate_match and "pokevault-models-v1" in activate_match.group(1), (
+        "docs/sw.js activate handler must preserve 'pokevault-models-v1' model cache"
+    )
 
     # 6. Apache-2.0 NOTICE attribution
     notice_path = ROOT / "NOTICE"
@@ -608,13 +631,13 @@ def test_v4_fusion_config_modules_sw_and_notice():
     assert "Apache License, Version 2.0" in notice_txt
     assert "cardcorpus/pokemon-card-scanner" in notice_txt
 
-    # 7. Verbatim benchmark-summary.json vs v2_round_12.json & v2_round_14.json parity (0 diffs) and no stale note
+    # 7. Verbatim benchmark-summary.json vs v2_round_12.json, v2_round_14.json & v2_round_16.json parity (0 diffs)
     bs = json.loads((DATA / "benchmark-summary.json").read_text(encoding="utf-8"))
     notes = bs.get("notes", [])
     assert not any("so shipped engine uses Round 7" in n for n in notes), (
         "Stale Round 7 note still present in docs/data/benchmark-summary.json"
     )
-    for round_num in (12, 14):
+    for round_num in (12, 14, 16):
         rr = json.loads((ROOT / "benchmarks" / "reports" / f"v2_round_{round_num}.json").read_text(encoding="utf-8"))
         bs_r = next((r for r in bs.get("rounds", []) if r.get("round") == round_num), None)
         assert bs_r is not None, f"Missing Round {round_num} in docs/data/benchmark-summary.json"
@@ -1188,9 +1211,9 @@ def test_v6_catalog_pricing_foil_classic_reprints_and_parity():
     assert fd.score_finish_compatibility(norm_res, fd.FINISH_NORMAL) > 0.2
     assert fd.score_finish_compatibility(norm_res, fd.FINISH_HOLOFOIL) < -0.2
 
-    # 5. fusion_config.json v7.0.0 & Python/JS dual-parity source checks (zero hard ORT/requests imports)
+    # 5. fusion_config.json v8.0.0 & Python/JS dual-parity source checks (zero hard ORT/requests imports)
     fusion_cfg = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
-    assert fusion_cfg.get("version") == "7.0.0"
+    assert fusion_cfg.get("version") == "8.0.0"
     assert fusion_cfg.get("foilTieBreaker", {}).get("enabled") is True
     assert fusion_cfg.get("foilTieBreaker", {}).get("weight") == 0.035
     assert fusion_cfg.get("foilTieBreaker", {}).get("sameArtworkCosine") == 0.78
@@ -1209,7 +1232,7 @@ def test_v6_catalog_pricing_foil_classic_reprints_and_parity():
 
     js_se = (JS / "scanner-engine.js").read_text(encoding="utf-8")
     for sym in (
-        "version: '7.0.0'",
+        "version: '8.0.0'",
         "CLASSIC_REPRINT_SETS",
         "rawQueryCanvas",
         "foilTieBreaker",
@@ -1254,6 +1277,145 @@ def test_v6_catalog_pricing_foil_classic_reprints_and_parity():
     )
     audit = uv.get("zero_leakage_audit", {})
     assert audit.get("card_id_overlap_count") == 0 and audit.get("sha256_overlap_count") == 0
+
+
+def test_v7_dinov3_heavyweight_migration_contracts():
+    """V7 Heavyweight DINOv3 migration audit: manifest v3.0.0, fusion_config v8.0.0,
+    SW pokevault-static-v14 preserving pokevault-models-v1, direct dinov3-loader.js
+    with 0 @huggingface/transformers refs, archived .json.gz reports, and v7_unseen_val.json."""
+    # 1. index-manifest.json v3.0.0 + docs/data/ <= 19.5 MiB
+    manifest = json.loads((DATA / "index-manifest.json").read_text(encoding="utf-8"))
+    assert manifest.get("version") == "3.0.0"
+    assert manifest.get("modelId") == "onnx-community/dinov3-vits16plus-pretrain-lvd1689m-ONNX"
+    assert manifest.get("onnxVariant") == "onnx/model_q4.onnx"
+    assert manifest.get("externalData") == "onnx/model_q4.onnx_data"
+    assert int(manifest.get("patchTokenStart", -1)) == 5
+    assert manifest.get("resizeResample") == "bilinear"
+    assert int(manifest.get("count", -1)) == 21453
+    assert int(manifest.get("dim", -1)) == 384
+    assert int(manifest.get("blurRecipe", {}).get("patchTokenStart", -1)) == 5
+    assert manifest.get("blurRecipe", {}).get("resizeResample") == "bilinear"
+
+    total_data_bytes = sum(p.stat().st_size for p in DATA.rglob("*") if p.is_file())
+    assert total_data_bytes <= int(19.5 * 1024 * 1024), (
+        f"docs/data/ exceeds 19.5 MiB guardrail: {total_data_bytes / (1024 * 1024):.2f} MiB"
+    )
+
+    # 2. ml/fusion_config.json v8.0.0 + winning V7 adapterAlpha hints (0.7, 0.9, 0.8, 0.9)
+    fusion_cfg = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
+    assert fusion_cfg.get("version") == "8.0.0"
+    v2_cfg = fusion_cfg.get("v2", {})
+    assert int(v2_cfg.get("patchTokenStart", -1)) == 5
+    assert (
+        v2_cfg.get("adapterAlphaSharpS"),
+        v2_cfg.get("adapterAlphaBlurS"),
+        v2_cfg.get("adapterAlphaSharpB"),
+        v2_cfg.get("adapterAlphaBlurB"),
+    ) == (0.7, 0.9, 0.8, 0.9), f"Unexpected V7 adapterAlpha hints: {v2_cfg}"
+    assert fusion_cfg.get("retrieval", {}).get("try180FlipBelowVisual") == 0.80
+    assert fusion_cfg.get("retrieval", {}).get("try180FlipTieMaxZ") == 6.0
+    assert fusion_cfg.get("numberReader", {}).get("fitVisualGap") == 0.06
+    assert fusion_cfg.get("lookAlike", {}).get("catalogTwinCosine") == 0.72
+
+    # 3. docs/sw.js pokevault-static-v14, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
+    sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
+    assert "const CACHE_NAME = 'pokevault-static-v14';" in sw_src
+    assert "'./js/dinov3-loader.js'" in sw_src
+    assert "'./js/foil-detector.js'" in sw_src
+    assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
+    assert re.search(r"'\./js/intro\.js\?v=\d+'", sw_src)
+    assert ".endsWith('.mp4')" in sw_src
+    activate_match = re.search(r"addEventListener\(\s*'activate'(.*?)\n\}\);", sw_src, re.S)
+    assert activate_match and "pokevault-models-v1" in activate_match.group(1), (
+        "docs/sw.js activate listener must preserve 'pokevault-models-v1'"
+    )
+
+    # 4. docs/js/dinov3-loader.js + docs/js/scanner-engine.js (0 @huggingface/transformers refs)
+    loader_path = JS / "dinov3-loader.js"
+    assert loader_path.is_file(), "Missing docs/js/dinov3-loader.js"
+    loader_src = loader_path.read_text(encoding="utf-8")
+    for sym in (
+        "export const DINOV3_MODEL_CONFIG",
+        "export async function loadDinov3Session(",
+        "export function preprocessBilinearToTensor(",
+        "export async function embedCardCrop(",
+        "export function isDinov3Ready(",
+        "export async function disposeDinov3Session(",
+        "onnx-community/dinov3-vits16plus-pretrain-lvd1689m-ONNX",
+        "onnx/model_q4.onnx",
+        "onnx/model_q4.onnx_data",
+        "onnxruntime-web@1.20.1",
+        "patchTokenStart: 5",
+        "pokevault-models-v1",
+    ):
+        assert sym in loader_src, f"Missing {sym!r} in docs/js/dinov3-loader.js"
+    assert "@huggingface/transformers" not in _strip_js_comments(loader_src), (
+        "docs/js/dinov3-loader.js must have 0 references to @huggingface/transformers"
+    )
+
+    se_src = (JS / "scanner-engine.js").read_text(encoding="utf-8")
+    assert "from './dinov3-loader.js'" in se_src, "docs/js/scanner-engine.js must import ./dinov3-loader.js"
+    assert "@huggingface/transformers" not in se_src, (
+        "docs/js/scanner-engine.js must have 0 references to @huggingface/transformers"
+    )
+    for sym in (
+        "version: '8.0.0'",
+        "patchTokenStart: 5",
+        "adapterAlphaSharpS: 0.7",
+        "adapterAlphaBlurS: 0.9",
+        "adapterAlphaSharpB: 0.8",
+        "adapterAlphaBlurB: 0.9",
+        "dinov3+phash+ocr",
+    ):
+        assert sym in se_src, f"Missing {sym!r} in docs/js/scanner-engine.js"
+
+    # 5. Archived benchmark report .json.gz files exist & decompress to valid JSON
+    reports_dir = ROOT / "benchmarks" / "reports"
+    expected_archives = (
+        "round_1.json.gz",
+        "round_2.json.gz",
+        "round_3.json.gz",
+        "round_4.json.gz",
+        "v2_round_4.json.gz",
+        "v2_round_5.json.gz",
+        "v2_round_6.json.gz",
+        "v2_round_7.json.gz",
+        "v2_round_8.json.gz",
+        "v2_round_9.json.gz",
+        "v2_round_10.json.gz",
+        "v2_round_11.json.gz",
+        "v2_round_13.json.gz",
+        "v6_backbone_bakeoff.json.gz",
+    )
+    for fname in expected_archives:
+        arch_path = reports_dir / fname
+        assert arch_path.is_file(), f"Missing archived report: {arch_path}"
+        parsed = json.loads(gzip.decompress(arch_path.read_bytes()).decode("utf-8"))
+        assert isinstance(parsed, dict) and parsed, f"Archived report {fname} did not decode to non-empty JSON object"
+
+    # 6. benchmarks/reports/v7_unseen_val.json (60/64 = 93.75% Top-1, 0 leakage)
+    v7_uv_path = reports_dir / "v7_unseen_val.json"
+    assert v7_uv_path.is_file(), "Missing benchmarks/reports/v7_unseen_val.json"
+    v7_uv = json.loads(v7_uv_path.read_text(encoding="utf-8"))
+    ov = v7_uv.get("overall", {})
+    assert ov.get("total") == 64, f"Expected 64 unseen val photos, got {ov}"
+    assert ov.get("top1") == 60, f"Expected 60/64 Top-1 on V7 unseen val, got {ov}"
+    assert float(ov.get("top1Rate", 0.0)) == pytest.approx(0.9375, abs=1e-4)
+    zla = v7_uv.get("zero_leakage_audit", {})
+    assert zla.get("zero_leakage_passed") is True
+    assert zla.get("card_id_overlap_count") == 0
+    assert zla.get("source_url_overlap_count") == 0
+    assert zla.get("sha256_overlap_count") == 0
+
+    # 7. docs/data/benchmark-summary.json Round 16 headline metrics sanity
+    bs = json.loads((DATA / "benchmark-summary.json").read_text(encoding="utf-8"))
+    r16 = next((r for r in bs.get("rounds", []) if r.get("round") == 16), None)
+    assert r16 is not None, "Missing Round 16 in docs/data/benchmark-summary.json"
+    assert r16["v2"]["real_wild_all"]["top1"] == 244 and r16["v2"]["real_wild_all"]["total"] == 256
+    assert r16["v2"]["real_wild_all"]["top1Rate"] == pytest.approx(0.9531, abs=1e-4)
+    assert r16["v2"]["webcam_blur_gauntlet"]["top1"] == 99 and r16["v2"]["webcam_blur_gauntlet"]["total"] == 100
+    assert r16["v2"]["look_alike_traps"]["combined"]["top1"] == 37 and r16["v2"]["look_alike_traps"]["combined"]["total"] == 37
+    assert r16["synthetic_stress"]["top1"] == 50 and r16["synthetic_stress"]["total"] == 50
 
 
 # ---------------------------------------------------------------------------

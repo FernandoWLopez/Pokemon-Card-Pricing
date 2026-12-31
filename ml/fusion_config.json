@@ -1,5 +1,5 @@
 {
-  "version": "7.0.0",
+  "version": "8.0.0",
   "canonicalSize": {
     "width": 245,
     "height": 342
@@ -9,7 +9,7 @@
   "imagenetStd": [0.229, 0.224, 0.225],
   "excludePocketByDefault": true,
   "v2": {
-    "patchTokenStart": 1,
+    "patchTokenStart": 5,
     "patchMeanAlpha": 0.60,
     "blurrySharpnessThreshold": 48.0,
     "sharpRampLow": 20.0,
@@ -57,10 +57,10 @@
     "altCropUnlockMinZ": 3.5,
     "adapterEnabled": true,
     "adapterFile": "adapter-weights.bin.gz",
-    "adapterAlphaSharpS": 0.30,
-    "adapterAlphaBlurS": 1.0,
-    "adapterAlphaSharpB": 0.90,
-    "adapterAlphaBlurB": 1.0
+    "adapterAlphaSharpS": 0.7,
+    "adapterAlphaBlurS": 0.9,
+    "adapterAlphaSharpB": 0.8,
+    "adapterAlphaBlurB": 0.9
   },
   "numberReader": {
     "enabled": true,
@@ -75,7 +75,7 @@
     "abstainMargin": 0.8,
     "abstainTop1Gap": 2.5,
     "fitSameSpeciesOnly": true,
-    "fitVisualGap": 0.08,
+    "fitVisualGap": 0.06,
     "fitWeight": 0.12,
     "freeWeight": 0.18,
     "freeVisualGap": 0.22
@@ -129,10 +129,10 @@
     "shortlistSize": 220,
     "ocrRescueLimit": 30,
     "defaultTopK": 5,
-    "try180FlipBelowVisual": 0.70,
+    "try180FlipBelowVisual": 0.80,
     "try180FlipBelowPhash": 0.72,
     "try180FlipTieMargin": 0.03,
-    "try180FlipTieMaxZ": 5.2,
+    "try180FlipTieMaxZ": 6.0,
     "flipOrientGainMin": 0.045,
     "try90FlipMaxZ": 4.2,
     "try90FlipMaxOcrName": 0.35,
@@ -202,7 +202,7 @@
     "sameNameVisualGap": 0.22,
     "sameNameScoreGap": 0.18,
     "speciesTokenGap": 0.14,
-    "catalogTwinCosine": 0.79,
+    "catalogTwinCosine": 0.72,
     "visualTensionMargin": 0.02
   }
 }

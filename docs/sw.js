@@ -5,7 +5,8 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v13';
+const CACHE_NAME = 'pokevault-static-v14';
+const MODEL_CACHE_NAME = 'pokevault-models-v1';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -37,6 +38,7 @@ const CORE_ASSETS = [
   './js/card-verifier.js',
   './js/card-marks.js',
   './js/foil-detector.js',
+  './js/dinov3-loader.js',
   './js/scanner-engine.js',
 ];
 
@@ -58,7 +60,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME)
+          .filter((k) => k !== CACHE_NAME && k !== MODEL_CACHE_NAME && k !== 'pokevault-models-v1')
           .map((k) => caches.delete(k))
       )
     )
