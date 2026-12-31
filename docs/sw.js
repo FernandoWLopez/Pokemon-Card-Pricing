@@ -5,7 +5,7 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v3';
+const CACHE_NAME = 'pokevault-static-v4';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,8 @@ const CORE_ASSETS = [
   './assets/icon.svg',
   './css/styles.css',
   './css/condition-lab.css',
+  './css/intro.css',
+  './js/intro.js',
   './js/app.js',
   './js/camera.js',
   './js/pricing.js',
@@ -64,6 +66,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   const pathname = url.pathname;
+  // Video needs byte-range responses (Safari), so leave the intro to the browser's own cache
+  if (pathname.endsWith('.mp4')) return;
   const isHtmlOrData =
     req.mode === 'navigate' ||
     pathname.endsWith('/') ||
