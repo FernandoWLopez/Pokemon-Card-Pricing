@@ -3,8 +3,8 @@
  * Exports CONDITIONS, getConditionByCode(code), renderConditionLab(containerEl, opts), openConditionComparator(opts).
  */
 
-import { specimenSvg, rulerMarkup, tierWearSvg, cardOutlinePath } from './specimen.js';
-import { cardLook, loadCardEdges } from './card-look.js';
+import { specimenSvg, rulerMarkup, tierWearSvg, cardOutlinePath } from './specimen.js?v=13';
+import { cardLook, loadCardEdges } from './card-look.js?v=13';
 
 let instanceCounter = 0;
 

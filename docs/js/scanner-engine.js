@@ -26,11 +26,11 @@ import {
   CANONICAL_H,
   detectCardsInCanvas,
   sourceToCanvas,
-} from './quad-detector.js';
+} from './quad-detector.js?v=13';
 import {
   measureImageQuality,
   enhanceForRecognition,
-} from './image-enhance.js';
+} from './image-enhance.js?v=13';
 import {
   normalizeAlnum,
   parseSerialText,
@@ -38,21 +38,21 @@ import {
   runCardOcr,
   scoreOcrName,
   scoreOcrSerial,
-} from './ocr-parser.js';
+} from './ocr-parser.js?v=13';
 import {
   initNumberReader,
   isNumberReaderReady,
   readCardNumberAndFit,
-} from './number-reader.js';
-import { verifyCandidates } from './card-verifier.js';
-import { detectCardMarks } from './card-marks.js';
-import { classifyFoil, scoreFinishCompatibility } from './foil-detector.js';
+} from './number-reader.js?v=13';
+import { verifyCandidates } from './card-verifier.js?v=13';
+import { detectCardMarks } from './card-marks.js?v=13';
+import { classifyFoil, scoreFinishCompatibility } from './foil-detector.js?v=13';
 import {
   DINOV3_MODEL_CONFIG,
   loadDinov3Session,
   embedCardCrop,
   isDinov3Ready,
-} from './dinov3-loader.js';
+} from './dinov3-loader.js?v=13';
 
 const IDB_NAME = 'pokemon-card-scanner-index';
 const IDB_VERSION = 1;
@@ -2282,42 +2282,214 @@ export async function initScanner(onProgress) {
     state.listeners.add(onProgress);
   }
 
+const LAST_INDEX_HINT_KEY = 'pokescanner_last_index_v7';
+
+function readLastIndexHint(wantAdapter) {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(LAST_INDEX_HINT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      !parsed ||
+      typeof parsed.cacheKey !== 'string' ||
+      !parsed.manifest ||
+      typeof parsed.manifest !== 'object' ||
+      parsed.fusionVersion !== FUSION_CONFIG.version ||
+      Boolean(parsed.wantAdapter) !== Boolean(wantAdapter)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeLastIndexHint(cacheKey, manifest, wantAdapter) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(LAST_INDEX_HINT_KEY, JSON.stringify({
+      cacheKey,
+      manifest,
+      fusionVersion: FUSION_CONFIG.version,
+      wantAdapter: Boolean(wantAdapter),
+    }));
+  } catch (_) {
+    // ignore private-mode quota errors
+  }
+}
+
+function clearLastIndexHint() {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(LAST_INDEX_HINT_KEY);
+  } catch (_) {
+    // ignore
+  }
+}
+
+function unpackCachedNorms(buf, count) {
+  if (!(buf instanceof ArrayBuffer) || buf.byteLength !== count * 4) return null;
+  return new Float32Array(buf);
+}
+
+function applyManifestToState(manifest) {
+  state.manifest = manifest;
+  state.count = Number(manifest.count) || 0;
+  state.dim = Number(manifest.dim) || 384;
+  state.patchTokenStart = Number(
+    manifest.patchTokenStart ?? manifest.blurRecipe?.patchTokenStart ?? FUSION_CONFIG.v2.patchTokenStart
+  );
+  state.patchMeanAlpha = Number(
+    manifest.blurRecipe?.patchMeanAlpha ?? FUSION_CONFIG.v2.patchMeanAlpha
+  );
+  state.spatialConfig = manifest.spatialConfig || DEFAULT_SPATIAL_CONFIG;
+  state.spatialDim = Number(state.spatialConfig.dim) || 366;
+  return {
+    hasBlurFile: Boolean(manifest.files?.embeddingsBlur),
+    hasSpatialFile: Boolean(manifest.files?.spatialLayout),
+    finishesUrl: resolveDataUrl(manifest.files?.cardFinishes || 'data/card-finishes.bin.gz'),
+  };
+}
+
+function buildCacheKey(manifest, wantAdapter) {
+  return `v7:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp7' : 'base'}`;
+}
+
+function toExactBuffer(f32) {
+  if (!f32) return null;
+  return (f32.byteOffset === 0 && f32.byteLength === f32.buffer.byteLength)
+    ? f32.buffer
+    : f32.slice().buffer;
+}
+
+async function revalidateIndexManifestInBackground(activeCacheKey, wantAdapter) {
+  try {
+    const resp = await fetch(resolveDataUrl('data/index-manifest.json'), { cache: 'no-store' });
+    if (!resp.ok) return;
+    const remoteManifest = await resp.json();
+    const remoteKey = buildCacheKey(remoteManifest, wantAdapter);
+    if (remoteKey === activeCacheKey) return;
+
+    // Newer index published: download & cache silently for the next reload without disrupting current session
+    const rCount = Number(remoteManifest.count) || 0;
+    const rDim = Number(remoteManifest.dim) || 384;
+    const rSpatialDim = Number((remoteManifest.spatialConfig || DEFAULT_SPATIAL_CONFIG).dim) || 366;
+    const rHasBlur = Boolean(remoteManifest.files?.embeddingsBlur);
+    const rHasSpatial = Boolean(remoteManifest.files?.spatialLayout);
+    const rAdapterUrl = wantAdapter ? resolveDataUrl(remoteManifest.files?.adapter || FUSION_CONFIG.v2.adapterFile) : null;
+    const rFinUrl = resolveDataUrl(remoteManifest.files?.cardFinishes || 'data/card-finishes.bin.gz');
+
+    const [metaParsed, embEntry, phashBuf, embBlurEntry, spatialEntry, adapterEntry, finishesBuf] = await Promise.all([
+      fetchAndDecompressGzipJson(resolveDataUrl(remoteManifest.files.meta)),
+      fetchAndDecompressGzip(resolveDataUrl(remoteManifest.files.embeddings)).then((buf) => {
+        const arr = new Int8Array(buf);
+        const n = Math.floor(arr.length / rDim);
+        return { buf, norms: computeRowNormsInt8(arr, n, rDim) };
+      }),
+      fetchAndDecompressGzip(resolveDataUrl(remoteManifest.files.phash)),
+      rHasBlur
+        ? fetchAndDecompressGzip(resolveDataUrl(remoteManifest.files.embeddingsBlur)).then((buf) => {
+          const arr = new Int8Array(buf);
+          const n = Math.floor(arr.length / rDim);
+          return { buf, norms: computeRowNormsInt8(arr, n, rDim) };
+        })
+        : Promise.resolve(null),
+      rHasSpatial
+        ? fetchAndDecompressGzip(resolveDataUrl(remoteManifest.files.spatialLayout)).then((buf) => {
+          const arr = new Int8Array(buf);
+          const n = Math.floor(arr.length / rSpatialDim);
+          return { buf, norms: computeRowNormsInt8(arr, n, rSpatialDim) };
+        })
+        : Promise.resolve(null),
+      rAdapterUrl
+        ? fetchAndDecompressGzip(rAdapterUrl)
+          .then((buf) => ({ buf, parsed: parseAdapterWeights(buf) }))
+          .catch(() => null)
+        : Promise.resolve(null),
+      fetchAndDecompressGzip(rFinUrl).catch(() => null),
+    ]);
+
+    if (!Array.isArray(metaParsed) || metaParsed.length === 0 || (rCount > 0 && metaParsed.length !== rCount)) return;
+    const dlCount = metaParsed.length;
+    validateIndexBlobs({
+      count: dlCount,
+      dim: rDim,
+      spatialDim: rSpatialDim,
+      hasBlurFile: rHasBlur,
+      hasSpatialFile: rHasSpatial,
+      embeddingsBuf: embEntry.buf,
+      embeddingsBlurBuf: embBlurEntry ? embBlurEntry.buf : null,
+      spatialLayoutBuf: spatialEntry ? spatialEntry.buf : null,
+      phashBuf,
+    });
+    const validFin = finishesBuf && finishesBuf.byteLength === dlCount ? finishesBuf : null;
+    await idbSet(remoteKey, {
+      meta: metaParsed,
+      embeddings: embEntry.buf,
+      embeddingsBlur: embBlurEntry ? embBlurEntry.buf : null,
+      spatialLayout: spatialEntry ? spatialEntry.buf : null,
+      adapter: (adapterEntry && adapterEntry.parsed) ? adapterEntry.buf : null,
+      phash: phashBuf,
+      cardFinishes: validFin,
+      embNorms: toExactBuffer(embEntry.norms),
+      embBlurNorms: embBlurEntry ? toExactBuffer(embBlurEntry.norms) : null,
+      spatialNorms: spatialEntry ? toExactBuffer(spatialEntry.norms) : null,
+    });
+    writeLastIndexHint(remoteKey, remoteManifest, wantAdapter);
+    idbPruneOtherKeys(remoteKey);
+  } catch (_) {
+    // Silent background revalidation failure keeps active cached index untouched
+  }
+}
+
   if (!state.initPromise) {
     state.initPromise = (async () => {
       try {
         state.mode = 'loading';
-        emitProgress('manifest', 'Loading V2 card index manifest...', 0.05, 'loading');
+        emitProgress('manifest', 'Loading card catalog...', 0.05, 'loading');
 
-        // Open IndexedDB in parallel with manifest fetch so cache-check incurs zero DB-open wait
-        const idbOpenPromise = openIndexDB().catch(() => null);
-        const manifestResp = await fetch(resolveDataUrl('data/index-manifest.json'));
-        if (!manifestResp.ok) {
-          throw new Error(`Failed to fetch index-manifest.json (HTTP ${manifestResp.status})`);
-        }
-        const manifest = await manifestResp.json();
-        state.manifest = manifest;
-        state.count = Number(manifest.count) || 0;
-        state.dim = Number(manifest.dim) || 384;
-        state.patchTokenStart = Number(
-          manifest.patchTokenStart ?? manifest.blurRecipe?.patchTokenStart ?? FUSION_CONFIG.v2.patchTokenStart
-        );
-        state.patchMeanAlpha = Number(
-          manifest.blurRecipe?.patchMeanAlpha ?? FUSION_CONFIG.v2.patchMeanAlpha
-        );
-        state.spatialConfig = manifest.spatialConfig || DEFAULT_SPATIAL_CONFIG;
-        state.spatialDim = Number(state.spatialConfig.dim) || 366;
-
-        const hasBlurFile = Boolean(manifest.files?.embeddingsBlur);
-        const hasSpatialFile = Boolean(manifest.files?.spatialLayout);
         const wantAdapter = Boolean(FUSION_CONFIG.v2.adapterEnabled && FUSION_CONFIG.v2.adapterFile);
-        const finishesUrl = resolveDataUrl(manifest.files?.cardFinishes || 'data/card-finishes.bin.gz');
-
-        const cacheKey = `v7:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp7' : 'base'}`;
-        emitProgress('cache-check', 'Checking local IndexedDB cache...', 0.12, 'loading');
-        await idbOpenPromise;
-        const cached = await idbGet(cacheKey);
+        const idbOpenPromise = openIndexDB().catch(() => null);
+        let manifest = null;
+        let hasBlurFile = false;
+        let hasSpatialFile = false;
+        let finishesUrl = '';
+        let cacheKey = '';
+        let cached = null;
+        let usedSwrHint = false;
         let precomputedNorms = null;
         let restoredFromCache = false;
+
+        // Instant Stale-While-Revalidate warm boot: restore directly from IndexedDB without waiting on network
+        const hint = readLastIndexHint(wantAdapter);
+        if (hint) {
+          await idbOpenPromise;
+          const hintCached = await idbGet(hint.cacheKey);
+          if (hintCached) {
+            manifest = hint.manifest;
+            ({ hasBlurFile, hasSpatialFile, finishesUrl } = applyManifestToState(manifest));
+            cacheKey = hint.cacheKey;
+            cached = hintCached;
+            usedSwrHint = true;
+          } else {
+            clearLastIndexHint();
+          }
+        }
+
+        if (!cached) {
+          const manifestResp = await fetch(resolveDataUrl('data/index-manifest.json'));
+          if (!manifestResp.ok) {
+            throw new Error(`Failed to fetch index-manifest.json (HTTP ${manifestResp.status})`);
+          }
+          manifest = await manifestResp.json();
+          ({ hasBlurFile, hasSpatialFile, finishesUrl } = applyManifestToState(manifest));
+          cacheKey = buildCacheKey(manifest, wantAdapter);
+          emitProgress('cache-check', 'Checking local IndexedDB cache...', 0.12, 'loading');
+          await idbOpenPromise;
+          cached = await idbGet(cacheKey);
+        }
 
         if (cached) {
           try {
@@ -2346,7 +2518,7 @@ export async function initScanner(onProgress) {
               }
             }
 
-            emitProgress('cache-hit', `Restoring ${state.count.toLocaleString()} V2 cards from cache...`, 0.50, 'loading');
+            emitProgress('cache-hit', `Restoring ${state.count.toLocaleString()} cards from cache...`, 0.50, 'loading');
             state.meta = cached.meta;
             state.embeddings = new Int8Array(cached.embeddings);
             state.embeddingsBlur = hasBlurFile ? new Int8Array(cached.embeddingsBlur) : null;
@@ -2354,29 +2526,59 @@ export async function initScanner(onProgress) {
             state.adapter = parsedAdapter;
             state.phash = new Uint8Array(cached.phash);
 
+            const cachedEmbNorms = unpackCachedNorms(cached.embNorms, state.count);
+            const cachedBlurNorms = hasBlurFile ? unpackCachedNorms(cached.embBlurNorms, state.count) : null;
+            const cachedSpNorms = hasSpatialFile ? unpackCachedNorms(cached.spatialNorms, state.count) : null;
+            const normsComplete = Boolean(
+              cachedEmbNorms &&
+              (!hasBlurFile || cachedBlurNorms) &&
+              (!hasSpatialFile || cachedSpNorms)
+            );
+            precomputedNorms = {
+              embNorms: cachedEmbNorms,
+              embBlurNorms: cachedBlurNorms,
+              spatialNorms: cachedSpNorms,
+            };
+
+            let validFin = null;
+            let upgradedFinishes = false;
             if (cached.cardFinishes instanceof ArrayBuffer && cached.cardFinishes.byteLength === state.count) {
               state.finishes = new Uint8Array(cached.cardFinishes);
+              validFin = cached.cardFinishes;
             } else {
               // Re-fetch only the tiny ~6 KB card-finishes.bin.gz and upgrade cache cleanly
               const finishesBuf = await fetchAndDecompressGzip(finishesUrl).catch(() => null);
-              const validFin = finishesBuf && finishesBuf.byteLength === state.count ? finishesBuf : null;
+              validFin = finishesBuf && finishesBuf.byteLength === state.count ? finishesBuf : null;
               state.finishes = validFin ? new Uint8Array(validFin) : null;
-              if (validFin) {
+              upgradedFinishes = Boolean(validFin);
+            }
+
+            // Persist precomputed row norms (and finishes upgrade) asynchronously after buildAuxLookups runs
+            if (!normsComplete || upgradedFinishes) {
+              queueMicrotask(() => {
+                if (!state.indexLoaded) return;
                 idbSet(cacheKey, {
-                  meta: cached.meta,
+                  meta: state.meta,
                   embeddings: cached.embeddings,
                   embeddingsBlur: cached.embeddingsBlur || null,
                   spatialLayout: cached.spatialLayout || null,
                   adapter: cached.adapter ?? null,
                   phash: cached.phash,
                   cardFinishes: validFin,
+                  embNorms: toExactBuffer(state.embNorms),
+                  embBlurNorms: toExactBuffer(state.embBlurNorms),
+                  spatialNorms: toExactBuffer(state.spatialNorms),
                 });
-              }
+                writeLastIndexHint(cacheKey, manifest, wantAdapter);
+              });
+            } else {
+              writeLastIndexHint(cacheKey, manifest, wantAdapter);
             }
             restoredFromCache = true;
           } catch (cacheErr) {
             console.warn('[scanner-engine] Corrupt IndexedDB cache entry; evicting and re-downloading:', cacheErr);
             await idbDelete(cacheKey);
+            clearLastIndexHint();
             state.meta = null;
             state.embeddings = null;
             state.embeddingsBlur = null;
@@ -2384,12 +2586,23 @@ export async function initScanner(onProgress) {
             state.adapter = null;
             state.phash = null;
             state.finishes = null;
+            precomputedNorms = null;
+            usedSwrHint = false;
             restoredFromCache = false;
           }
         }
 
         if (!restoredFromCache) {
-          emitProgress('download-index', `Downloading ${state.count.toLocaleString()}-card V2 multi-domain index...`, 0.20, 'loading');
+          if (usedSwrHint || !manifest) {
+            const manifestResp = await fetch(resolveDataUrl('data/index-manifest.json'));
+            if (!manifestResp.ok) {
+              throw new Error(`Failed to fetch index-manifest.json (HTTP ${manifestResp.status})`);
+            }
+            manifest = await manifestResp.json();
+            ({ hasBlurFile, hasSpatialFile, finishesUrl } = applyManifestToState(manifest));
+            cacheKey = buildCacheKey(manifest, wantAdapter);
+          }
+          emitProgress('download-index', `Downloading ${state.count.toLocaleString()}-card index...`, 0.20, 'loading');
           const adapterUrl = wantAdapter ? resolveDataUrl(manifest.files?.adapter || FUSION_CONFIG.v2.adapterFile) : null;
           const dim = state.dim;
           const spatialDim = state.spatialDim;
@@ -2397,7 +2610,20 @@ export async function initScanner(onProgress) {
           // Parallelize all independent fetches + DecompressionStream AND overlap CPU parsing/norm
           // computation on smaller assets while large embedding blobs are still streaming/decompressing.
           const [metaParsed, embEntry, phashBuf, embBlurEntry, spatialEntry, adapterEntry, finishesBuf] = await Promise.all([
-            fetchAndDecompressGzipJson(resolveDataUrl(manifest.files.meta)),
+            fetchAndDecompressGzipJson(resolveDataUrl(manifest.files.meta)).then((parsed) => {
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                state.meta = parsed;
+                state.count = parsed.length;
+                state.searchIndex = null;
+                emitProgress(
+                  'meta-ready',
+                  `Catalog ready (${parsed.length.toLocaleString()} cards); downloading vision vectors...`,
+                  0.35,
+                  'loading',
+                );
+              }
+              return parsed;
+            }),
             fetchAndDecompressGzip(resolveDataUrl(manifest.files.embeddings)).then((buf) => {
               const arr = new Int8Array(buf);
               const n = Math.floor(arr.length / dim);
@@ -2429,8 +2655,8 @@ export async function initScanner(onProgress) {
           if (!Array.isArray(metaParsed) || metaParsed.length === 0) {
             throw new Error('Downloaded cards-meta.json is empty or malformed');
           }
-          if (state.count > 0 && metaParsed.length !== state.count) {
-            throw new Error(`Downloaded meta length mismatch: got ${metaParsed.length}, expected ${state.count}`);
+          if (state.manifest?.count > 0 && metaParsed.length !== Number(state.manifest.count)) {
+            throw new Error(`Downloaded meta length mismatch: got ${metaParsed.length}, expected ${state.manifest.count}`);
           }
           const downloadedCount = metaParsed.length;
           validateIndexBlobs({
@@ -2461,7 +2687,7 @@ export async function initScanner(onProgress) {
             spatialNorms: spatialEntry ? spatialEntry.norms : null,
           };
 
-          // Cache in IndexedDB asynchronously without blocking scan readiness (and drop stale v3/v5 blobs)
+          // Cache in IndexedDB (including precomputed row norms!) asynchronously without blocking scan readiness
           idbSet(cacheKey, {
             meta: state.meta,
             embeddings: embEntry.buf,
@@ -2470,7 +2696,13 @@ export async function initScanner(onProgress) {
             adapter: (adapterEntry && adapterEntry.parsed) ? adapterEntry.buf : null,
             phash: phashBuf,
             cardFinishes: validFin,
-          }).then(() => idbPruneOtherKeys(cacheKey));
+            embNorms: toExactBuffer(embEntry.norms),
+            embBlurNorms: embBlurEntry ? toExactBuffer(embBlurEntry.norms) : null,
+            spatialNorms: spatialEntry ? toExactBuffer(spatialEntry.norms) : null,
+          }).then(() => {
+            writeLastIndexHint(cacheKey, manifest, wantAdapter);
+            return idbPruneOtherKeys(cacheKey);
+          });
         }
 
         buildAuxLookups(precomputedNorms);
@@ -2489,6 +2721,10 @@ export async function initScanner(onProgress) {
 
         loadDinov3ModelBackground();
         initNumberReader().catch(() => false);
+        if (usedSwrHint) {
+          // Silently check for newer manifest in the background without blocking this instant warm boot
+          revalidateIndexManifestInBackground(cacheKey, wantAdapter);
+        }
 
         return { count: state.count, modelReady: state.modelReady, mode: state.mode };
       } catch (err) {
@@ -2734,7 +2970,7 @@ function selectSmallestIndicesByName(bucket, need, meta, cmpName) {
  * Searches the loaded 22k+ card index by name / serial / set (for manual override).
  */
 export function searchCatalog(query, limit = 20, includePocket = false) {
-  if (!state.indexLoaded || !state.meta) return [];
+  if (!state.meta) return [];
   const q = String(query || '').trim().toLowerCase();
   if (!q) return [];
   const meta = state.meta;

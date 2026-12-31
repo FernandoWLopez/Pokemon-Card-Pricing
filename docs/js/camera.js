@@ -960,7 +960,7 @@ export class GreenRingCamera {
       return opts.fuseBurstFrames;
     }
     try {
-      const mod = await import('./image-enhance.js');
+      const mod = await import('./image-enhance.js?v=13');
       if (typeof mod?.fuseBurstFrames === 'function') {
         return mod.fuseBurstFrames;
       }

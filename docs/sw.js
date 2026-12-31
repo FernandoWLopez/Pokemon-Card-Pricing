@@ -1,11 +1,11 @@
 /**
  * PokéVault PWA Service Worker
- * - Network-first for HTML & data/*.json(.gz)
- * - Cache-first (with background refresh) for same-origin static assets
+ * - Network-first for HTML, JS, CSS & data/*.json(.gz) (prevents split ES module mismatches)
+ * - Cache-first (with background refresh) for immutable same-origin media/fonts/SVG/assets
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v15';
+const CACHE_NAME = 'pokevault-static-v16';
 const MODEL_CACHE_NAME = 'pokevault-models-v1';
 const CORE_ASSETS = [
   './',
@@ -16,13 +16,13 @@ const CORE_ASSETS = [
   './assets/scene-wide.webp',
   './assets/scene-tall.webp',
   './assets/card-edges.bin.gz',
-  './css/styles.css?v=12',
-  './css/condition-lab.css?v=12',
-  './css/bubble.css?v=12',
-  './css/intro.css?v=12',
+  './css/styles.css?v=13',
+  './css/condition-lab.css?v=13',
+  './css/bubble.css?v=13',
+  './css/intro.css?v=13',
   './js/intro.js?v=5',
-  './js/bubble-ui.js?v=12',
-  './js/app.js?v=12',
+  './js/bubble-ui.js?v=13',
+  './js/app.js?v=13',
   './js/camera.js',
   './js/pricing.js',
   './js/portfolio.js',
@@ -90,20 +90,22 @@ self.addEventListener('fetch', (event) => {
   if (pathname.endsWith('.mp4')) return;
 
   const isData = pathname.includes('/data/');
-  const isHtmlOrData =
+  const isCode = pathname.endsWith('.js') || pathname.endsWith('.css');
+  const isNetworkFirst =
     req.mode === 'navigate' ||
     pathname.endsWith('/') ||
     pathname.endsWith('.html') ||
-    isData;
+    isData ||
+    isCode;
 
-  if (isHtmlOrData) {
-    // Network-first for HTML & data files
+  if (isNetworkFirst) {
+    // Network-first for HTML, JS, CSS & data files (normalized key avoids stale query-string bloat)
     let cacheWrite = Promise.resolve();
     const responsePromise = fetch(req)
       .then((resp) => {
         if (resp && resp.ok && resp.type === 'basic') {
           const copy = resp.clone();
-          const cacheKey = isData ? url.origin + url.pathname : req;
+          const cacheKey = (isData || isCode) ? url.origin + url.pathname : req;
           cacheWrite = caches
             .open(CACHE_NAME)
             .then((cache) => cache.put(cacheKey, copy))
@@ -113,7 +115,7 @@ self.addEventListener('fetch', (event) => {
       })
       .catch(async () => {
         try {
-          const matchOpts = isData
+          const matchOpts = (isData || isCode)
             ? { cacheName: CACHE_NAME, ignoreSearch: true }
             : { cacheName: CACHE_NAME };
           const cached = await caches.match(req, matchOpts);
@@ -133,7 +135,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first with background revalidation for static JS/CSS/SVG
+  // Cache-first with background revalidation for immutable static media/fonts/SVG/assets
   let cacheWrite = Promise.resolve();
   const networkFetch = fetch(req)
     .then((resp) => {

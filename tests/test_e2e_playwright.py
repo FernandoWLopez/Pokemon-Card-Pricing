@@ -440,8 +440,8 @@ def test_browser_wasm_dinov3_mew_ex_parity(docs_server: str, browser):
             status=200,
             content_type="text/html; charset=utf-8",
             body="""<!doctype html><meta charset="utf-8"><script type="module">
-              import { initScanner, detectCardsInImage, identifyCard, getScannerStatus } from '/js/scanner-engine.js';
-              import { DINOV3_MODEL_CONFIG, embedCardCrop, isDinov3Ready } from '/js/dinov3-loader.js';
+              import { initScanner, detectCardsInImage, identifyCard, getScannerStatus } from '/js/scanner-engine.js?v=13';
+              import { DINOV3_MODEL_CONFIG, embedCardCrop, isDinov3Ready } from '/js/dinov3-loader.js?v=13';
               window.__se = { initScanner, detectCardsInImage, identifyCard, getScannerStatus };
               window.__d3 = { DINOV3_MODEL_CONFIG, embedCardCrop, isDinov3Ready };
             </script>""",

@@ -5,7 +5,7 @@
  * and match the sizes quoted on the pins in condition-guide.js. Zero SVG Gaussian blur filters for 60 FPS swaps.
  */
 
-import { SAMPLE_LOOK } from './card-look.js';
+import { SAMPLE_LOOK } from './card-look.js?v=13';
 
 const W = 630;
 const H = 880;

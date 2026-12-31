@@ -17,7 +17,7 @@
  *   extraction, multi-card merged-blob splitting, and content-verified tight-scan guard
  */
 
-import { measureImageQuality } from './image-enhance.js';
+import { measureImageQuality } from './image-enhance.js?v=13';
 
 export const CANONICAL_W = 245;
 export const CANONICAL_H = 342;

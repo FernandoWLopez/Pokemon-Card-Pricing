@@ -11,14 +11,14 @@ import {
   wireBatchImageInputs,
   analyzeCanvasQuality,
   imageBlobToCanvas,
-} from './camera.js';
+} from './camera.js?v=13';
 import {
   fetchCardPricing,
   fetchCardPricingBatch,
   formatFinishLabel,
   formatPriceSourceStrip,
   getEurToUsdRate,
-} from './pricing.js';
+} from './pricing.js?v=13';
 import {
   DEFAULT_SETTINGS,
   PLATFORM_DEFINITIONS,
@@ -26,7 +26,7 @@ import {
   valuateItem,
   evaluatePortfolio,
   buildSparklineSvg,
-} from './portfolio.js';
+} from './portfolio.js?v=13';
 import {
   getPortfolioItems,
   savePortfolioItem,
@@ -47,8 +47,8 @@ import {
   importPortfolioJSON,
   exportPortfolioCSV,
   generateUid,
-} from './storage.js';
-import { buildDeepLinks } from './deep-links.js';
+} from './storage.js?v=13';
+import { buildDeepLinks } from './deep-links.js?v=13';
 
 // Lightweight static tier metadata (matches CONTRACTS.md & condition-guide.js)
 // so initial boot never blocks on loading/parsing condition-guide.js + specimen.js + card-look.js.
@@ -72,7 +72,7 @@ let _conditionGuidePromise = null;
 function loadConditionGuideMod() {
   if (_conditionGuideMod) return Promise.resolve(_conditionGuideMod);
   if (!_conditionGuidePromise) {
-    _conditionGuidePromise = import('./condition-guide.js')
+    _conditionGuidePromise = import('./condition-guide.js?v=13')
       .then((mod) => {
         _conditionGuideMod = mod;
         return mod;
@@ -634,7 +634,7 @@ function updateEngineUI(info) {
 function ensureScannerModLoaded() {
   if (state.scannerMod) return Promise.resolve(state.scannerMod);
   if (!_scannerModPromise) {
-    _scannerModPromise = import('./scanner-engine.js')
+    _scannerModPromise = import('./scanner-engine.js?v=13')
       .then((mod) => {
         state.scannerMod = mod;
         return mod;
@@ -4004,7 +4004,7 @@ function wireGlobalEvents() {
       state.settings.useOcr = e.target.checked;
       await saveSettings(state.settings);
       if (!e.target.checked) {
-        import('./ocr-parser.js')
+        import('./ocr-parser.js?v=13')
           .then((mod) => mod.terminateOcrWorker?.())
           .catch(() => {});
       }
@@ -4363,6 +4363,7 @@ function wireGlobalEvents() {
 // ── Bootstrapping (Parallel IDB + Lazy Tab Hydration) ───────────────────────
 
 async function bootstrap() {
+  window.__pokevaultAppBooted = true;
   try {
     registerServiceWorker();
 

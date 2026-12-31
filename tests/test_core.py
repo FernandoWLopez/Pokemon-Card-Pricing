@@ -603,7 +603,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v15';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v16';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
@@ -1281,7 +1281,7 @@ def test_v6_catalog_pricing_foil_classic_reprints_and_parity():
 
 def test_v7_dinov3_heavyweight_migration_contracts():
     """V7 Heavyweight DINOv3 migration audit: manifest v3.0.0, fusion_config v8.0.0,
-    SW pokevault-static-v15 preserving pokevault-models-v1, direct dinov3-loader.js
+    SW pokevault-static-v16 preserving pokevault-models-v1, direct dinov3-loader.js
     with 0 @huggingface/transformers refs, archived .json.gz reports, and v7_unseen_val.json."""
     # 1. index-manifest.json v3.0.0 + docs/data/ <= 19.5 MiB
     manifest = json.loads((DATA / "index-manifest.json").read_text(encoding="utf-8"))
@@ -1317,9 +1317,9 @@ def test_v7_dinov3_heavyweight_migration_contracts():
     assert fusion_cfg.get("numberReader", {}).get("fitVisualGap") == 0.06
     assert fusion_cfg.get("lookAlike", {}).get("catalogTwinCosine") == 0.72
 
-    # 3. docs/sw.js pokevault-static-v15, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
+    # 3. docs/sw.js pokevault-static-v16, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v15';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v16';" in sw_src
     assert "'./js/dinov3-loader.js'" in sw_src
     assert "'./js/foil-detector.js'" in sw_src
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
@@ -1354,7 +1354,7 @@ def test_v7_dinov3_heavyweight_migration_contracts():
     )
 
     se_src = (JS / "scanner-engine.js").read_text(encoding="utf-8")
-    assert "from './dinov3-loader.js'" in se_src, "docs/js/scanner-engine.js must import ./dinov3-loader.js"
+    assert re.search(r"from '\./dinov3-loader\.js(?:\?v=\d+)?'", se_src), "docs/js/scanner-engine.js must import ./dinov3-loader.js"
     assert "@huggingface/transformers" not in se_src, (
         "docs/js/scanner-engine.js must have 0 references to @huggingface/transformers"
     )
