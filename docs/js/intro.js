@@ -7,8 +7,10 @@
  * Classic script on purpose: it runs before the app module, so the app never flashes first.
  * It must never block the app. Any problem (no autoplay, slow network, no H.264) removes it.
  *
- * Skipped for: reduced motion, data saver, and repeat loads in the same tab session.
- * Add ?intro=1 to the address to force a replay, or ?intro=0 to skip it.
+ * Plays on every page load. Skipped for reduced motion and data saver.
+ * Add ?intro=1 to the address to force it, or ?intro=0 to skip it.
+ *
+ * After editing this file, raise the ?v= number in index.html and sw.js so returning visitors get it.
  */
 (function () {
   'use strict';
@@ -16,7 +18,6 @@
   var HIT = 1.74;          // seconds into the video when the orb reaches the glass
   var OPEN = 0.86;         // seconds for the burst to open onto the app
   var START_LIMIT = 2500;  // give up if the video has not started by then (ms)
-  var SEEN_KEY = 'pokevault_intro_seen';
   var TAU = Math.PI * 2;
 
   function wanted() {
@@ -25,7 +26,6 @@
     if (force === '0') return false;
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
     if (navigator.connection && navigator.connection.saveData) return false;
-    try { if (sessionStorage.getItem(SEEN_KEY)) return false; } catch (_) { /* storage blocked */ }
     return true;
   }
   if (!wanted()) return;
@@ -65,7 +65,11 @@
     }, fade ? 260 : 0);
   }
 
-  var startTimer = setTimeout(function () { if (!started) finish(true); }, START_LIMIT);
+  var startTimer = setTimeout(function () {
+    if (started) return;
+    // The app booting can hold up the 'playing' event, so check the video itself before giving up
+    if (video.currentTime > 0) begin(); else finish(true);
+  }, START_LIMIT);
   var endTimer = setTimeout(function () { finish(true); }, START_LIMIT + 6000);
 
   function clamp(x) { return Math.min(1, Math.max(0, x)); }
@@ -148,13 +152,13 @@
     requestAnimationFrame(tick);
   }
 
-  video.addEventListener('playing', function () {
+  function begin() {
     if (started || done) return;
     started = true;
     clearTimeout(startTimer);
-    try { sessionStorage.setItem(SEEN_KEY, '1'); } catch (_) { /* storage blocked */ }
     requestAnimationFrame(tick);
-  });
+  }
+  video.addEventListener('playing', begin);
   video.addEventListener('error', function () { finish(true); });
 
   var dpr = Math.min(window.devicePixelRatio || 1, 2);

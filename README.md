@@ -25,10 +25,10 @@ Zero-cost, zero-build Progressive Web App (PWA) for scanning ungraded English Po
 
 ## Vault Opening Animation
 
-Corin, an original character, throws a gold ball at the screen and a green flash opens onto the app. It lasts about 2.6 seconds and plays once per browser tab, while the app and scanner load underneath.
+Corin, an original character, throws a gold ball at the screen and a green flash opens onto the app. It lasts about 2.6 seconds and plays every time the site is opened, while the app and scanner load underneath.
 
 - **Player:** `docs/js/intro.js` and `docs/css/intro.css`. **Videos:** `docs/assets/intro-wide.mp4` and `docs/assets/intro-tall.mp4` (phones).
-- **Replay or skip:** add [`?intro=1`](https://fernandowlopez.github.io/Pokemon-Card-Pricing/?intro=1) or `?intro=0` to the address.
+- **Skip it:** add `?intro=0` to the address.
 - **Never blocks the app:** it is skipped for reduced motion and data saver, and removes itself if the video cannot start.
 - **3D source:** the [`opus/vault-intro-source`](https://github.com/FernandoWLopez/Pokemon-Card-Pricing/tree/opus/vault-intro-source) branch. Do not merge it: the models would exceed the 25 MB repo limit.
 

@@ -229,8 +229,9 @@ Classic script with no exports. It runs first in `<body>` so the app never flash
 - **Independent of the app:** `app.js` and the scanner start loading underneath and must not wait for it. It does not read or change app state.
 - **While playing:** a fixed `.intro` element covers the page and takes all clicks, and `<html>` has the class `intro-playing`. Both are removed at the end.
 - **Always ends:** it gives up if playback has not started after 2.5 s, and has an 8.5 s overall limit.
-- **Skipped for:** `prefers-reduced-motion`, data saver, and later loads in the same tab (`sessionStorage` key `pokevault_intro_seen`).
+- **Skipped for:** `prefers-reduced-motion` and data saver. Otherwise it plays on every page load.
 - **URL parameter:** `?intro=1` forces it and `?intro=0` skips it. Browser tests that do not test the intro can use `?intro=0`.
+- **Updating it:** raise the `?v=` number on `intro.js` in both `docs/index.html` and `docs/sw.js`, or returning visitors get the old copy first.
 - **Service worker:** `docs/sw.js` must not intercept `.mp4` requests, because Safari needs byte-range responses.
 - **Size limit:** each video stays under 900 KB (checked in `tests/test_core.py`).
 
