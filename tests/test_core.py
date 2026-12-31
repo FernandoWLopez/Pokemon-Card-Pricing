@@ -572,7 +572,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4 + Claude PR #2/#3 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v6';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v7';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
