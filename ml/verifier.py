@@ -52,6 +52,8 @@ VERIFIER_CONFIG: dict[str, Any] = {
     "maxShift": 2,
     "fetchTimeoutMs": 2500,
     "cacheMaxEntries": 500,
+    "sameArtworkMode": False,
+    "artKeep": 0.25,
 }
 
 # Accept either camelCase or CardCorpus snake_case keys in caller config overrides
@@ -71,7 +73,13 @@ _SNAKE_TO_CAMEL: dict[str, str] = {
     "max_shift": "maxShift",
     "fetch_timeout_ms": "fetchTimeoutMs",
     "cache_max_entries": "cacheMaxEntries",
+    "same_artwork_mode": "sameArtworkMode",
+    "art_keep": "artKeep",
 }
+
+_SAME_ART_WORK_WIDTH = 160
+_SAME_ART_WORK_HEIGHT = 224
+_SAME_ART_MAX_SHIFT = 3
 
 _MICRO_OFFSETS: tuple[tuple[int, int], ...] = ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1))
 
@@ -119,13 +127,28 @@ def clear_verifier_cache() -> None:
 
 
 def _resolve_config(config: dict[str, Any] | None) -> dict[str, Any]:
-    if not config:
-        return dict(VERIFIER_CONFIG)
     merged = dict(VERIFIER_CONFIG)
-    for k, v in config.items():
-        canon = _SNAKE_TO_CAMEL.get(k, k)
-        if canon in merged and v is not None:
-            merged[canon] = v
+    explicit_w = False
+    explicit_h = False
+    explicit_shift = False
+    if config:
+        for k, v in config.items():
+            canon = _SNAKE_TO_CAMEL.get(k, k)
+            if canon in merged and v is not None:
+                merged[canon] = v
+                if canon == "workWidth":
+                    explicit_w = True
+                elif canon == "workHeight":
+                    explicit_h = True
+                elif canon == "maxShift":
+                    explicit_shift = True
+    if merged["sameArtworkMode"]:
+        if not explicit_w:
+            merged["workWidth"] = _SAME_ART_WORK_WIDTH
+        if not explicit_h:
+            merged["workHeight"] = _SAME_ART_WORK_HEIGHT
+        if not explicit_shift:
+            merged["maxShift"] = _SAME_ART_MAX_SHIFT
     return merged
 
 
@@ -546,12 +569,13 @@ def _score_zone(
     min_mass: float,
     use_cauchy: bool = True,
     use_chroma: bool = False,
+    valid_area: float | None = None,
 ) -> tuple[float, float]:
     h, w = wq.shape
     x0, y0, x1, y1 = _box_coords(box, w, h)
     qs, rs = _shifted_slices(x0, y0, x1, y1, dx, dy, w, h)
     wz = wq[qs]
-    area = max(1, (y1 - y0) * (x1 - x0))
+    area = max(1.0, float((y1 - y0) * (x1 - x0)) if valid_area is None else float(valid_area))
     wsum = float(wz.sum())
     mass = wsum / area
     if mass < min_mass:
@@ -665,17 +689,27 @@ def verify_candidates(
     candidates: list[dict[str, Any]],
     ref_loader: Callable[[Any], Any] | dict[str, Any] | None = None,
     config: dict[str, Any] | None = None,
+    *,
+    same_artwork_mode: bool | None = None,
+    sameArtworkMode: bool | None = None,
+    art_keep: float | None = None,
+    artKeep: float | None = None,
 ) -> list[dict[str, Any]]:
     """Verify Top-K candidate cards against a canonical query crop using glare-masked structure.
 
     Args:
         query_pil: PIL Image (or RGB/RGBA ndarray / file path) of the canonical card crop.
+            When `sameArtworkMode=True` and `query_pil.info["ocr_crop"]` is attached (e.g.
+            490x684 hi-res warp), it is used automatically for sharper set symbols & footers.
         candidates: Ordered list of candidate dicts containing at least `id` and `imageBase`.
         ref_loader: Optional reference loader — either a callable `fn(cand) -> PIL.Image|None`
             (or `fn(image_base) -> PIL.Image|None`), a dict `{id_or_imageBase: PIL.Image}`, or
             `None` to use the thread-pooled, bounded in-memory cached `requests` fetcher for
             `cand["imageBase"] + "/low.webp"`.
         config: Optional dict overriding any keys in `VERIFIER_CONFIG` (camelCase or snake_case).
+        same_artwork_mode / sameArtworkMode: Optional override enabling reprint-aware mode
+            (default 160x224, holo-art masking, non-art abs score, worst-opponent min-margin).
+        art_keep / artKeep: Optional override for holo-art masking threshold (default 0.25).
 
     Returns:
         List of verification dicts in the exact same order as `candidates`:
@@ -684,9 +718,19 @@ def verify_candidates(
     if not candidates:
         return []
 
-    cfg = _resolve_config(config)
-    work_w = int(cfg["workWidth"])
-    work_h = int(cfg["workHeight"])
+    cfg_override = dict(config) if config else {}
+    if same_artwork_mode is not None or sameArtworkMode is not None:
+        if "sameArtworkMode" not in cfg_override and "same_artwork_mode" not in cfg_override:
+            cfg_override["sameArtworkMode"] = bool(
+                same_artwork_mode if same_artwork_mode is not None else sameArtworkMode
+            )
+    if art_keep is not None or artKeep is not None:
+        if "artKeep" not in cfg_override and "art_keep" not in cfg_override:
+            cfg_override["artKeep"] = float(art_keep if art_keep is not None else artKeep)
+
+    cfg = _resolve_config(cfg_override)
+    work_w = max(16, int(cfg["workWidth"]))
+    work_h = max(16, int(cfg["workHeight"]))
     max_prints = max(1, int(cfg["maxPrints"]))
     sigma_d = float(cfg["sigmaD"])
     tau = float(cfg["tau"])
@@ -696,6 +740,8 @@ def verify_candidates(
     max_shift = max(0, int(cfg["maxShift"]))
     timeout_sec = max(0.2, float(cfg["fetchTimeoutMs"]) / 1000.0)
     cache_max = max(1, int(cfg["cacheMaxEntries"]))
+    same_art = bool(cfg["sameArtworkMode"])
+    art_keep_thr = float(cfg["artKeep"])
 
     art_box = list(cfg["artBox"])
     header_box = list(cfg["headerBox"])
@@ -706,7 +752,15 @@ def verify_candidates(
     footer_right_box = list(cfg["footerRightBox"])
     interior_box = [border, border, 1.0 - border, 1.0 - border]
 
-    q_src = _to_rgb_f32_premult_black(query_pil)
+    q_src = None
+    if same_art and isinstance(query_pil, Image.Image):
+        ocr_crop = query_pil.info.get("ocr_crop")
+        if ocr_crop is not None:
+            cand_src = _to_rgb_f32_premult_black(ocr_crop)
+            if cand_src is not None and cand_src.shape[0] >= 8 and cand_src.shape[1] >= 8:
+                q_src = cand_src
+    if q_src is None:
+        q_src = _to_rgb_f32_premult_black(query_pil)
     if q_src is None or q_src.shape[0] < 8 or q_src.shape[1] < 8:
         return [_neutral_entry(str(c.get("id", "")), 0.0) for c in candidates]
 
@@ -722,6 +776,15 @@ def verify_candidates(
 
     if valid_mass < min_mass:
         return [_neutral_entry(str(c.get("id", "")), valid_mass) for c in candidates]
+
+    ax0, ay0, ax1, ay1 = _box_coords(art_box, work_w, work_h)
+    wq_non_art: np.ndarray | None = None
+    non_art_int_area = 1.0
+    if same_art:
+        non_art_mask = np.ones((work_h, work_w), dtype=np.float32)
+        non_art_mask[ay0:ay1, ax0:ax1] = 0.0
+        wq_non_art = wq * non_art_mask
+        non_art_int_area = float(max(1.0, float(non_art_mask[iy0:iy1, ix0:ix1].sum())))
 
     qn = _standardize_global(qf, w_int)
     # Pre-multiply query maps by glare weights once for fast shift search
@@ -767,7 +830,6 @@ def verify_candidates(
         shifts.append((dx, dy))
 
         art_s, _ = _score_zone(qf, rf, wq, art_box, dx, dy, tau, min_mass, use_cauchy=True, use_chroma=True)
-        int_s, _ = _score_zone(qf, rf, wq, interior_box, dx, dy, tau, min_mass, use_cauchy=True, use_chroma=True)
 
         def _best_band(box: list[float]) -> float:
             best_v = -1.0
@@ -789,7 +851,25 @@ def verify_candidates(
         ftr_r = _best_band(footer_right_box)
         ftr_s = 0.40 * ftr_full + 0.30 * ftr_l + 0.30 * ftr_r
 
-        abs_score = 0.36 * art_s + 0.24 * int_s + 0.20 * band_s + 0.20 * ftr_s
+        if same_art:
+            assert wq_non_art is not None
+            non_art_int_s, _ = _score_zone(
+                qf,
+                rf,
+                wq_non_art,
+                interior_box,
+                dx,
+                dy,
+                tau,
+                min_mass,
+                use_cauchy=True,
+                use_chroma=True,
+                valid_area=non_art_int_area,
+            )
+            abs_score = non_art_int_s
+        else:
+            int_s, _ = _score_zone(qf, rf, wq, interior_box, dx, dy, tau, min_mass, use_cauchy=True, use_chroma=True)
+            abs_score = 0.36 * art_s + 0.24 * int_s + 0.20 * band_s + 0.20 * ftr_s
         abs_scores.append(abs_score)
         results.append(
             {
@@ -836,6 +916,7 @@ def verify_candidates(
         ]
 
         adv_sum = {i: 0.0 for i in valid_idxs}
+        adv_min = {i: math.inf for i in valid_idxs}
         adv_cnt = {i: 0.0 for i in valid_idxs}
         tau_s = max(tau * 3.0, 1e-4)
         tau_s2 = np.float32(tau_s * tau_s)
@@ -859,6 +940,17 @@ def verify_candidates(
 
                 soft_m = d2 / (d2 + tau_s2)
                 w_ij = base_w * (soft_m * soft_m)
+
+                # CardCorpus holo-art masking: zero out artBox when foil/art diffs dominate
+                if same_art:
+                    bw_art = base_w[ay0:ay1, ax0:ax1]
+                    valid_art = bw_art > 0.0
+                    n_art_valid = int(valid_art.sum())
+                    if n_art_valid > 0:
+                        diff_art = int((soft_m[ay0:ay1, ax0:ax1][valid_art] > 0.5).sum())
+                        if (diff_art / float(n_art_valid)) >= art_keep_thr:
+                            w_ij[ay0:ay1, ax0:ax1] = 0.0
+
                 wsum_ij = float(w_ij.sum())
                 if wsum_ij / total_area < min_mass:
                     continue
@@ -885,14 +977,20 @@ def verify_candidates(
                 margin = 0.55 * m_cauchy + 0.45 * m_ncc
                 adv_sum[i] += margin
                 adv_sum[j] -= margin
+                if margin < adv_min[i]:
+                    adv_min[i] = margin
+                if -margin < adv_min[j]:
+                    adv_min[j] = -margin
                 adv_cnt[i] += 1.0
                 adv_cnt[j] += 1.0
 
+        pair_weight = 0.18 if same_art else 0.28
+        abs_weight = 1.0 - pair_weight
         for i in valid_idxs:
             if adv_cnt[i] > 0.0:
-                avg_adv = adv_sum[i] / adv_cnt[i]
-                diff_score = 0.5 + 0.5 * math.tanh(avg_adv * 2.5)
-                results[i]["score"] = max(0.0, min(1.0, 0.72 * abs_scores[i] + 0.28 * diff_score))
+                agg_adv = adv_min[i] if same_art else (adv_sum[i] / adv_cnt[i])
+                diff_score = 0.5 + 0.5 * math.tanh(agg_adv * 2.5)
+                results[i]["score"] = max(0.0, min(1.0, abs_weight * abs_scores[i] + pair_weight * diff_score))
 
     for r in results:
         r["score"] = round(float(r["score"]), 6)

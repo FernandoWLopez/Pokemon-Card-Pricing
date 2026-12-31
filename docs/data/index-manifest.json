@@ -77,13 +77,15 @@
     "embeddings": "data/embeddings-int8.bin.gz",
     "embeddingsBlur": "data/embeddings-blur-int8.bin.gz",
     "spatialLayout": "data/spatial-layout-int8.bin.gz",
-    "phash": "data/phash-index.bin.gz"
+    "phash": "data/phash-index.bin.gz",
+    "numberReader": "data/number-reader-i8.onnx.gz"
   },
   "sizesBytes": {
     "meta": 299565,
     "embeddings": 5641505,
     "embeddingsBlur": 5637807,
     "spatialLayout": 5058158,
-    "phash": 582110
+    "phash": 582110,
+    "numberReader": 860728
   }
 }

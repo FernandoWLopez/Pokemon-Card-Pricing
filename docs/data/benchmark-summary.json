@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31T05:38:35Z",
+  "updatedAt": "2026-12-31T08:30:09Z",
   "rounds": [
     {
       "round": 1,
@@ -1468,6 +1468,270 @@
         "multiCardRecall": 1.0,
         "multiCardPrecision": 1.0
       }
+    },
+    {
+      "round": 12,
+      "label": "V4 Round 12 \u2014 Shipped Heavyweight V4 (fusion_config v6.0.0)",
+      "changes": "Principled V4 tuning after Round 11 ablation: OCR-verified alt_crops quad rescue (unlockOcrNameMin=0.55, maxOrig=0.25, minZ=3.5, maxZDrop=1.35, blind z-only disabled); smart-gated CardCorpus CRNN (balanced, freeRead votes>=5 w=0.18 freeVisualGap=0.15, same-species visual-gated CTC fit numfitGate=-6.5 abstainMargin=0.8 w=0.12 fitVisualGap=0.08); 2-mode glare-masked verifier (sameArtworkMode=True w=0.24 minMargin=0.12 with fallback to general V3 verifier on abstain); set-gated vintage marks (WOTC 1st Ed & e-Card reverse); 100% Python+JS dual-parity (fusion_config v6.0.0)",
+      "v2": {
+        "bucketFilter": "all",
+        "ringAlignedParamSupported": true,
+        "real_wild_all": {
+          "total": 256,
+          "top1": 236,
+          "top3": 248,
+          "top5": 249,
+          "top1Rate": 0.9219,
+          "top3Rate": 0.9688,
+          "serialExact": 236,
+          "medianLatencyMs": 1376.51
+        },
+        "real_wild_sharp": {
+          "total": 81,
+          "top1": 74,
+          "top3": 78,
+          "top1Rate": 0.9136
+        },
+        "real_wild_blurry_hard": {
+          "total": 175,
+          "top1": 162,
+          "top3": 170,
+          "top1Rate": 0.9257
+        },
+        "webcam_blur_gauntlet": {
+          "total": 100,
+          "top1": 99,
+          "top3": 100,
+          "top5": 100,
+          "top1Rate": 0.99,
+          "top3Rate": 1.0,
+          "medianLatencyMs": 1477.87,
+          "bySubBucket": {
+            "webcam_320p": {
+              "total": 25,
+              "top1": 25,
+              "top3": 25,
+              "top5": 25,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "defocus_r4": {
+              "total": 20,
+              "top1": 20,
+              "top3": 20,
+              "top5": 20,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "defocus_r6": {
+              "total": 15,
+              "top1": 15,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "motion_blur": {
+              "total": 15,
+              "top1": 14,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 0.9333,
+              "top3Rate": 1.0
+            },
+            "bad_framing_glare": {
+              "total": 10,
+              "top1": 10,
+              "top3": 10,
+              "top5": 10,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "look_alike_blur": {
+              "total": 15,
+              "top1": 15,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            }
+          },
+          "byRingAligned": {
+            "true": {
+              "total": 21,
+              "top1": 21,
+              "top3": 21,
+              "top1Rate": 1.0
+            },
+            "false": {
+              "total": 79,
+              "top1": 78,
+              "top3": 79,
+              "top1Rate": 0.9873
+            }
+          }
+        },
+        "look_alike_traps": {
+          "v1_synthetic_look_alike": {
+            "total": 22,
+            "top1": 22,
+            "top3": 22,
+            "serialExact": 22,
+            "warningCount": 19,
+            "warningRecall": 0.8636
+          },
+          "gauntlet_look_alike_blur": {
+            "total": 15,
+            "top1": 15,
+            "top3": 15,
+            "serialExact": 15,
+            "warningCount": 14,
+            "warningRecall": 0.9333
+          },
+          "combined": {
+            "total": 37,
+            "top1": 37,
+            "top3": 37,
+            "serialExact": 37,
+            "warningCount": 33,
+            "warningRecall": 0.8919
+          }
+        },
+        "multi_card": {
+          "real_wild": {
+            "multiCardImages": 9,
+            "expectedTotal": 51,
+            "detectedTotal": 51,
+            "matchedTotal": 48,
+            "recall": 0.9412,
+            "precision": 0.9412,
+            "top1AmongDetected": 0.9412
+          },
+          "synthetic_stress": {
+            "multiCardImages": 10,
+            "expectedTotal": 30,
+            "detectedTotal": 30,
+            "matchedTotal": 30,
+            "recall": 1.0,
+            "precision": 1.0,
+            "top1AmongDetected": 1.0
+          }
+        }
+      },
+      "real_wild": {
+        "total": 256,
+        "top1": 236,
+        "top3": 248,
+        "top5": 249,
+        "serialExact": 236,
+        "medianLatencyMs": 1376.51,
+        "multiCardImages": 9,
+        "multiCardExpectedTotal": 51,
+        "multiCardMatchedTotal": 48,
+        "multiCardRecall": 0.9412,
+        "multiCardPrecision": 0.9412,
+        "byTag": {
+          "binder": {
+            "total": 28,
+            "top1": 25,
+            "top3": 27,
+            "top5": 27,
+            "top1Rate": 0.8929,
+            "top3Rate": 0.9643
+          },
+          "blurry": {
+            "total": 15,
+            "top1": 10,
+            "top3": 12,
+            "top5": 12,
+            "top1Rate": 0.6667,
+            "top3Rate": 0.8
+          },
+          "cluttered_bg": {
+            "total": 92,
+            "top1": 81,
+            "top3": 87,
+            "top5": 87,
+            "top1Rate": 0.8804,
+            "top3Rate": 0.9457
+          },
+          "dark": {
+            "total": 165,
+            "top1": 155,
+            "top3": 161,
+            "top5": 162,
+            "top1Rate": 0.9394,
+            "top3Rate": 0.9758
+          },
+          "glare": {
+            "total": 162,
+            "top1": 151,
+            "top3": 156,
+            "top5": 157,
+            "top1Rate": 0.9321,
+            "top3Rate": 0.963
+          },
+          "hand_held": {
+            "total": 15,
+            "top1": 11,
+            "top3": 12,
+            "top5": 12,
+            "top1Rate": 0.7333,
+            "top3Rate": 0.8
+          },
+          "holo_foil": {
+            "total": 189,
+            "top1": 174,
+            "top3": 182,
+            "top5": 183,
+            "top1Rate": 0.9206,
+            "top3Rate": 0.963
+          },
+          "low_res": {
+            "total": 18,
+            "top1": 13,
+            "top3": 15,
+            "top5": 15,
+            "top1Rate": 0.7222,
+            "top3Rate": 0.8333
+          },
+          "promo_or_reprint": {
+            "total": 21,
+            "top1": 20,
+            "top3": 20,
+            "top5": 21,
+            "top1Rate": 0.9524,
+            "top3Rate": 0.9524
+          },
+          "sleeved": {
+            "total": 122,
+            "top1": 107,
+            "top3": 116,
+            "top5": 117,
+            "top1Rate": 0.877,
+            "top3Rate": 0.9508
+          },
+          "tilted": {
+            "total": 42,
+            "top1": 37,
+            "top3": 39,
+            "top5": 39,
+            "top1Rate": 0.881,
+            "top3Rate": 0.9286
+          }
+        }
+      },
+      "synthetic_stress": {
+        "total": 50,
+        "top1": 50,
+        "top3": 50,
+        "top5": 50,
+        "lookAlikeTotal": 22,
+        "lookAlikeTop1": 22,
+        "lookAlikeWarningRecall": 0.8636,
+        "multiCardRecall": 1.0,
+        "multiCardPrecision": 1.0
+      }
     }
   ],
   "notes": [
@@ -1476,6 +1740,6 @@
     "real_wild, synthetic_stress, and webcam_blur_gauntlet buckets are strictly separated; synthetic distortions are never mixed into real-world metrics.",
     "All denominators are raw and unfiltered; multi_card reports real_wild and synthetic_stress separately.",
     "Zero train/test leakage enforced via deterministic hash split + benchmarks/held_out_ids.json.",
-    "Round 8 sharp-weight ablation (v2_round_8.json) tied singles/gauntlet (95.0%) but dropped real_wild multi_card from 90.2% to 84.3%, so shipped engine uses Round 7 (fusion_config v4.1.0 + 188 KB contrastive adapter)."
+    "Round 8 sharp-weight ablation (v2_round_8.json) dropped real_wild multi_card from 90.2% to 84.3% and was rejected; V3 shipped Round 10 (fusion_config v5.0.0, rank-256 adapter + confidence-gated verifier); Heavyweight V4 ships Round 12 (fusion_config v6.0.0: OCR-verified alt_crops rescue, smart-gated CardCorpus CRNN, 2-mode glare-masked verifier with sameArtworkMinMargin=0.12, and set-gated vintage marks)."
   ]
 }

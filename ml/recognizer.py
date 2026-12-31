@@ -44,8 +44,11 @@ from ml.build_index import (
     preprocess_for_dinov2,
 )
 from ml.enhance import enhance_for_recognition, measure_image_quality
+from ml.marks import detect_card_marks
+from ml.number_reader import get_number_reader, read_card_number_and_fit
 from ml.ocr import (
     normalize_alnum,
+    parse_serial_text,
     run_card_ocr,
     score_ocr_name,
     score_ocr_serial,
@@ -330,12 +333,14 @@ class CardRecognizer:
             assume_single_card=assume_single_card,
             ring_aligned=ring_aligned,
         )
-        # Attach ring_crop fallback onto crop.info so callers passing only crop_pil benefit seamlessly
+        # Attach ring_crop / alt_crops fallback onto crop.info so callers passing only crop_pil benefit seamlessly
         for det in detections:
             crop = det.get("crop")
             if isinstance(crop, Image.Image):
                 if isinstance(det.get("ring_crop"), Image.Image):
                     crop.info["ring_crop"] = det["ring_crop"]
+                if det.get("alt_crops"):
+                    crop.info["alt_crops"] = det["alt_crops"]
                 if "confidence" in det:
                     crop.info["quad_confidence"] = det["confidence"]
                 if "source" in det:
@@ -502,6 +507,7 @@ class CardRecognizer:
         force_phash_only: bool,
         exclude_pocket: bool,
         quality_metrics: dict[str, Any] | None = None,
+        return_context: bool = False,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         v2 = self.config.get("v2", {})
@@ -714,7 +720,7 @@ class CardRecognizer:
         t_rank_ms = (time.perf_counter() - t_rank0) * 1000.0
         t_total_ms = (time.perf_counter() - t0) * 1000.0
 
-        return {
+        out: dict[str, Any] = {
             "candidates": candidates,
             "lookAlikeWarning": look_alike_warning,
             "lookAlikeReason": look_alike_reason,
@@ -734,6 +740,29 @@ class CardRecognizer:
                 "rank": round(t_rank_ms, 2),
             },
         }
+        if return_context:
+            out["_ctx"] = {
+                "visual_scores": visual_scores,
+                "z_vis": z_vis,
+                "s_sharp": s_sharp,
+                "s_blur": s_blur,
+                "s_spatial": s_spatial,
+                "phash_scores": phash_scores,
+                "color_scores": color_scores,
+                "max_vis": max_vis,
+                "w_vis": w_vis,
+                "w_ph": w_ph,
+                "w_col": w_col,
+                "w_on": w_on,
+                "w_os": w_os,
+                "full_gap": full_gap,
+                "decay_span": decay_span,
+                "min_gate": min_gate,
+                "has_name": has_name,
+                "cleaned_name": cleaned_name,
+                "ocr_full": ocr_full,
+            }
+        return out
 
     def _compute_look_alike(
         self,
@@ -829,6 +858,83 @@ class CardRecognizer:
                 float(primary["timingsMs"].get(key, 0.0)) + float(secondary["timingsMs"].get(key, 0.0)), 2
             )
 
+    @staticmethod
+    def _normalize_free_read(free_read: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not isinstance(free_read, dict):
+            return None
+        text = str(free_read.get("text") or "").strip()
+        if text:
+            parsed = parse_serial_text(text)
+            if parsed.get("normalizedSerial"):
+                return parsed
+        n_val = free_read.get("n")
+        d_val = free_read.get("d")
+        if isinstance(n_val, int) and isinstance(d_val, int) and n_val >= 1 and d_val >= 10:
+            return {
+                "rawSerial": f"{n_val}/{d_val}",
+                "normalizedSerial": f"{n_val}/{d_val}",
+                "localPart": str(n_val),
+                "promoSetHint": None,
+                "setTotal": d_val,
+            }
+        return None
+
+    @staticmethod
+    def _has_same_species_pair(cands: list[dict[str, Any]]) -> bool:
+        seen: set[str] = set()
+        for c in cands:
+            b = base_pokemon_name(c.get("name", ""))
+            if not b:
+                continue
+            if b in seen:
+                return True
+            seen.add(b)
+        return False
+
+    def _build_candidate_from_ctx(self, idx: int, ctx: dict[str, Any]) -> dict[str, Any]:
+        row = self.meta[idx]
+        vis_s = float(ctx["visual_scores"][idx])
+        ph_s = float(ctx["phash_scores"][idx])
+        col_s = float(ctx["color_scores"][idx])
+        ocr_full = ctx["ocr_full"]
+        has_name = bool(ctx["has_name"])
+        has_serial = bool(ocr_full.get("normalizedSerial"))
+        name_s = score_ocr_name(ctx["cleaned_name"], row[1]) if has_name else 0.0
+        ser_s = score_ocr_serial(ocr_full, row[2], row[3], row[5]) if has_serial else 0.0
+        vgap = max(0.0, float(ctx["max_vis"]) - vis_s)
+        ocr_gate = (
+            1.0
+            if vgap <= float(ctx["full_gap"])
+            else max(float(ctx["min_gate"]), 1.0 - (vgap - float(ctx["full_gap"])) / max(1e-6, float(ctx["decay_span"])))
+        )
+        final_score = (
+            float(ctx["w_vis"]) * vis_s
+            + float(ctx["w_ph"]) * ph_s
+            + float(ctx["w_col"]) * col_s
+            + ocr_gate * (float(ctx["w_on"]) * name_s + float(ctx["w_os"]) * ser_s)
+        )
+        return {
+            "id": row[0],
+            "name": row[1],
+            "localId": row[2],
+            "setId": row[3],
+            "setName": row[4],
+            "setOfficial": row[5],
+            "imageBase": row[6],
+            "score": round(float(final_score), 5),
+            "signals": {
+                "visual": round(vis_s, 5),
+                "sharp": round(float(max(0.0, min(1.0, ctx["s_sharp"][idx]))), 5),
+                "blur": round(float(max(0.0, min(1.0, ctx["s_blur"][idx]))), 5),
+                "spatial": round(float(max(0.0, min(1.0, ctx["s_spatial"][idx]))), 5),
+                "zVisual": round(float(ctx["z_vis"][idx]), 4),
+                "phash": round(ph_s, 5),
+                "color": round(col_s, 5),
+                "ocrName": round(name_s, 5),
+                "ocrSerial": round(ser_s, 5),
+            },
+        }
+
     def identify_card(
         self,
         crop_pil: Image.Image,
@@ -842,8 +948,11 @@ class CardRecognizer:
         include_pocket: bool | None = None,
         quality_metrics: dict[str, Any] | None = None,
         ring_crop: Image.Image | None = None,
+        alt_crops: list[Image.Image] | None = None,
+        use_number_reader: bool = True,
+        use_marks: bool = True,
     ) -> dict[str, Any]:
-        """Identify a single straightened ~245x342 card crop (V3: multi-domain + 90/180/270 + Top-5 verifier)."""
+        """Identify a single straightened ~245x342 card crop (V4: alt-crop rescue + CRNN + 2-mode verifier + marks)."""
         k = int(top_k or self.config["retrieval"]["defaultTopK"])
         exclude_pocket = (
             (not include_pocket)
@@ -851,15 +960,22 @@ class CardRecognizer:
             else bool(self.config.get("excludePocketByDefault", True))
         )
         v2 = self.config.get("v2", {})
+        nr_cfg = self.config.get("numberReader", {})
+        ver_cfg = self.config.get("verifier", {})
+
+        nr_max_cands = max(2, int(nr_cfg.get("maxCandidates", 8)))
+        sa_pool_size = max(2, int(ver_cfg.get("sameArtworkPoolSize", 6)))
+        internal_k = max(k, nr_max_cands, sa_pool_size, 12)
 
         winning_crop: Image.Image = crop_pil
         res = self._rank_once(
             crop_pil,
-            top_k=k,
+            top_k=internal_k,
             use_ocr=use_ocr,
             force_phash_only=force_phash_only,
             exclude_pocket=exclude_pocket,
             quality_metrics=quality_metrics,
+            return_context=True,
         )
         best_z_0_180 = float(res["candidates"][0]["signals"].get("zVisual", 0.0)) if res["candidates"] else 0.0
 
@@ -876,10 +992,11 @@ class CardRecognizer:
             ):
                 res_ring = self._rank_once(
                     alt_ring,
-                    top_k=k,
+                    top_k=internal_k,
                     use_ocr=use_ocr,
                     force_phash_only=force_phash_only,
                     exclude_pocket=exclude_pocket,
+                    return_context=True,
                 )
                 if res_ring["candidates"]:
                     r0 = res_ring["candidates"][0]
@@ -899,6 +1016,75 @@ class CardRecognizer:
                         best_z_0_180 = max(best_z_0_180, z_ring)
                     else:
                         self._merge_timings(res_ring, res)
+
+        # V4 alt_crops Quad Rescue (center-card 0.80 & full-card 0.04) on non-ring low-conf/coarse/tiny/fallback
+        quad_rescue_meta: dict[str, Any] = {"tried": False, "swapped": False, "source": None}
+        alts = alt_crops
+        if alts is None and hasattr(crop_pil, "info") and isinstance(crop_pil.info.get("alt_crops"), list):
+            alts = crop_pil.info["alt_crops"]
+        if alts and not force_phash_only and res["candidates"]:
+            sig0 = res["candidates"][0]["signals"]
+            prim_z = float(sig0.get("zVisual", 0.0))
+            prim_vis = float(sig0.get("visual", 0.0))
+            alt_trig_z = float(v2.get("altCropTriggerZBelow", 4.8))
+            alt_trig_vis = float(v2.get("altCropTriggerVisBelow", 0.72))
+            if (prim_z < alt_trig_z or prim_vis < alt_trig_vis) and float(sig0.get("ocrSerial", 0.0)) == 0.0:
+                quad_rescue_meta["tried"] = True
+                alt_win_margin = float(v2.get("altCropWinMarginZ", 99.0))
+                alt_unlock_name_min = float(v2.get("altCropUnlockOcrNameMin", 0.55))
+                alt_unlock_name_max_orig = float(v2.get("altCropUnlockOcrNameMaxOrig", 0.25))
+                alt_unlock_name_zdrop = float(v2.get("altCropUnlockOcrMaxZDrop", 1.35))
+                alt_unlock_min_z = float(v2.get("altCropUnlockMinZ", 3.5))
+                orig0 = res["candidates"][0]
+                best_alt_res: dict[str, Any] | None = None
+                best_alt_crop: Image.Image | None = None
+                best_alt_src: str | None = None
+                best_alt_key: tuple[int, float] = (-1, -1e9)
+                for alt_img in alts:
+                    if not isinstance(alt_img, Image.Image):
+                        continue
+                    res_alt = self._rank_once(
+                        alt_img,
+                        top_k=internal_k,
+                        use_ocr=use_ocr,
+                        force_phash_only=force_phash_only,
+                        exclude_pocket=exclude_pocket,
+                        return_context=True,
+                    )
+                    self._merge_timings(res_alt, res)
+                    if not res_alt["candidates"]:
+                        continue
+                    a0 = res_alt["candidates"][0]
+                    z_alt = float(a0["signals"].get("zVisual", 0.0))
+                    best_z_0_180 = max(best_z_0_180, z_alt)
+                    alt_unlocked_ser = (
+                        float(a0["signals"].get("ocrSerial", 0.0)) >= 0.75
+                        and float(orig0["signals"].get("ocrSerial", 0.0)) < 0.50
+                        and z_alt >= prim_z - 0.15
+                    )
+                    alt_unlocked_name = (
+                        alt_unlock_name_min > 0.0
+                        and float(a0["signals"].get("ocrName", 0.0)) >= alt_unlock_name_min
+                        and float(orig0["signals"].get("ocrName", 0.0)) < alt_unlock_name_max_orig
+                        and z_alt >= alt_unlock_min_z
+                        and z_alt >= prim_z - alt_unlock_name_zdrop
+                    )
+                    alt_wins_z = z_alt >= prim_z + alt_win_margin
+                    if alt_wins_z or alt_unlocked_ser or alt_unlocked_name:
+                        # Prefer serial unlock > strong z win > name unlock, tie-broken by z_alt
+                        prio = 3 if alt_unlocked_ser else (2 if alt_wins_z else 1)
+                        key = (prio, z_alt)
+                        if key > best_alt_key:
+                            best_alt_key = key
+                            best_alt_res = res_alt
+                            best_alt_crop = alt_img
+                            best_alt_src = str(alt_img.info.get("alt_source", "alt"))
+                if best_alt_res is not None and best_alt_crop is not None:
+                    best_alt_res["timingsMs"] = dict(res["timingsMs"])
+                    res = best_alt_res
+                    winning_crop = best_alt_crop
+                    quad_rescue_meta["swapped"] = True
+                    quad_rescue_meta["source"] = best_alt_src
 
         # Automatic 180-degree flip check using apples-to-apples orientation scoring (0.80*visual + 0.20*phash)
         if allow_180_flip and not force_phash_only and res["candidates"]:
@@ -931,10 +1117,11 @@ class CardRecognizer:
                     flipped.info["ocr_crop"] = winning_crop.info["ocr_crop"].rotate(180)
                 res_flip = self._rank_once(
                     flipped,
-                    top_k=k,
+                    top_k=internal_k,
                     use_ocr=use_ocr,
                     force_phash_only=force_phash_only,
                     exclude_pocket=exclude_pocket,
+                    return_context=True,
                 )
                 if res_flip["candidates"]:
                     f0 = res_flip["candidates"][0]
@@ -984,10 +1171,11 @@ class CardRecognizer:
                         rot_crop.info["ocr_crop"] = winning_crop.info["ocr_crop"].rotate(deg, expand=True)
                     res_rot = self._rank_once(
                         rot_crop,
-                        top_k=k,
+                        top_k=internal_k,
                         use_ocr=use_ocr,
                         force_phash_only=force_phash_only,
                         exclude_pocket=exclude_pocket,
+                        return_context=True,
                     )
                     self._merge_timings(res_rot, res)
                     if res_rot["candidates"]:
@@ -1001,8 +1189,163 @@ class CardRecognizer:
                     res = best_side_res
                     winning_crop = best_side_crop
 
-        # CardCorpus-inspired glare-masked Top-5 visual verifier (smart-gated, zero-cost on easy/high-SNR/OCR wins)
-        ver_cfg = self.config.get("verifier", {})
+        rank_ctx = res.pop("_ctx", None)
+
+        # V4 Smart-Gated Neural Collector Number CRNN (CardCorpus INT8 ONNX)
+        nr_enabled = bool(nr_cfg.get("enabled", True)) and bool(use_number_reader)
+        nr_grid = str(nr_cfg.get("grid", "balanced"))
+        nr_trig_gap = float(nr_cfg.get("triggerScoreGap", 0.12))
+        nr_trig_vis = float(nr_cfg.get("triggerVisualBelow", 0.80))
+        nr_votes_gate = int(nr_cfg.get("votesGate", 5))
+        nr_numfit_gate = float(nr_cfg.get("numfitGate", -6.5))
+        nr_numfit_scale = max(1e-4, float(nr_cfg.get("numfitScale", 5.0)))
+        nr_abstain_votes = int(nr_cfg.get("abstainVotes", 10))
+        nr_abstain_margin = float(nr_cfg.get("abstainMargin", 0.8))
+        nr_fit_same_species = bool(nr_cfg.get("fitSameSpeciesOnly", True))
+        nr_fit_vis_gap = float(nr_cfg.get("fitVisualGap", 0.08))
+        nr_fit_weight = float(nr_cfg.get("fitWeight", 0.12))
+        nr_free_weight = float(nr_cfg.get("freeWeight", 0.18))
+        nr_free_vis_gap = float(nr_cfg.get("freeVisualGap", 0.15))
+
+        nr_meta: dict[str, Any] = {
+            "ran": False,
+            "grid": nr_grid,
+            "freeRead": None,
+            "appliedFit": False,
+            "appliedFree": False,
+            "bestLl": None,
+            "margin": None,
+        }
+        cands = res.get("candidates") or []
+        if nr_enabled and use_ocr and not force_phash_only and len(cands) >= 2:
+            c0 = cands[0]
+            c1 = cands[1]
+            vis0 = float(c0["signals"].get("visual", 0.0))
+            clear_ocr_top = (
+                float(c0["signals"].get("ocrSerial", 0.0)) >= 0.95
+                and float(c1["signals"].get("ocrSerial", 0.0)) < 0.50
+            )
+            nr_targets = cands[:nr_max_cands]
+            should_run_nr = (not clear_ocr_top) and (
+                bool(res.get("lookAlikeWarning"))
+                or (float(c0["score"]) - float(c1["score"])) <= nr_trig_gap
+                or vis0 < nr_trig_vis
+                or self._has_same_species_pair(nr_targets)
+            )
+            if should_run_nr:
+                try:
+                    reader = get_number_reader()
+                except Exception:
+                    reader = None
+                if reader is not None:
+                    t_nr0 = time.perf_counter()
+                    try:
+                        nr_res = read_card_number_and_fit(winning_crop, candidates=nr_targets, grid=nr_grid)
+                    except Exception:
+                        nr_res = {"ok": False, "freeRead": None, "fit": {}}
+                    nr_ms = (time.perf_counter() - t_nr0) * 1000.0
+                    res["timingsMs"]["numberReader"] = round(nr_ms, 2)
+                    res["timingsMs"]["total"] = round(float(res["timingsMs"].get("total", 0.0)) + nr_ms, 2)
+
+                    if nr_res.get("ok"):
+                        old_top1_id = c0["id"]
+                        free_read = nr_res.get("freeRead")
+                        fit_map = nr_res.get("fit") or {}
+                        nr_meta["ran"] = True
+                        nr_meta["freeRead"] = free_read
+                        votes = int(free_read.get("votes", 0)) if isinstance(free_read, dict) else 0
+
+                        # Free-read shortlist rescue + crnnFree boost (guarded by votesGate & freeVisualGap)
+                        if nr_free_weight > 0.0 and votes >= nr_votes_gate:
+                            ocr_free = self._normalize_free_read(free_read)
+                            if ocr_free and ocr_free.get("normalizedSerial"):
+                                max_vis = float(rank_ctx["max_vis"]) if rank_ctx else vis0
+                                free_floor = max_vis - nr_free_vis_gap
+                                if rank_ctx is not None:
+                                    present_ids = {c["id"] for c in cands}
+                                    for ridx in self._get_ocr_rescue_indices(ocr_free, exclude_pocket=exclude_pocket):
+                                        rcid = self.meta[ridx][0]
+                                        if rcid in present_ids:
+                                            continue
+                                        if float(rank_ctx["visual_scores"][ridx]) >= free_floor:
+                                            cands.append(self._build_candidate_from_ctx(ridx, rank_ctx))
+                                            present_ids.add(rcid)
+                                free_hit_any = False
+                                for c in cands:
+                                    if float(c["signals"].get("visual", 0.0)) < free_floor:
+                                        continue
+                                    f_sc = float(score_ocr_serial(ocr_free, c["localId"], c["setId"], c["setOfficial"]))
+                                    if f_sc > 0.0:
+                                        c["signals"]["crnnFree"] = round(f_sc, 5)
+                                        c["score"] = round((1.0 - nr_free_weight) * float(c["score"]) + nr_free_weight * f_sc, 5)
+                                        free_hit_any = True
+                                    else:
+                                        c["signals"]["crnnFree"] = 0.0
+                                        c["score"] = round((1.0 - nr_free_weight) * float(c["score"]), 5)
+                                if free_hit_any:
+                                    nr_meta["appliedFree"] = True
+                                    cands.sort(key=lambda x: x["score"], reverse=True)
+                                    nr_targets = cands[:nr_max_cands]
+                                else:
+                                    # Revert free-weight scaling if zero candidates matched
+                                    for c in cands:
+                                        if "crnnFree" in c["signals"]:
+                                            c["score"] = round(float(c["score"]) / max(1e-6, 1.0 - nr_free_weight), 5)
+                                            del c["signals"]["crnnFree"]
+
+                        # Constrained CTC fit() fusion (strictly same-species + visual-gated + abstain-guarded)
+                        if nr_fit_weight > 0.0 and len(fit_map) >= 2:
+                            top_c = cands[0]
+                            top_base = base_pokemon_name(top_c.get("name", ""))
+                            top_vis = float(top_c["signals"].get("visual", 0.0))
+                            fit_slots: list[tuple[int, dict[str, Any]]] = []
+                            for si, c in enumerate(nr_targets):
+                                if c["id"] not in fit_map:
+                                    continue
+                                if nr_fit_same_species and (not top_base or base_pokemon_name(c.get("name", "")) != top_base):
+                                    continue
+                                if si > 0 and (top_vis - float(c["signals"].get("visual", 0.0))) > nr_fit_vis_gap:
+                                    continue
+                                fit_slots.append((si, c))
+                            if len(fit_slots) >= 2 and fit_slots[0][0] == 0:
+                                fit_vals = sorted((float(fit_map[c["id"]]) for _, c in fit_slots), reverse=True)
+                                best_ll = fit_vals[0]
+                                second_ll = fit_vals[1]
+                                margin = best_ll - second_ll
+                                nr_meta["bestLl"] = round(best_ll, 3)
+                                nr_meta["margin"] = round(margin, 3)
+                                abstain = votes < nr_abstain_votes and margin < nr_abstain_margin
+                                if best_ll >= nr_numfit_gate and not abstain:
+                                    fit_slot_indices = [si for si, _ in fit_slots]
+                                    fit_cands = [c for _, c in fit_slots]
+                                    for c in fit_cands:
+                                        ll_i = float(fit_map[c["id"]])
+                                        cf = math.exp(max(-20.0, min(0.0, (ll_i - best_ll) / nr_numfit_scale)))
+                                        c["signals"]["crnnFit"] = round(cf, 5)
+                                        c["score"] = round((1.0 - nr_fit_weight) * float(c["score"]) + nr_fit_weight * cf, 5)
+                                    fit_cands.sort(key=lambda x: x["score"], reverse=True)
+                                    for si, updated_c in zip(fit_slot_indices, fit_cands):
+                                        cands[si] = updated_c
+                                    res["candidates"] = cands
+                                    nr_meta["appliedFit"] = True
+
+                        if nr_meta["appliedFree"] and not nr_meta["appliedFit"]:
+                            res["candidates"] = cands
+
+                        if (nr_meta["appliedFit"] or nr_meta["appliedFree"]) and res["candidates"][0]["id"] != old_top1_id:
+                            la_warn, la_reason = self._compute_look_alike(
+                                res["candidates"], res.get("ocr") or {}, force_phash_only=force_phash_only
+                            )
+                            if la_warn:
+                                res["lookAlikeWarning"] = True
+                                res["lookAlikeReason"] = la_reason
+
+        res["numberReader"] = nr_meta
+        res["quadRescue"] = quad_rescue_meta
+
+        # Two-Mode Glare-Masked Visual Verifier:
+        #   Mode A: Same-Species Reprint (sameArtworkMode=True, 160x224, maxShift=3, runs EVEN when vis0 >= 0.78!)
+        #   Mode B: General V3 Top-5 glare-masked verifier (sameArtworkMode=False, vis0 < 0.78)
         ver_enabled = bool(ver_cfg.get("enabled", True)) and bool(use_verifier)
         ver_weight = float(ver_cfg.get("weight", 0.24))
         ver_max_prints = max(2, int(ver_cfg.get("maxPrints", 5)))
@@ -1013,18 +1356,148 @@ class CardRecognizer:
         ver_clear_ocr2 = float(ver_cfg.get("clearOcrSerialTop2Below", 0.50))
         ver_min_ok = max(2, int(ver_cfg.get("minOkCandidates", 2)))
 
-        verifier_meta: dict[str, Any] = {"ran": False, "weight": 0.0, "countOk": 0}
+        sa_enabled = bool(ver_cfg.get("sameArtworkEnabled", True))
+        sa_min_sibs = max(2, int(ver_cfg.get("sameArtworkMinSiblings", 2)))
+        sa_max_prints = max(2, int(ver_cfg.get("sameArtworkMaxPrints", 5)))
+        sa_score_gap = float(ver_cfg.get("sameArtworkScoreGap", 0.05))
+        sa_vis_gap = float(ver_cfg.get("sameArtworkVisualGap", 0.06))
+        sa_min_margin = float(ver_cfg.get("sameArtworkMinMargin", 0.12))
+        sa_fallback_gen = bool(ver_cfg.get("sameArtworkFallbackGeneral", True))
+        sa_crnn_sep = float(ver_cfg.get("sameArtworkCrnnFitSep", 0.35))
+        sa_weight = float(ver_cfg.get("sameArtworkWeight", 0.24))
+        sa_pool_size = max(2, int(ver_cfg.get("sameArtworkPoolSize", 6)))
+
+        verifier_meta: dict[str, Any] = {"ran": False, "mode": None, "weight": 0.0, "countOk": 0}
         cands = res.get("candidates") or []
-        if ver_enabled and not force_phash_only and len(cands) >= 2 and ver_weight > 0.0:
+        if ver_enabled and not force_phash_only and len(cands) >= 2:
             c0 = cands[0]
             c1 = cands[1]
             vis0 = float(c0["signals"].get("visual", 0.0))
-            clear_ocr_win = (
-                float(c0["signals"].get("ocrSerial", 0.0)) >= ver_clear_ocr1
-                and float(c1["signals"].get("ocrSerial", 0.0)) < ver_clear_ocr2
+            base0 = base_pokemon_name(c0.get("name", ""))
+            win_rgb = winning_crop.convert("RGB")
+            if win_rgb.size != (CANONICAL_W, CANONICAL_H):
+                win_ver_query = win_rgb.resize((CANONICAL_W, CANONICAL_H), Image.Resampling.BICUBIC)
+            else:
+                win_ver_query = win_rgb
+            if hasattr(winning_crop, "info") and isinstance(winning_crop.info.get("ocr_crop"), Image.Image):
+                win_ver_query.info["ocr_crop"] = winning_crop.info["ocr_crop"]
+
+            # Build same-species sibling slots strictly within cands[:sa_pool_size]
+            sibling_slots: list[tuple[int, dict[str, Any]]] = []
+            if sa_enabled and base0 and sa_weight > 0.0:
+                for slot_i, cand in enumerate(cands[:sa_pool_size]):
+                    if base_pokemon_name(cand.get("name", "")) != base0:
+                        continue
+                    s_diff = float(c0["score"]) - float(cand["score"])
+                    v_diff = vis0 - float(cand["signals"].get("visual", 0.0))
+                    if slot_i == 0 or s_diff <= sa_score_gap or v_diff <= sa_vis_gap:
+                        sibling_slots.append((slot_i, cand))
+
+            sa_clear_ocr = False
+            sa_clear_crnn = False
+            if len(sibling_slots) >= sa_min_sibs:
+                s0 = sibling_slots[0][1]
+                s1 = sibling_slots[1][1]
+                sa_clear_ocr = (
+                    (float(s0["signals"].get("ocrSerial", 0.0)) >= ver_clear_ocr1 and float(s1["signals"].get("ocrSerial", 0.0)) < ver_clear_ocr2)
+                    or (float(s0["signals"].get("crnnFree", 0.0)) >= 0.95 and float(s1["signals"].get("crnnFree", 0.0)) < 0.50)
+                )
+                sa_clear_crnn = bool(
+                    nr_meta["appliedFit"]
+                    and (float(s0["signals"].get("crnnFit", 0.0)) - float(s1["signals"].get("crnnFit", 0.0))) >= sa_crnn_sep
+                )
+
+            run_same_art = (
+                sa_enabled
+                and len(sibling_slots) >= sa_min_sibs
+                and sa_weight > 0.0
+                and (not sa_clear_ocr)
+                and (not sa_clear_crnn)
             )
-            should_verify = (
-                (not clear_ocr_win)
+            applied_same_art = False
+            if run_same_art:
+                t_ver0 = time.perf_counter()
+                active_slots = sibling_slots[:sa_max_prints]
+                slot_indices = [si for si, _ in active_slots]
+                ver_targets = [c for _, c in active_slots]
+                try:
+                    ver_results = verify_candidates(
+                        win_ver_query,
+                        ver_targets,
+                        ref_loader=verifier_ref_loader,
+                        config={"maxPrints": sa_max_prints, "sameArtworkMode": True},
+                    )
+                except Exception:
+                    ver_results = []
+                ver_ms = (time.perf_counter() - t_ver0) * 1000.0
+                res["timingsMs"]["verify"] = round(float(res["timingsMs"].get("verify", 0.0)) + ver_ms, 2)
+                res["timingsMs"]["total"] = round(float(res["timingsMs"].get("total", 0.0)) + ver_ms, 2)
+
+                ok_list = [v for v in ver_results if v.get("ok")]
+                count_ok = len(ok_list)
+                verifier_meta = {"ran": True, "mode": "same-artwork", "weight": 0.0, "countOk": count_ok}
+                if count_ok >= ver_min_ok:
+                    ver_by_id = {v["id"]: v for v in ver_results}
+                    if ver_by_id.get(ver_targets[0]["id"], {}).get("ok") and ver_by_id.get(ver_targets[1]["id"], {}).get("ok"):
+                        ok_scores = sorted((float(v["score"]) for v in ok_list), reverse=True)
+                        ver_margin = ok_scores[0] - ok_scores[1]
+                        verifier_meta["margin"] = round(ver_margin, 4)
+                        if ver_margin >= sa_min_margin:
+                            old_top1_id = cands[0]["id"]
+                            mean_ok = sum(ok_scores) / count_ok
+                            for c in ver_targets:
+                                vr = ver_by_id.get(c["id"])
+                                if vr and vr.get("ok"):
+                                    v_sc = float(vr["score"])
+                                    c["signals"]["verifier"] = round(v_sc, 5)
+                                    c["score"] = round((1.0 - sa_weight) * float(c["score"]) + sa_weight * v_sc, 5)
+                                elif vr is not None:
+                                    c["score"] = round((1.0 - sa_weight) * float(c["score"]) + sa_weight * mean_ok, 5)
+                            ver_targets.sort(key=lambda x: x["score"], reverse=True)
+                            for si, updated_c in zip(slot_indices, ver_targets):
+                                cands[si] = updated_c
+                            res["candidates"] = cands
+                            verifier_meta["weight"] = sa_weight
+                            applied_same_art = True
+
+                            new_c0 = res["candidates"][0]
+                            if new_c0["id"] != old_top1_id:
+                                was_warned = bool(res.get("lookAlikeWarning"))
+                                la_warn, la_reason = self._compute_look_alike(
+                                    res["candidates"],
+                                    res.get("ocr") or {},
+                                    force_phash_only=force_phash_only,
+                                )
+                                if la_warn:
+                                    res["lookAlikeWarning"] = True
+                                    res["lookAlikeReason"] = la_reason
+                                elif was_warned:
+                                    new_c1 = res["candidates"][1]
+                                    res["lookAlikeWarning"] = True
+                                    res["lookAlikeReason"] = (
+                                        f"Close candidates refined by visual verifier "
+                                        f"({new_c0['name']} {new_c0['setName']} #{new_c0['localId']} vs "
+                                        f"{new_c1['name']} {new_c1['setName']} #{new_c1['localId']}). "
+                                        f"Verify set symbol & card number."
+                                    )
+
+            c0 = res["candidates"][0]
+            c1 = res["candidates"][1]
+            vis0 = float(c0["signals"].get("visual", 0.0))
+            gen_clear_ocr = (
+                (float(c0["signals"].get("ocrSerial", 0.0)) >= ver_clear_ocr1 and float(c1["signals"].get("ocrSerial", 0.0)) < ver_clear_ocr2)
+                or (float(c0["signals"].get("crnnFree", 0.0)) >= 0.95 and float(c1["signals"].get("crnnFree", 0.0)) < 0.50)
+            )
+            gen_clear_crnn = bool(
+                nr_meta["appliedFit"]
+                and (float(c0["signals"].get("crnnFit", 0.0)) - float(c1["signals"].get("crnnFit", 0.0))) >= sa_crnn_sep
+            )
+            run_general = (
+                (not applied_same_art)
+                and ((not run_same_art) or sa_fallback_gen)
+                and ver_weight > 0.0
+                and (not gen_clear_ocr)
+                and (not gen_clear_crnn)
                 and (vis0 < ver_max_vis)
                 and (
                     ((float(c0["score"]) - float(c1["score"])) <= ver_gap)
@@ -1032,34 +1505,30 @@ class CardRecognizer:
                     or (vis0 < ver_vis_below)
                 )
             )
-            if should_verify:
+            if run_general:
                 t_ver0 = time.perf_counter()
-                win_rgb = winning_crop.convert("RGB")
-                if win_rgb.size != (CANONICAL_W, CANONICAL_H):
-                    win_canon = win_rgb.resize((CANONICAL_W, CANONICAL_H), Image.Resampling.BICUBIC)
-                else:
-                    win_canon = win_rgb
-                ver_targets = cands[:ver_max_prints]
+                slot_indices = list(range(min(ver_max_prints, len(cands))))
+                ver_targets = [cands[si] for si in slot_indices]
                 try:
                     ver_results = verify_candidates(
-                        win_canon,
+                        win_ver_query,
                         ver_targets,
                         ref_loader=verifier_ref_loader,
-                        config={"maxPrints": ver_max_prints},
+                        config={"maxPrints": ver_max_prints, "sameArtworkMode": False},
                     )
                 except Exception:
                     ver_results = []
                 ver_ms = (time.perf_counter() - t_ver0) * 1000.0
-                res["timingsMs"]["verify"] = round(ver_ms, 2)
+                res["timingsMs"]["verify"] = round(float(res["timingsMs"].get("verify", 0.0)) + ver_ms, 2)
                 res["timingsMs"]["total"] = round(float(res["timingsMs"].get("total", 0.0)) + ver_ms, 2)
 
                 count_ok = sum(1 for v in ver_results if v.get("ok"))
-                verifier_meta = {"ran": True, "weight": 0.0, "countOk": count_ok}
+                verifier_meta = {"ran": True, "mode": "general", "weight": 0.0, "countOk": count_ok}
 
                 if count_ok >= ver_min_ok:
                     ver_by_id = {v["id"]: v for v in ver_results}
-                    if ver_by_id.get(c0["id"], {}).get("ok") and ver_by_id.get(c1["id"], {}).get("ok"):
-                        old_top1_id = c0["id"]
+                    if ver_by_id.get(ver_targets[0]["id"], {}).get("ok") and ver_by_id.get(ver_targets[1]["id"], {}).get("ok"):
+                        old_top1_id = cands[0]["id"]
                         ok_scores = [float(v["score"]) for v in ver_results if v.get("ok")]
                         mean_ok = sum(ok_scores) / len(ok_scores)
                         for c in ver_targets:
@@ -1072,7 +1541,9 @@ class CardRecognizer:
                                 c["score"] = round((1.0 - ver_weight) * float(c["score"]) + ver_weight * mean_ok, 5)
 
                         ver_targets.sort(key=lambda x: x["score"], reverse=True)
-                        res["candidates"] = ver_targets + cands[ver_max_prints:]
+                        for si, updated_c in zip(slot_indices, ver_targets):
+                            cands[si] = updated_c
+                        res["candidates"] = cands
                         verifier_meta["weight"] = ver_weight
 
                         new_c0 = res["candidates"][0]
@@ -1097,6 +1568,42 @@ class CardRecognizer:
                                 )
 
         res["verifier"] = verifier_meta
+
+        # Final slice to requested top_k before marks detection
+        res["candidates"] = res["candidates"][: max(1, k)]
+
+        # Vintage Marks (0.0 ms skip on modern sets; WOTC 1st Ed & e-Card reverse strips)
+        if use_marks and res["candidates"]:
+            t_m0 = time.perf_counter()
+            try:
+                marks_res = detect_card_marks(winning_crop, res["candidates"][0])
+            except Exception:
+                marks_res = {
+                    "checked": False,
+                    "firstEdition": False,
+                    "editionStampScore": 0.0,
+                    "editionStampRegion": None,
+                    "ecardReading": None,
+                    "ecardReverseScore": 0.0,
+                    "ecardBottom": 0.0,
+                    "ecardLeft": 0.0,
+                }
+            marks_ms = (time.perf_counter() - t_m0) * 1000.0
+            if marks_res.get("checked"):
+                res["timingsMs"]["marks"] = round(marks_ms, 2)
+                res["timingsMs"]["total"] = round(float(res["timingsMs"].get("total", 0.0)) + marks_ms, 2)
+            res["marks"] = marks_res
+        else:
+            res["marks"] = {
+                "checked": False,
+                "firstEdition": False,
+                "editionStampScore": 0.0,
+                "editionStampRegion": None,
+                "ecardReading": None,
+                "ecardReverseScore": 0.0,
+                "ecardBottom": 0.0,
+                "ecardLeft": 0.0,
+            }
         return res
 
     def search_catalog(self, query: str, limit: int = 20, include_pocket: bool = False) -> list[dict[str, Any]]:
@@ -1155,8 +1662,15 @@ def detect_cards(
     )
     for det in detections:
         crop = det.get("crop")
-        if isinstance(crop, Image.Image) and isinstance(det.get("ring_crop"), Image.Image):
-            crop.info["ring_crop"] = det["ring_crop"]
+        if isinstance(crop, Image.Image):
+            if isinstance(det.get("ring_crop"), Image.Image):
+                crop.info["ring_crop"] = det["ring_crop"]
+            if det.get("alt_crops"):
+                crop.info["alt_crops"] = det["alt_crops"]
+            if "confidence" in det:
+                crop.info["quad_confidence"] = det["confidence"]
+            if "source" in det:
+                crop.info["quad_source"] = det["source"]
     return detections
 
 
@@ -1169,6 +1683,9 @@ def identify_card(
     include_pocket: bool | None = None,
     quality_metrics: dict[str, Any] | None = None,
     ring_crop: Image.Image | None = None,
+    alt_crops: list[Image.Image] | None = None,
+    use_number_reader: bool = True,
+    use_marks: bool = True,
 ) -> dict[str, Any]:
     return get_recognizer().identify_card(
         crop_pil,
@@ -1179,6 +1696,9 @@ def identify_card(
         include_pocket=include_pocket,
         quality_metrics=quality_metrics,
         ring_crop=ring_crop,
+        alt_crops=alt_crops,
+        use_number_reader=use_number_reader,
+        use_marks=use_marks,
     )
 
 

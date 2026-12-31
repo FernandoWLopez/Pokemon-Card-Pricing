@@ -41,6 +41,11 @@ RING_TRUST_MAX_ASPECT = 0.84
 RING_TRUST_MAX_DIST_CENTER = 0.20
 RING_TRUST_FALLBACK_CONF = 0.72
 RING_ALT_CROP_CONF_THRESHOLD = 0.82
+LANDSCAPE_QUAD_RATIO = 1.18
+ALT_CROP_CONF_THRESHOLD = 0.72
+ALT_CROP_MIN_BBOX_AREA = 0.28
+ALT_CENTER_FRAC = 0.80
+ALT_FULL_TRIM_FRAC = 0.04
 
 
 def _load_pil(image_path_or_pil: Any) -> Image.Image:
@@ -1183,6 +1188,72 @@ def _select_multiscale_kept(
     return normal_kept
 
 
+def _ensure_portrait_quad(quad: np.ndarray | list[list[float]]) -> tuple[np.ndarray, bool]:
+    """Ensure a quad maps its longer edge pair to canonical portrait height (rolls 90 deg CCW if w > 1.18 * h)."""
+    pts = np.asarray(quad, dtype=np.float64).reshape(4, 2)
+    w_quad = 0.5 * (np.linalg.norm(pts[1] - pts[0]) + np.linalg.norm(pts[2] - pts[3]))
+    h_quad = 0.5 * (np.linalg.norm(pts[2] - pts[1]) + np.linalg.norm(pts[3] - pts[0]))
+    if w_quad > LANDSCAPE_QUAD_RATIO * h_quad:
+        return np.array([pts[1], pts[2], pts[3], pts[0]], dtype=np.float64), True
+    return pts, False
+
+
+def _quad_bbox_area_frac(quad: np.ndarray, orig_w: int, orig_h: int) -> float:
+    x0 = max(0.0, min(float(orig_w), float(quad[:, 0].min())))
+    x1 = max(0.0, min(float(orig_w), float(quad[:, 0].max())))
+    y0 = max(0.0, min(float(orig_h), float(quad[:, 1].min())))
+    y1 = max(0.0, min(float(orig_h), float(quad[:, 1].max())))
+    return max(0.0, x1 - x0) * max(0.0, y1 - y0) / max(1.0, float(orig_w * orig_h))
+
+
+def _should_emit_alt_crops(confidence: float, source: str, bbox_area_frac: float, fallback: bool) -> bool:
+    return (
+        fallback
+        or confidence < ALT_CROP_CONF_THRESHOLD
+        or source == "quad-coarse"
+        or bbox_area_frac < ALT_CROP_MIN_BBOX_AREA
+    )
+
+
+def _build_alt_crops(img: Image.Image, orig_w: int, orig_h: int) -> list[Image.Image]:
+    """Build deterministic center-card (80% 5:7) and full-card (4%-trimmed) fallback hypotheses."""
+    # Alt 1: center-card — centered 5:7 portrait box covering 80% of limiting dimension
+    ratio = orig_w / float(max(orig_h, 1))
+    if ratio > CARD_ASPECT:
+        ch = orig_h * ALT_CENTER_FRAC
+        cw = ch * CARD_ASPECT
+    else:
+        cw = orig_w * ALT_CENTER_FRAC
+        ch = cw / CARD_ASPECT
+    cx0 = (orig_w - cw) * 0.5
+    cy0 = (orig_h - ch) * 0.5
+    center_quad = np.array(
+        [[cx0, cy0], [cx0 + cw, cy0], [cx0 + cw, cy0 + ch], [cx0, cy0 + ch]],
+        dtype=np.float64,
+    )
+
+    # Alt 2: full-card — 4%-trimmed full-frame quad, rolled 90 deg CCW if strongly landscape
+    fx0 = orig_w * ALT_FULL_TRIM_FRAC
+    fx1 = orig_w * (1.0 - ALT_FULL_TRIM_FRAC)
+    fy0 = orig_h * ALT_FULL_TRIM_FRAC
+    fy1 = orig_h * (1.0 - ALT_FULL_TRIM_FRAC)
+    full_quad = np.array(
+        [[fx0, fy0], [fx1, fy0], [fx1, fy1], [fx0, fy1]],
+        dtype=np.float64,
+    )
+    full_quad, _ = _ensure_portrait_quad(full_quad)
+
+    hi_res = orig_w >= OCR_HI_RES_MIN_WIDTH
+    alts: list[Image.Image] = []
+    for alt_src, alt_quad in (("center-card", center_quad), ("full-card", full_quad)):
+        alt_crop = warp_card_quad(img, alt_quad, CANONICAL_W, CANONICAL_H)
+        alt_crop.info["alt_source"] = alt_src
+        if hi_res:
+            alt_crop.info["ocr_crop"] = warp_card_quad(img, alt_quad, CANONICAL_W * 2, CANONICAL_H * 2)
+        alts.append(alt_crop)
+    return alts
+
+
 def _quad_avg_width(quad: np.ndarray) -> float:
     return 0.5 * float(np.linalg.norm(quad[1] - quad[0]) + np.linalg.norm(quad[2] - quad[3]))
 
@@ -1213,6 +1284,8 @@ def detect_cards(
                 "source": str,        # "quad" | "quad-coarse" | "ring-trust" | "tight-scan" | "fallback"
                 # Optional when ring_aligned=True and quad confidence < 0.82:
                 "ring_crop": PIL.Image (245x342 RGB),
+                # Optional when assume_single_card=True (non-ring) and detection is low-conf/coarse/tiny/fallback:
+                "alt_crops": list[PIL.Image] (245x342 RGB, tagged with info["alt_source"]),
             }
     """
     img = _load_pil(image_path_or_pil)
@@ -1348,8 +1421,10 @@ def detect_cards(
             ]
 
         score, q_orig, src_tag = accepted
+        q_orig, _ = _ensure_portrait_quad(q_orig)
         crop = warp_card_quad(img, q_orig, CANONICAL_W, CANONICAL_H)
         q_final, crop_final, _ = _maybe_extract_slab_inner_quad(img, q_orig, crop)
+        q_final, _ = _ensure_portrait_quad(q_final)
         if _quad_avg_width(q_final) >= OCR_HI_RES_MIN_WIDTH:
             crop_final.info["ocr_crop"] = warp_card_quad(img, q_final, CANONICAL_W * 2, CANONICAL_H * 2)
 
@@ -1380,34 +1455,46 @@ def detect_cards(
             )
         results = []
         for score, q_orig, _, src_tag, _ in kept:
+            q_orig, _ = _ensure_portrait_quad(q_orig)
             crop = warp_card_quad(img, q_orig, CANONICAL_W, CANONICAL_H)
             q_final, crop_final, _ = _maybe_extract_slab_inner_quad(img, q_orig, crop)
+            q_final, _ = _ensure_portrait_quad(q_final)
 
             if _quad_avg_width(q_final) >= OCR_HI_RES_MIN_WIDTH:
                 crop_final.info["ocr_crop"] = warp_card_quad(img, q_final, CANONICAL_W * 2, CANONICAL_H * 2)
 
-            results.append(
-                {
-                    "quad": [[round(float(x), 1), round(float(y), 1)] for x, y in q_final],
-                    "crop": crop_final,
-                    "confidence": round(float(min(0.99, score)), 3),
-                    "fallback": False,
-                    "source": src_tag,
-                }
-            )
+            conf_val = round(float(min(0.99, score)), 3)
+            res_item = {
+                "quad": [[round(float(x), 1), round(float(y), 1)] for x, y in q_final],
+                "crop": crop_final,
+                "confidence": conf_val,
+                "fallback": False,
+                "source": src_tag,
+            }
+            if single_mode and _should_emit_alt_crops(
+                conf_val, src_tag, _quad_bbox_area_frac(q_final, orig_w, orig_h), False
+            ):
+                alt_crops = _build_alt_crops(img, orig_w, orig_h)
+                res_item["alt_crops"] = alt_crops
+                crop_final.info["alt_crops"] = alt_crops
+            results.append(res_item)
         return results
 
     # Fallback: saliency-centered aspect crop (honest fallback=True, conf=0.35!)
     fb_quad, fb_conf = _smart_fallback_quad(orig_w, orig_h, normal_pass["grad"], normal_pass["rgb"])
+    fb_quad, _ = _ensure_portrait_quad(fb_quad)
     fb_crop = warp_card_quad(img, fb_quad, CANONICAL_W, CANONICAL_H)
     if _quad_avg_width(fb_quad) >= OCR_HI_RES_MIN_WIDTH:
         fb_crop.info["ocr_crop"] = warp_card_quad(img, fb_quad, CANONICAL_W * 2, CANONICAL_H * 2)
-    return [
-        {
-            "quad": [[round(float(x), 1), round(float(y), 1)] for x, y in fb_quad],
-            "crop": fb_crop,
-            "confidence": round(float(fb_conf), 3),
-            "fallback": True,
-            "source": "fallback",
-        }
-    ]
+    fb_item: dict[str, Any] = {
+        "quad": [[round(float(x), 1), round(float(y), 1)] for x, y in fb_quad],
+        "crop": fb_crop,
+        "confidence": round(float(fb_conf), 3),
+        "fallback": True,
+        "source": "fallback",
+    }
+    if single_mode:
+        alt_crops = _build_alt_crops(img, orig_w, orig_h)
+        fb_item["alt_crops"] = alt_crops
+        fb_crop.info["alt_crops"] = alt_crops
+    return [fb_item]
