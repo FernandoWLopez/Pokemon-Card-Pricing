@@ -25,6 +25,10 @@ QUALITY_THRESHOLDS: dict[str, float] = {
     "glareKneeCeiling": 240.0,
     "castDiffMin": 65.0,
     "castMinP99Max": 155.0,
+    "goldP99RMin": 195.0,
+    "goldP99GMin": 165.0,
+    "goldP99BMax": 155.0,
+    "goldWarmExcessMin": 28.0,
 }
 
 # Exact white-noise variance transfer factors for 4-neighbor Laplacian,
@@ -229,8 +233,8 @@ def _apply_glare_soft_knee(arr_f32: np.ndarray) -> np.ndarray:
     out = arr_f32.copy()
     mask = out > knee
     if np.any(mask):
-        excess = out[mask] - knee
-        out[mask] = knee + span * (1.0 - np.exp(-excess / span))
+        excess = out[mask].astype(np.float64) - knee
+        out[mask] = (knee + span * (1.0 - np.exp(-excess / span))).astype(np.float32)
     return out
 
 
@@ -258,10 +262,29 @@ def enhance_for_recognition(
     p1_b, p99_b = _hist_percentile_u8(arr_u8[:, :, 2], 1.0, 99.0)
     cast_diff = abs(p99_r - p99_b)
     min_p99 = min(p99_r, p99_g, p99_b)
-    need_cast = (
+    raw_need_cast = (
         cast_diff >= QUALITY_THRESHOLDS["castDiffMin"]
         and min_p99 <= QUALITY_THRESHOLDS["castMinP99Max"]
     )
+
+    # Gold/Yellow/Metallic guard: genuine warm gold/yellow card stock has high R & G
+    # highlights with low B and strong warm excess ((R+G)/2 - B); do NOT stretch B toward silver!
+    n_pix = int(arr_u8.shape[0]) * int(arr_u8.shape[1])
+    if n_pix > 0:
+        sum_r = int(arr_u8[:, :, 0].sum(dtype=np.int64))
+        sum_g = int(arr_u8[:, :, 1].sum(dtype=np.int64))
+        sum_b = int(arr_u8[:, :, 2].sum(dtype=np.int64))
+        warm_excess = ((sum_r + sum_g) * 0.5 - sum_b) / float(n_pix)
+    else:
+        warm_excess = 0.0
+
+    is_gold_palette = (
+        p99_r >= QUALITY_THRESHOLDS["goldP99RMin"]
+        and p99_g >= QUALITY_THRESHOLDS["goldP99GMin"]
+        and p99_b < QUALITY_THRESHOLDS["goldP99BMax"]
+        and warm_excess > QUALITY_THRESHOLDS["goldWarmExcessMin"]
+    )
+    need_cast = raw_need_cast and (not is_gold_palette)
 
     if not (need_glare or need_dark or need_cast or deblur_mild):
         return img
@@ -272,18 +295,34 @@ def enhance_for_recognition(
     if need_glare:
         arr = _apply_glare_soft_knee(arr)
 
-    # 2. Gentle 1%..99% clipped per-channel exposure / white-balance lift (blended 0.38..0.50)
+    # 2. Gentle 1%..99% exposure / white-balance lift (blended 0.38..0.50):
+    #    - True non-gold lighting cast: per-channel R/G/B stretch
+    #    - Dim-room / dark card without true cast (or gold palette): uniform luminance-preserving
+    #      RGB scalar range scaling so hue ratios (R:G:B) stay intact
     if need_dark or need_cast:
         alpha = 0.50 if need_dark else 0.38
-        pcts = ((p1_r, p99_r), (p1_g, p99_g), (p1_b, p99_b))
-        stretched = np.empty_like(arr)
-        for c, (lo, hi) in enumerate(pcts):
-            span = max(40.0, hi - lo)
-            norm = np.clip((arr[:, :, c] - lo) / span, 0.0, 1.0)
-            stretched[:, :, c] = 4.0 + norm * 244.0
-        arr = (1.0 - alpha) * arr + alpha * stretched
+        inv_alpha = 1.0 - alpha
+        arr64 = arr.astype(np.float64)
+        if need_cast:
+            pcts = ((p1_r, p99_r), (p1_g, p99_g), (p1_b, p99_b))
+            out64 = np.empty_like(arr64)
+            for c, (lo, hi) in enumerate(pcts):
+                span = max(40.0, hi - lo)
+                norm = np.clip((arr64[:, :, c] - lo) / span, 0.0, 1.0)
+                out64[:, :, c] = inv_alpha * arr64[:, :, c] + alpha * (4.0 + norm * 244.0)
+        else:
+            u_lo = min(p1_r, p1_g, p1_b)
+            u_hi = max(p99_r, p99_g, p99_b)
+            u_span = max(40.0, u_hi - u_lo)
+            norm = np.clip((arr64 - u_lo) / u_span, 0.0, 1.0)
+            out64 = inv_alpha * arr64 + alpha * (4.0 + norm * 244.0)
         if need_glare:
-            arr = _apply_glare_soft_knee(arr)
+            knee = QUALITY_THRESHOLDS["glareKneeStart"]
+            gspan = QUALITY_THRESHOLDS["glareKneeCeiling"] - knee
+            gmask = out64 > knee
+            if np.any(gmask):
+                out64[gmask] = knee + gspan * (1.0 - np.exp(-(out64[gmask] - knee) / gspan))
+        arr = out64.astype(np.float32)
 
     # 3. Optional mild unsharp mask (for OCR strips ONLY; never enabled by default for DINOv2)
     if deblur_mild:
@@ -293,7 +332,7 @@ def enhance_for_recognition(
             blurred = _box_blur3_f32(ch)
             arr[:, :, c] = ch + amount * (ch - blurred)
 
-    out_u8 = np.clip(np.rint(arr), 0, 255).astype(np.uint8)
+    out_u8 = np.floor(np.clip(arr, 0.0, 255.0) + 0.5).astype(np.uint8)
     return Image.fromarray(out_u8, mode="RGB")
 
 

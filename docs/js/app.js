@@ -1,7 +1,7 @@
 /**
  * PokéVault Main Application Controller
  * Integrates:
- *  - scanner-engine.js (Subagent 1): initScanner, getScannerStatus, searchCatalog, detectCardsInImage, identifyCard
+ *  - scanner-engine.js (Subagent 1): initScanner, getScannerStatus, searchCatalog, detectCardsInImage, identifyCard, refineCardMatch
  *  - condition-guide.js (Subagent 4): CONDITIONS, getConditionByCode, renderConditionLab, openConditionComparator
  *  - camera.js, pricing.js, portfolio.js, storage.js, deep-links.js
  */
@@ -65,7 +65,7 @@ const state = {
   settings: structuredClone(DEFAULT_SETTINGS),
   portfolio: [],
   snapshots: [],
-  scanQueue: [], // [{ qid, previewDataUrl, cropCanvas, candidates, selectedIdx, lookAlikeWarning, lookAlikeReason, ocr, mode, timingsMs, finish, condition, qty, pricing, pricingLoading, sourceLabel }]
+  scanQueue: [], // [{ qid, previewDataUrl, cropCanvas, lastScanResult, baseCandidates, baseLookAlikeWarning, baseLookAlikeReason, refineSerial, refineFinish, refinedActive, suggestedFinish, userChangedFinish, candidates, selectedIdx, lookAlikeWarning, lookAlikeReason, ocr, mode, timingsMs, finish, condition, qty, pricing, pricingLoading, sourceLabel }]
   filters: {
     query: '',
     condition: 'ALL',
@@ -85,6 +85,72 @@ const state = {
 
 const GEMINI_VISION_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+
+const REFINE_FINISH_OPTIONS = [
+  { value: 'any', label: 'Any Finish' },
+  { value: 'holofoil', label: 'Holofoil' },
+  { value: 'reverseHolofoil', label: 'Reverse Holofoil' },
+  { value: 'normal', label: 'Non-Holo / Standard' },
+  { value: 'firstEdition', label: '1st Edition' },
+  { value: 'fullArt', label: 'Full Art / Ultra' },
+];
+
+const FINISH_HINT_PRICING_MAP = {
+  holofoil: ['holofoil', 'unlimited-holofoil'],
+  reverseholofoil: ['reverse-holofoil', 'reverseHolofoil'],
+  normal: ['normal', 'unlimited'],
+  firstedition: ['1st-edition-holofoil', '1stEditionHolofoil', '1st-edition', '1stEdition'],
+  '1steditionholofoil': ['1st-edition-holofoil', '1stEditionHolofoil', '1st-edition', '1stEdition'],
+  '1stedition': ['1st-edition', '1stEdition', '1st-edition-holofoil', '1stEditionHolofoil'],
+  '1steditionnormal': ['1st-edition', '1stEdition'],
+  unlimitedholofoil: ['unlimited-holofoil', 'holofoil'],
+  unlimited: ['unlimited', 'normal'],
+};
+
+const FINISH_HINT_DEFAULT_KEY = {
+  holofoil: 'holofoil',
+  reverseholofoil: 'reverse-holofoil',
+  normal: 'normal',
+  firstedition: '1st-edition-holofoil',
+  '1steditionholofoil': '1st-edition-holofoil',
+  '1stedition': '1st-edition',
+  '1steditionnormal': '1st-edition',
+  unlimitedholofoil: 'unlimited-holofoil',
+  unlimited: 'unlimited',
+};
+
+function resolvePricingFinish(finishHint, availableFinishes = null) {
+  const raw = String(finishHint || '').trim();
+  if (!raw || raw.toLowerCase() === 'any') return null;
+
+  const list = Array.isArray(availableFinishes) && availableFinishes.length ? availableFinishes : null;
+  if (list && list.includes(raw)) return raw;
+
+  const norm = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const candidates = FINISH_HINT_PRICING_MAP[norm] || null;
+  if (list) {
+    if (candidates) {
+      for (const key of candidates) {
+        if (list.includes(key)) return key;
+      }
+    }
+    const normMatch = list.find((f) => String(f).toLowerCase().replace(/[^a-z0-9]/g, '') === norm);
+    return normMatch || null;
+  }
+
+  return FINISH_HINT_DEFAULT_KEY[norm] || null;
+}
+
+function formatRefineSummary(serial, finish) {
+  const parts = [];
+  const cleanSerial = String(serial || '').trim();
+  if (cleanSerial) parts.push(cleanSerial);
+  if (finish && finish !== 'any') {
+    const opt = REFINE_FINISH_OPTIONS.find((o) => o.value === finish);
+    parts.push(opt ? opt.label : finish);
+  }
+  return parts.join(' · ');
+}
 
 // ── Utility Helpers ─────────────────────────────────────────────────────────
 
@@ -567,6 +633,18 @@ async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
     if (!latest) return;
 
     const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
+    const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, null);
+    latest.lastScanResult = idRes || null;
+    latest.baseCandidates = candidates.slice();
+    latest.baseLookAlikeWarning = Boolean(idRes?.lookAlikeWarning);
+    latest.baseLookAlikeReason = idRes?.lookAlikeReason || null;
+    latest.refineSerial = idRes?.ocr?.normalizedSerial || idRes?.numberReader?.freeRead?.text || '';
+    latest.refineFinish = 'any';
+    latest.refinedActive = false;
+    latest.suggestedFinish = idRes?.suggestedFinish || null;
+    if (!latest.userChangedFinish && initialFinish) {
+      latest.finish = initialFinish;
+    }
     latest.candidates = candidates;
     latest.selectedIdx = 0;
     latest.lookAlikeWarning = Boolean(idRes?.lookAlikeWarning);
@@ -651,6 +729,15 @@ async function processInputImages(imageItems) {
             qid: generateUid(),
             previewDataUrl: crop.previewDataUrl || crop.cropCanvas.toDataURL('image/jpeg', 0.85),
             cropCanvas: crop.cropCanvas,
+            lastScanResult: null,
+            baseCandidates: [],
+            baseLookAlikeWarning: false,
+            baseLookAlikeReason: null,
+            refineSerial: '',
+            refineFinish: 'any',
+            refinedActive: false,
+            suggestedFinish: null,
+            userChangedFinish: false,
             candidates: [],
             selectedIdx: 0,
             lookAlikeWarning: false,
@@ -693,10 +780,20 @@ async function processInputImages(imageItems) {
         }
 
         const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
+        const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, null);
         const qItem = {
           qid: generateUid(),
           previewDataUrl: crop.previewDataUrl || crop.cropCanvas.toDataURL('image/jpeg', 0.85),
           cropCanvas: crop.cropCanvas,
+          lastScanResult: idRes || null,
+          baseCandidates: candidates.slice(),
+          baseLookAlikeWarning: Boolean(idRes?.lookAlikeWarning),
+          baseLookAlikeReason: idRes?.lookAlikeReason || null,
+          refineSerial: idRes?.ocr?.normalizedSerial || idRes?.numberReader?.freeRead?.text || '',
+          refineFinish: 'any',
+          refinedActive: false,
+          suggestedFinish: idRes?.suggestedFinish || null,
+          userChangedFinish: false,
           candidates,
           selectedIdx: 0,
           lookAlikeWarning: Boolean(idRes?.lookAlikeWarning),
@@ -709,7 +806,7 @@ async function processInputImages(imageItems) {
           qualityMetrics: cropQuality,
           quality: idRes?.quality || cropQuality || null,
           timingsMs: idRes?.timingsMs || null,
-          finish: 'holofoil',
+          finish: initialFinish || 'holofoil',
           condition: 'NM',
           qty: 1,
           pricing: null,
@@ -895,6 +992,8 @@ async function runGeminiRescueForQueueItem(qid) {
       latest.mode = 'gemini-rescue';
       latest.lookAlikeWarning = false;
       latest.lookAlikeReason = null;
+      latest.refinedActive = false;
+      latest.userChangedFinish = false;
       latest.pricing = null;
       latest.pricingLoading = true;
       renderScanQueue();
@@ -938,8 +1037,23 @@ async function loadPricingForQueueItem(qid, forceRefresh = false) {
     if (!latest) return;
     latest.pricing = bundle;
     latest.pricingLoading = false;
-    if (bundle.availableFinishes?.length && !bundle.availableFinishes.includes(latest.finish)) {
-      latest.finish = bundle.defaultFinish || bundle.availableFinishes[0];
+    if (bundle.availableFinishes?.length) {
+      if (!latest.userChangedFinish) {
+        const activeRefineFinish =
+          latest.refinedActive && latest.refineFinish && latest.refineFinish !== 'any'
+            ? latest.refineFinish
+            : null;
+        const matchedFinish =
+          resolvePricingFinish(activeRefineFinish, bundle.availableFinishes) ||
+          resolvePricingFinish(latest.suggestedFinish, bundle.availableFinishes);
+        if (matchedFinish) {
+          latest.finish = matchedFinish;
+        } else if (!bundle.availableFinishes.includes(latest.finish)) {
+          latest.finish = bundle.defaultFinish || bundle.availableFinishes[0];
+        }
+      } else if (!bundle.availableFinishes.includes(latest.finish)) {
+        latest.finish = bundle.defaultFinish || bundle.availableFinishes[0];
+      }
     }
     renderScanQueue();
   } catch (err) {
@@ -952,6 +1066,138 @@ async function loadPricingForQueueItem(qid, forceRefresh = false) {
   }
 }
 
+async function applyRefineToQueueItem(qid) {
+  const qItem = state.scanQueue.find((q) => q.qid === qid);
+  if (!qItem || !qItem.lastScanResult) return;
+  if (typeof state.scannerMod?.refineCardMatch !== 'function') {
+    showToast('Match refinement requires the updated scanner engine — reload to update', 'warning');
+    return;
+  }
+
+  // Read live DOM values in case input/select changed before state sync
+  const queueList = document.getElementById('scanQueueList');
+  let cardEl = null;
+  if (queueList) {
+    for (const el of queueList.querySelectorAll('.review-card[data-qid]')) {
+      if (el.dataset.qid === qid) {
+        cardEl = el;
+        break;
+      }
+    }
+  }
+  const serialInput = cardEl?.querySelector('[data-qaction="refine-serial"]');
+  const finishSelect = cardEl?.querySelector('[data-qaction="refine-finish"]');
+  const serial = serialInput ? String(serialInput.value || '') : String(qItem.refineSerial || '');
+  const finish = finishSelect ? String(finishSelect.value || 'any') : String(qItem.refineFinish || 'any');
+
+  qItem.refineSerial = serial;
+  qItem.refineFinish = finish;
+
+  let res = null;
+  try {
+    res = await state.scannerMod.refineCardMatch(qItem.lastScanResult, {
+      serial,
+      finish,
+      topK: 5,
+    });
+  } catch (err) {
+    console.warn('[scan] refineCardMatch failed:', err);
+    showToast('Could not refine card match — try another serial or finish', 'warning');
+    return;
+  }
+
+  const nextCandidates = Array.isArray(res?.candidates) ? res.candidates : [];
+  if (nextCandidates.length === 0) {
+    showToast('No catalog matches found for that serial/finish filter', 'warning');
+    return;
+  }
+
+  const prevCardId = qItem.candidates[qItem.selectedIdx]?.id || null;
+  const nextCardId = nextCandidates[0]?.id || null;
+  const cardChanged = prevCardId !== nextCardId;
+
+  qItem.candidates = nextCandidates;
+  qItem.selectedIdx = 0;
+  qItem.lookAlikeWarning = Boolean(res.lookAlikeWarning);
+  qItem.lookAlikeReason = res.lookAlikeReason || null;
+  qItem.refinedActive = Boolean(serial.trim() || finish !== 'any');
+  if (res.suggestedFinish !== undefined) {
+    qItem.suggestedFinish = res.suggestedFinish || null;
+  }
+
+  const explicitFinish = finish && finish !== 'any' ? finish : null;
+  const availFinishes = !cardChanged ? qItem.pricing?.availableFinishes : null;
+  const syncedExplicit = explicitFinish ? resolvePricingFinish(explicitFinish, availFinishes) : null;
+  const syncedSuggested = res.suggestedFinish
+    ? resolvePricingFinish(res.suggestedFinish, availFinishes)
+    : null;
+
+  if (syncedExplicit) {
+    qItem.finish = syncedExplicit;
+    qItem.userChangedFinish = false;
+  } else if (syncedSuggested && (!qItem.userChangedFinish || cardChanged)) {
+    qItem.finish = syncedSuggested;
+    qItem.userChangedFinish = false;
+  } else if (cardChanged) {
+    qItem.userChangedFinish = false;
+  }
+
+  if (cardChanged) {
+    qItem.pricing = null;
+    qItem.pricingLoading = true;
+  }
+
+  renderScanQueue();
+  syncHeaderAndBadges();
+  await loadPricingForQueueItem(qItem.qid);
+}
+
+async function resetRefineForQueueItem(qid) {
+  const qItem = state.scanQueue.find((q) => q.qid === qid);
+  if (!qItem) return;
+
+  const prevCardId = qItem.candidates[qItem.selectedIdx]?.id || null;
+  const restored =
+    Array.isArray(qItem.baseCandidates) && qItem.baseCandidates.length > 0
+      ? qItem.baseCandidates.slice()
+      : qItem.candidates;
+  const nextCardId = restored[0]?.id || null;
+  const cardChanged = prevCardId !== nextCardId;
+
+  qItem.candidates = restored;
+  qItem.selectedIdx = 0;
+  qItem.lookAlikeWarning = Boolean(qItem.baseLookAlikeWarning);
+  qItem.lookAlikeReason = qItem.baseLookAlikeReason || null;
+  qItem.refineSerial = '';
+  qItem.refineFinish = 'any';
+  qItem.refinedActive = false;
+  qItem.suggestedFinish = qItem.lastScanResult?.suggestedFinish || null;
+  qItem.userChangedFinish = false;
+
+  const baseFinish = resolvePricingFinish(
+    qItem.suggestedFinish,
+    !cardChanged ? qItem.pricing?.availableFinishes : null
+  );
+  if (baseFinish) {
+    qItem.finish = baseFinish;
+  } else if (cardChanged) {
+    qItem.finish = 'holofoil';
+  } else if (qItem.pricing?.defaultFinish) {
+    qItem.finish = qItem.pricing.defaultFinish;
+  }
+
+  if (cardChanged) {
+    qItem.pricing = null;
+    qItem.pricingLoading = restored.length > 0;
+  }
+
+  renderScanQueue();
+  syncHeaderAndBadges();
+  if (qItem.candidates[0]) {
+    await loadPricingForQueueItem(qItem.qid);
+  }
+}
+
 // ── Render Scan Review Queue ────────────────────────────────────────────────
 
 function renderScanQueue() {
@@ -960,6 +1206,22 @@ function renderScanQueue() {
   const addAllBtn = document.getElementById('addAllHighConfBtn');
   const clearBtn = document.getElementById('clearQueueBtn');
   if (!listEl) return;
+
+  // Preserve active Refine serial input focus & cursor position across async re-renders (e.g. pricing arrival)
+  let focusedRefine = null;
+  const activeEl = document.activeElement;
+  if (
+    activeEl &&
+    listEl.contains(activeEl) &&
+    activeEl.matches?.('[data-qaction="refine-serial"]') &&
+    activeEl.dataset?.qid
+  ) {
+    focusedRefine = {
+      qid: activeEl.dataset.qid,
+      start: activeEl.selectionStart,
+      end: activeEl.selectionEnd,
+    };
+  }
 
   const count = state.scanQueue.length;
   if (countPill) countPill.textContent = String(count);
@@ -989,6 +1251,22 @@ function renderScanQueue() {
   }
 
   listEl.innerHTML = state.scanQueue.map((q) => renderReviewQueueCard(q)).join('');
+
+  if (focusedRefine) {
+    for (const el of listEl.querySelectorAll('[data-qaction="refine-serial"]')) {
+      if (el.dataset.qid === focusedRefine.qid) {
+        el.focus({ preventScroll: true });
+        if (typeof focusedRefine.start === 'number' && typeof focusedRefine.end === 'number') {
+          try {
+            el.setSelectionRange(focusedRefine.start, focusedRefine.end);
+          } catch {
+            // ignore unsupported input selection ranges
+          }
+        }
+        break;
+      }
+    }
+  }
 }
 
 function renderBlurWarningHtml(q) {
@@ -1017,6 +1295,59 @@ function renderGeminiButtonHtml(q) {
     <button class="btn btn-secondary btn-sm" type="button" data-qaction="gemini-rescue" data-qid="${esc(q.qid)}" title="${esc(title)}" ${q.geminiLoading ? 'disabled' : ''}>
       ${q.geminiLoading ? 'Gemini Identifying…' : '✨ AI Identify (Gemini)'}
     </button>
+  `;
+}
+
+function renderRefineMatchHtml(q) {
+  if (!q.lastScanResult || typeof state.scannerMod?.refineCardMatch !== 'function') return '';
+  const serialVal = String(q.refineSerial || '');
+  const finishVal = String(q.refineFinish || 'any');
+  const canReset = Boolean(q.refinedActive || serialVal.trim() || finishVal !== 'any');
+  const summaryText = q.refinedActive ? formatRefineSummary(serialVal, finishVal) : '';
+
+  return `
+    <div data-refine-bar style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:rgba(148,163,184,0.06);border:1px solid var(--border-subtle);">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;">
+        <span class="field-label">Refine Match</span>
+        ${summaryText ? `<span class="badge badge-emerald" data-refine-status>Refined by: ${esc(summaryText)}</span>` : ''}
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+        <input
+          type="text"
+          class="text-input"
+          data-qaction="refine-serial"
+          data-qid="${esc(q.qid)}"
+          placeholder="Serial # e.g. 51/99, BW38"
+          aria-label="Refine by card serial number"
+          value="${esc(serialVal)}"
+          style="flex:1 1 130px;min-width:0;min-height:32px;padding:5px 9px;font-size:0.78rem;"
+        />
+        <select
+          class="select-input"
+          data-qaction="refine-finish"
+          data-qid="${esc(q.qid)}"
+          aria-label="Refine by card finish"
+          style="flex:1 1 125px;min-width:0;min-height:32px;padding:5px 8px;font-size:0.78rem;"
+        >
+          ${REFINE_FINISH_OPTIONS.map(
+            (opt) => `<option value="${esc(opt.value)}" ${opt.value === finishVal ? 'selected' : ''}>${esc(opt.label)}</option>`
+          ).join('')}
+        </select>
+        <button
+          class="btn btn-secondary btn-sm"
+          type="button"
+          data-qaction="refine-apply"
+          data-qid="${esc(q.qid)}"
+        >Refine</button>
+        <button
+          class="btn btn-ghost btn-sm"
+          type="button"
+          data-qaction="refine-clear"
+          data-qid="${esc(q.qid)}"
+          ${canReset ? '' : 'disabled'}
+        >Reset</button>
+      </div>
+    </div>
   `;
 }
 
@@ -1154,6 +1485,8 @@ function renderReviewQueueCard(q) {
       </div>`
     : '';
 
+  const refineMatchHtml = renderRefineMatchHtml(q);
+
   return `
     <article class="review-card" data-qid="${esc(q.qid)}">
       <div class="review-card-top">
@@ -1190,6 +1523,7 @@ function renderReviewQueueCard(q) {
       ${blurWarningHtml}
       ${lookAlikeHtml}
       ${altPillsHtml}
+      ${refineMatchHtml}
 
       <div class="review-controls-grid">
         <div class="field-group">
@@ -1962,6 +2296,8 @@ async function applyPickedCatalogCard(card) {
       qItem.lookAlikeReason = null;
       qItem.pendingModel = false;
       qItem.identifying = false;
+      qItem.refinedActive = false;
+      qItem.userChangedFinish = false;
       renderScanQueue();
       await loadPricingForQueueItem(qItem.qid);
       showToast(`Updated match to ${card.name} (${card.id})`, 'success');
@@ -1975,6 +2311,15 @@ async function applyPickedCatalogCard(card) {
       qid: generateUid(),
       previewDataUrl: cardImageUrl(card.imageBase, 'low'),
       cropCanvas: null,
+      lastScanResult: null,
+      baseCandidates: [{ ...card, score: 1.0 }],
+      baseLookAlikeWarning: false,
+      baseLookAlikeReason: null,
+      refineSerial: '',
+      refineFinish: 'any',
+      refinedActive: false,
+      suggestedFinish: null,
+      userChangedFinish: false,
       candidates: [{ ...card, score: 1.0 }],
       selectedIdx: 0,
       lookAlikeWarning: false,
@@ -2071,6 +2416,10 @@ function wireGlobalEvents() {
       await runGeminiRescueForQueueItem(qid);
     } else if (action === 'run-fast-offline') {
       await identifyQueuedItem(qid, { forcePhashOnly: true });
+    } else if (action === 'refine-apply') {
+      await applyRefineToQueueItem(qid);
+    } else if (action === 'refine-clear') {
+      await resetRefineForQueueItem(qid);
     } else if (action === 'qty-inc') {
       qItem.qty += 1;
       renderScanQueue();
@@ -2093,13 +2442,53 @@ function wireGlobalEvents() {
     }
   });
 
-  queueList?.addEventListener('change', (e) => {
+  queueList?.addEventListener('change', async (e) => {
     const sel = e.target.closest('[data-qaction="change-finish"]');
-    if (!sel) return;
-    const qItem = state.scanQueue.find((q) => q.qid === sel.dataset.qid);
+    if (sel) {
+      const qItem = state.scanQueue.find((q) => q.qid === sel.dataset.qid);
+      if (!qItem) return;
+      qItem.finish = sel.value;
+      qItem.userChangedFinish = true;
+      renderScanQueue();
+      return;
+    }
+    const refineFinishSel = e.target.closest('[data-qaction="refine-finish"]');
+    if (refineFinishSel) {
+      const qid = refineFinishSel.dataset.qid;
+      const qItem = state.scanQueue.find((q) => q.qid === qid);
+      if (!qItem) return;
+      qItem.refineFinish = refineFinishSel.value;
+      await applyRefineToQueueItem(qid);
+    }
+  });
+
+  queueList?.addEventListener('input', (e) => {
+    const serialInput = e.target.closest('[data-qaction="refine-serial"]');
+    if (!serialInput) return;
+    const qItem = state.scanQueue.find((q) => q.qid === serialInput.dataset.qid);
     if (!qItem) return;
-    qItem.finish = sel.value;
-    renderScanQueue();
+    qItem.refineSerial = serialInput.value;
+    const cardEl = serialInput.closest('.review-card');
+    const clearBtn = cardEl?.querySelector('[data-qaction="refine-clear"]');
+    if (clearBtn) {
+      clearBtn.disabled = !(
+        qItem.refinedActive ||
+        qItem.refineSerial.trim() ||
+        (qItem.refineFinish && qItem.refineFinish !== 'any')
+      );
+    }
+  });
+
+  queueList?.addEventListener('keydown', async (e) => {
+    if (e.key !== 'Enter') return;
+    const serialInput = e.target.closest('[data-qaction="refine-serial"]');
+    if (!serialInput) return;
+    e.preventDefault();
+    const qid = serialInput.dataset.qid;
+    const qItem = state.scanQueue.find((q) => q.qid === qid);
+    if (!qItem) return;
+    qItem.refineSerial = serialInput.value;
+    await applyRefineToQueueItem(qid);
   });
 
   // Portfolio Controls

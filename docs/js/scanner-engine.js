@@ -200,7 +200,368 @@ const DEFAULT_SPATIAL_CONFIG = {
 
 const POCKET_SET_RE = /^(?:A\d+[a-z]?|B\d+[a-z]?|P-[A-Z])$/;
 const BASE_NAME_SUFFIX_RE = /(?:[\s\-]+(?:ex|gx|vmax|vstar|v-union|v|break|prime|legend|lv\.?\s*x|star|\u03b4|delta|prism\s*star|tag\s*team))+\s*$/i;
+const SPECIES_POSSESSIVE_RE = /^.+?['\u2019]s\s+/i;
+const SPECIES_PREFIX_RE = /^(?:mega|m|primal|shining|dark|light|radiant|alolan|galarian|hisuian|paldean|flying|surfing|detective|armored|origin\s+forme|shadow\s+rider|ice\s+rider|rapid\s+strike|single\s+strike|fusion\s+strike)\s+/i;
+const SPECIES_SUFFIX_RE = /(?:[\s\-]+(?:ex|gx|vmax|vstar|v-union|v|break|prime|legend|lv\.?\s*x|star|\u2606|\u25c7|\u03b4|delta|prism\s*star|tag\s*team|x|y|gl|fb|e4|sp|g|c|4))+\s*$/i;
 const UPSIDE_DOWN_CUE_RE = /(?:\bdH\b|lepeds|8Jeu3|qOVN|ezoz|T35V|39VLS)/i;
+
+// V5 Contextual sibling surfacing constants (100% dual-parity with ml/recognizer.py)
+const SIBLING_WEAK_VISUAL_GAP = 0.08;
+const SIBLING_WEAK_SCORE_GAP = 0.06;
+const SIBLING_MAX_RELATED = 6;
+
+// V5 Card finish bitmask flags (1 byte per card in docs/data/card-finishes.bin.gz)
+const FINISH_NORMAL = 1;
+const FINISH_HOLOFOIL = 2;
+const FINISH_REVERSE_HOLOFOIL = 4;
+const FINISH_FIRST_EDITION = 8;
+const FINISH_PROMO = 16;
+const FINISH_FULL_ART_OR_ULTRA = 32;
+
+const REFINE_DIGIT_MAP = { O: '0', o: '0', Q: '0', I: '1', l: '1', '|': '1' };
+const REFINE_SUBSET_FRAC_RE = /^(TG|GG|RC|SV|SH|SL|AR|RT|H)\s*([0-9OoIl|]{1,3})\s*[/\\]\s*(TG|GG|RC|SV|SH|SL|AR|RT|H)?\s*([0-9OoIl|]{1,3})$/i;
+const REFINE_PROMO_RE = /^(SWSH|HGSS|SVP|BW|XY|SM|DP|MEP)\s*(?:-|EN|EM|CN)?\s*([0-9OoIl|]{1,4})(?:\s*[/\\]\s*([0-9OoIl|]{1,3}))?$/i;
+const REFINE_SUBSET_SOLO_RE = /^(TG|GG|RC|SV|SH|SL|AR|RT|H)\s*-?\s*([0-9OoIl|]{1,3})$/i;
+const REFINE_STD_FRAC_RE = /^([0-9OoIl|]{1,4})\s*[/\\]\s*([0-9OoIl|]{1,4})$/;
+const REFINE_NUM_ONLY_RE = /^([0-9OoIl|]{1,4})$/;
+const REFINE_PROMO_SET_MAP = {
+  BW: 'bwp',
+  SWSH: 'swshp',
+  XY: 'xyp',
+  SM: 'smp',
+  SVP: 'svp',
+  DP: 'dpp',
+  HGSS: 'hgssp',
+  MEP: 'mep',
+};
+const FINISH_ALIASES = {
+  '': 'any',
+  any: 'any',
+  all: 'any',
+  auto: 'any',
+  holo: 'holofoil',
+  holofoil: 'holofoil',
+  foil: 'holofoil',
+  unlimitedholo: 'holofoil',
+  unlimitedholofoil: 'holofoil',
+  reverse: 'reverseHolofoil',
+  reverseholo: 'reverseHolofoil',
+  reverseholofoil: 'reverseHolofoil',
+  rev: 'reverseHolofoil',
+  revholo: 'reverseHolofoil',
+  normal: 'normal',
+  nonholo: 'normal',
+  nonfoil: 'normal',
+  standard: 'normal',
+  regular: 'normal',
+  unlimited: 'normal',
+  '1st': 'firstEdition',
+  '1sted': 'firstEdition',
+  '1stedition': 'firstEdition',
+  first: 'firstEdition',
+  firstedition: 'firstEdition',
+  '1steditionholofoil': 'firstEdition',
+  '1steditionnormal': 'firstEdition',
+  fullart: 'fullArt',
+  ultra: 'fullArt',
+  ultrarare: 'fullArt',
+  fullartorultra: 'fullArt',
+  sir: 'fullArt',
+  ir: 'fullArt',
+  sar: 'fullArt',
+  altart: 'fullArt',
+  secret: 'fullArt',
+  secretrare: 'fullArt',
+};
+
+export function computeSuggestedFinish(marks, finishMask = 0) {
+  const mask = Number(finishMask) || 0;
+  if (marks && marks.firstEdition) {
+    return (mask & FINISH_HOLOFOIL) ? '1stEditionHolofoil' : '1stEditionNormal';
+  }
+  if (marks && marks.ecardReading === 'bars' && (mask & FINISH_REVERSE_HOLOFOIL)) {
+    return 'reverseHolofoil';
+  }
+  if ((mask & FINISH_HOLOFOIL) && !(mask & FINISH_NORMAL)) {
+    return 'holofoil';
+  }
+  if ((mask & FINISH_NORMAL) && !(mask & FINISH_HOLOFOIL)) {
+    return 'normal';
+  }
+  if (mask & FINISH_HOLOFOIL) return 'holofoil';
+  if (mask & FINISH_NORMAL) return 'normal';
+  return 'holofoil';
+}
+
+function normalizeFinish(rawFinish) {
+  const key = String(rawFinish || '').trim().toLowerCase().replace(/[\s_\-]+/g, '');
+  return FINISH_ALIASES[key] || 'any';
+}
+
+function fixRefineDigits(str) {
+  let out = '';
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) {
+    const ch = REFINE_DIGIT_MAP[s[i]] ?? s[i];
+    if (ch >= '0' && ch <= '9') out += ch;
+  }
+  return out;
+}
+
+function parseRefineSerial(rawSerial) {
+  const empty = {
+    rawSerial: '',
+    normalizedSerial: '',
+    localPart: '',
+    promoSetHint: null,
+    setTotal: null,
+    isPartial: false,
+  };
+  const raw = String(rawSerial || '').trim();
+  if (!raw) return empty;
+  const cleaned = raw.replace(/^[\s#]+/, '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return empty;
+
+  // 1. Alphanumeric subset/gallery fraction (TG05/TG30, SL1/95, SL1/SL11, RC21/RC25, SV10/SV94, H1/H32)
+  let m = cleaned.match(REFINE_SUBSET_FRAC_RE);
+  if (m) {
+    const prefix = m[1].toUpperCase();
+    const numS = fixRefineDigits(m[2]);
+    const denPrefix = (m[3] || '').toUpperCase();
+    const denS = fixRefineDigits(m[4]);
+    const numI = numS ? parseInt(numS, 10) : 0;
+    const denI = denS ? parseInt(denS, 10) : 0;
+    if (numI >= 1 && denI >= 1) {
+      const localPart = `${prefix}${numS}`;
+      const denDisplay = denPrefix ? `${denPrefix}${denS}` : String(denI);
+      return {
+        rawSerial: cleaned,
+        normalizedSerial: `${localPart}/${denDisplay}`,
+        localPart,
+        promoSetHint: null,
+        setTotal: denI,
+        isPartial: false,
+      };
+    }
+  }
+
+  // 2. Known promo code (BW38, SWSH123, SVP 044, XY76, SM138, DP51, HGSS01, MEP001)
+  m = cleaned.match(REFINE_PROMO_RE);
+  if (m) {
+    const prefix = m[1].toUpperCase();
+    const numS = fixRefineDigits(m[2]);
+    const denS = m[3] ? fixRefineDigits(m[3]) : '';
+    const numI = numS ? parseInt(numS, 10) : 0;
+    const denI = denS ? parseInt(denS, 10) : 0;
+    if (numI >= 1) {
+      const code = `${prefix}${numS}`;
+      const norm = denI >= 1 ? `${code}/${denI}` : code;
+      const localPart = prefix === 'SVP' ? numS : code;
+      return {
+        rawSerial: cleaned,
+        normalizedSerial: norm,
+        localPart,
+        promoSetHint: REFINE_PROMO_SET_MAP[prefix] || null,
+        setTotal: denI >= 1 ? denI : null,
+        isPartial: false,
+      };
+    }
+  }
+
+  // 3. Standalone subset/gallery code (SL1, TG05, GG45, RC21, SV10, SH1, AR1, RT1, H1)
+  m = cleaned.match(REFINE_SUBSET_SOLO_RE);
+  if (m) {
+    const prefix = m[1].toUpperCase();
+    const numS = fixRefineDigits(m[2]);
+    const numI = numS ? parseInt(numS, 10) : 0;
+    if (numI >= 1) {
+      const code = `${prefix}${numS}`;
+      return {
+        rawSerial: cleaned,
+        normalizedSerial: code,
+        localPart: code,
+        promoSetHint: null,
+        setTotal: null,
+        isPartial: false,
+      };
+    }
+  }
+
+  // 4. Standard numeric fraction (51/99, 058/132, 223/197, O58/l32)
+  m = cleaned.match(REFINE_STD_FRAC_RE);
+  if (m) {
+    const numS = fixRefineDigits(m[1]);
+    const denS = fixRefineDigits(m[2]);
+    const numI = numS ? parseInt(numS, 10) : 0;
+    const denI = denS ? parseInt(denS, 10) : 0;
+    if (numI >= 1 && denI >= 1) {
+      return {
+        rawSerial: cleaned,
+        normalizedSerial: `${numS}/${denI}`,
+        localPart: numS,
+        promoSetHint: null,
+        setTotal: denI,
+        isPartial: false,
+      };
+    }
+  }
+
+  // 5. Partial bare numeric localId (13, 013, #13, O13, l3)
+  m = cleaned.match(REFINE_NUM_ONLY_RE);
+  if (m) {
+    const numS = fixRefineDigits(m[1]);
+    const numI = numS ? parseInt(numS, 10) : 0;
+    if (numI >= 1) {
+      return {
+        rawSerial: cleaned,
+        normalizedSerial: numS,
+        localPart: numS,
+        promoSetHint: null,
+        setTotal: null,
+        isPartial: true,
+      };
+    }
+  }
+
+  // 6. Fallback to OCR serial parser (handles BVV38, noisy phrases, etc.)
+  const fallback = parseSerialText(cleaned);
+  if (fallback && fallback.normalizedSerial) {
+    return { ...fallback, isPartial: false };
+  }
+  return empty;
+}
+
+function fastStripZeros(s) {
+  const u = String(s || '').trim().toUpperCase();
+  if (u && /^[0-9]+$/.test(u)) {
+    return u.replace(/^0+/, '') || '0';
+  }
+  return stripLeadingZeros(u);
+}
+
+function scoreRefineSerial(parsed, cardLocalId, cardSetId, cardSetOfficial) {
+  const normSerial = parsed?.normalizedSerial || '';
+  const localPart = parsed?.localPart || '';
+  const promoHint = parsed?.promoSetHint || null;
+  const setTotal = parsed?.setTotal ?? null;
+  if (!normSerial || !localPart) return [0.0, false];
+
+  const cLocalRaw = String(cardLocalId || '').trim().toUpperCase();
+  const cLocalNz = fastStripZeros(cLocalRaw);
+  const cSet = String(cardSetId || '').trim().toLowerCase();
+
+  let qLocalRaw = parsed._qLocalRaw;
+  let qLocalNz;
+  let qNormNz;
+  let hasAlpha;
+  let isGal;
+  let qDigits;
+  if (qLocalRaw === undefined) {
+    qLocalRaw = localPart.trim().toUpperCase();
+    qLocalNz = fastStripZeros(qLocalRaw);
+    qNormNz = fastStripZeros(normSerial.split('/')[0]);
+    hasAlpha = /[A-Z]/.test(qLocalNz);
+    isGal = /^(TG|GG|RC|SV)/.test(qLocalRaw);
+    qDigits = isGal ? qLocalRaw.replace(/[^0-9]/g, '').replace(/^0+/, '') : '';
+    parsed._qLocalRaw = qLocalRaw;
+    parsed._qLocalNz = qLocalNz;
+    parsed._qNormNz = qNormNz;
+    parsed._hasAlpha = hasAlpha;
+    parsed._isGal = isGal;
+    parsed._qDigits = qDigits;
+  } else {
+    qLocalNz = parsed._qLocalNz;
+    qNormNz = parsed._qNormNz;
+    hasAlpha = parsed._hasAlpha;
+    isGal = parsed._isGal;
+    qDigits = parsed._qDigits;
+  }
+
+  const exactRaw = cLocalRaw === qLocalRaw;
+
+  if (promoHint) {
+    const localMatch = exactRaw || cLocalNz === qLocalNz || cLocalNz === qNormNz;
+    const setMatch = cSet === promoHint;
+    if (localMatch && setMatch) return [1.0, exactRaw];
+    if (localMatch) return [0.90, exactRaw];
+    return [0.0, false];
+  }
+
+  let localExact = exactRaw || cLocalNz === qLocalNz;
+  if (!localExact && isGal && qDigits) {
+    const cDigits = cLocalRaw.replace(/[^0-9]/g, '').replace(/^0+/, '');
+    if (qDigits === cDigits && (cSet.includes('tg') || cSet.includes('gg') || /^(TG|GG|RC|SV)/.test(cLocalRaw))) {
+      localExact = true;
+    }
+  }
+
+  const hasOfficial = cardSetOfficial !== null && cardSetOfficial !== undefined;
+  const totalExact = setTotal !== null && hasOfficial && Number(setTotal) === Number(cardSetOfficial);
+  const totalConflict = setTotal !== null && hasOfficial && Number(setTotal) !== Number(cardSetOfficial);
+
+  if (hasAlpha) {
+    if (localExact && totalExact) return [1.0, exactRaw];
+    if (localExact) return [0.96, exactRaw];
+    return [0.0, false];
+  }
+
+  if (setTotal !== null) {
+    if (localExact && totalExact) return [1.0, exactRaw];
+    if (localExact && !totalConflict) return [0.82, exactRaw];
+    if (localExact && totalConflict) return [0.20, false];
+    if (totalExact) return [0.10, false];
+    return [0.0, false];
+  }
+
+  // Partial numeric serial (e.g. "13" or "013")
+  if (localExact) return [0.90, exactRaw];
+  return [0.0, false];
+}
+
+function finishRefineDelta(normFinish, mask) {
+  if (normFinish === 'holofoil') {
+    if ((mask & FINISH_HOLOFOIL) && !(mask & FINISH_NORMAL)) return 0.32;
+    if (mask & FINISH_HOLOFOIL) return 0.16;
+    if (mask & FINISH_NORMAL) return -0.22;
+    return -0.10;
+  }
+  if (normFinish === 'normal') {
+    if ((mask & FINISH_NORMAL) && !(mask & FINISH_HOLOFOIL)) return 0.32;
+    if (mask & FINISH_NORMAL) return 0.16;
+    return -0.25;
+  }
+  if (normFinish === 'reverseHolofoil') {
+    return (mask & FINISH_REVERSE_HOLOFOIL) ? 0.28 : -0.22;
+  }
+  if (normFinish === 'firstEdition') {
+    return (mask & FINISH_FIRST_EDITION) ? 0.28 : -0.22;
+  }
+  if (normFinish === 'fullArt') {
+    return (mask & FINISH_FULL_ART_OR_ULTRA) ? 0.30 : -0.20;
+  }
+  return 0.0;
+}
+
+function scoreSetHint(cleanSetHint, cardSetId, cardSetName) {
+  if (!cleanSetHint) return 0.0;
+  const hLow = cleanSetHint.toLowerCase();
+  const sidLow = String(cardSetId || '').trim().toLowerCase();
+  const snameLow = String(cardSetName || '').trim().toLowerCase();
+  if (sidLow === hLow || snameLow === hLow) return 0.25;
+  const hAlnum = normalizeAlnum(cleanSetHint);
+  if (!hAlnum) return 0.0;
+  const sidAlnum = normalizeAlnum(sidLow);
+  const snameAlnum = normalizeAlnum(snameLow);
+  if (sidAlnum === hAlnum || snameAlnum === hAlnum) return 0.25;
+  if (hAlnum.length >= 4 && snameAlnum.includes(hAlnum)) return 0.18;
+  return 0.0;
+}
+
+function compressRefineScore(rawScore) {
+  if (rawScore <= 0.0) return 0.0;
+  if (rawScore <= 0.94) return rawScore;
+  return 0.94 + 0.058 * (1.0 - Math.exp(-(rawScore - 0.94) * 2.2));
+}
 
 function isPocketCard(setId, imageBase) {
   if (String(imageBase || '').includes('/tcgp/')) return true;
@@ -212,13 +573,36 @@ function basePokemonName(name) {
   return normalizeAlnum(s);
 }
 
+/**
+ * Normalize a card name to its core species root for contextual sibling matching.
+ * 100% dual-parity mirror of ml/recognizer.py `species_root_name()`.
+ */
+export function speciesRootName(name) {
+  let s = String(name || '').trim();
+  if (!s) return '';
+  s = s.replace(SPECIES_POSSESSIVE_RE, '').trim();
+  for (let i = 0; i < 3; i++) {
+    const nxt = s.replace(SPECIES_PREFIX_RE, '').trim();
+    if (!nxt || nxt === s) break;
+    s = nxt;
+  }
+  for (let i = 0; i < 4; i++) {
+    const nxt = s.replace(SPECIES_SUFFIX_RE, '').trim();
+    if (!nxt || nxt === s) break;
+    s = nxt;
+  }
+  return normalizeAlnum(s);
+}
+
 function hasUpsideDownCue(rawSerial) {
   return UPSIDE_DOWN_CUE_RE.test(String(rawSerial || ''));
 }
 
 function wholeSpeciesOverlap(baseA, nameB) {
   if (!baseA || baseA.length < 4) return false;
-  const tokens = String(nameB || '').toLowerCase().match(/[a-z0-9]+/g) || [];
+  const lowB = String(nameB || '').toLowerCase();
+  if (!lowB.includes(baseA)) return false;
+  const tokens = lowB.match(/[a-z0-9]+/g) || [];
   return tokens.includes(baseA);
 }
 
@@ -262,10 +646,15 @@ const state = {
   patchMeanAlpha: 0.60,
   adapter: null,           // Parsed rank-128 contrastive adapter weights (optional, ~188 KB gz)
   phash: null,             // Uint8Array (count * 28)
+  finishes: null,          // Uint8Array (count) - optional V5 1-byte per-card finish bitmask
   isPocket: null,          // Uint8Array (count) - 1 if digital TCG Pocket card
   idToIdx: null,           // Map<string, number>
   speciesLookup: null,     // Map<string, number[]>
+  rootSpeciesLookup: null, // Map<string, number[]> - V5 contextual sibling root-species index
   serialLookup: null,      // Map<string, number[]>
+  localIdLookup: null,     // Map<string, number[]> - O(1) partial localId lookup for refineCardMatch()
+  baseNames: null,         // Array<string> - precomputed basePokemonName per catalog card
+  rootNames: null,         // Array<string> - precomputed speciesRootName per catalog card
   count: 0,
   dim: 384,
   indexLoaded: false,
@@ -395,7 +784,11 @@ function buildAuxLookups() {
   const pocketMask = new Uint8Array(count);
   const idMap = new Map();
   const speciesMap = new Map();
+  const rootSpeciesMap = new Map();
   const lookup = new Map();
+  const localMap = new Map();
+  const baseNames = new Array(count);
+  const rootNames = new Array(count);
   const addKey = (map, k, idx) => {
     let arr = map.get(k);
     if (!arr) {
@@ -407,12 +800,18 @@ function buildAuxLookups() {
   for (let i = 0; i < count; i++) {
     const row = state.meta[i];
     idMap.set(row[0], i);
+    const bname = basePokemonName(row[1]);
+    const rname = speciesRootName(row[1]);
+    baseNames[i] = bname;
+    rootNames[i] = rname;
     const isPkt = isPocketCard(row[3], row[6]);
     if (isPkt) {
       pocketMask[i] = 1;
-    } else {
-      const bname = basePokemonName(row[1]);
-      if (bname.length >= 3) addKey(speciesMap, bname, i);
+    } else if (bname.length >= 3) {
+      addKey(speciesMap, bname, i);
+    }
+    if (rname) {
+      addKey(rootSpeciesMap, rname, i);
     }
     const lidNz = stripLeadingZeros(String(row[2]));
     const setId = String(row[3]).toLowerCase();
@@ -421,14 +820,21 @@ function buildAuxLookups() {
       addKey(lookup, `${lidNz}/${setOff}`, i);
     }
     addKey(lookup, `${setId}:${lidNz}`, i);
-    if (lidNz && /[A-Z]/.test(lidNz)) {
-      addKey(lookup, lidNz, i);
+    if (lidNz) {
+      addKey(localMap, lidNz, i);
+      if (/[A-Z]/.test(lidNz)) {
+        addKey(lookup, lidNz, i);
+      }
     }
   }
   state.isPocket = pocketMask;
   state.idToIdx = idMap;
   state.speciesLookup = speciesMap;
+  state.rootSpeciesLookup = rootSpeciesMap;
   state.serialLookup = lookup;
+  state.localIdLookup = localMap;
+  state.baseNames = baseNames;
+  state.rootNames = rootNames;
 }
 
 // --- Bit-Exact 366-D Blur-Immune Spatial Color Layout (mirrors ml/spatial_layout.py verbatim) ---
@@ -1276,10 +1682,17 @@ export async function initScanner(onProgress) {
       const hasBlurFile = Boolean(manifest.files?.embeddingsBlur);
       const hasSpatialFile = Boolean(manifest.files?.spatialLayout);
       const wantAdapter = Boolean(FUSION_CONFIG.v2.adapterEnabled && FUSION_CONFIG.v2.adapterFile);
+      const finishesUrl = resolveDataUrl(manifest.files?.cardFinishes || 'data/card-finishes.bin.gz');
 
-      const cacheKey = `v3:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp3' : 'base'}`;
+      const cacheKey = `v5:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp3' : 'base'}`;
+      const legacyV3Key = `v3:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp3' : 'base'}`;
       emitProgress('cache-check', 'Checking local IndexedDB cache...', 0.12, 'loading');
-      const cached = await idbGet(cacheKey);
+      let cached = await idbGet(cacheKey);
+      let fromLegacyCache = false;
+      if (!cached) {
+        cached = await idbGet(legacyV3Key);
+        fromLegacyCache = Boolean(cached);
+      }
 
       if (
         cached &&
@@ -1298,6 +1711,29 @@ export async function initScanner(onProgress) {
         state.spatialLayout = hasSpatialFile ? new Int8Array(cached.spatialLayout) : null;
         state.adapter = cached.adapter instanceof ArrayBuffer ? parseAdapterWeights(cached.adapter) : null;
         state.phash = new Uint8Array(cached.phash);
+
+        if (cached.cardFinishes instanceof ArrayBuffer && cached.cardFinishes.byteLength === state.count) {
+          state.finishes = new Uint8Array(cached.cardFinishes);
+          if (fromLegacyCache) {
+            idbSet(cacheKey, cached);
+          }
+        } else {
+          // Re-fetch only the tiny ~6 KB card-finishes.bin.gz and upgrade cache cleanly
+          const finishesBuf = await fetchAndDecompressGzip(finishesUrl).catch(() => null);
+          const validFin = finishesBuf && finishesBuf.byteLength === state.count ? finishesBuf : null;
+          state.finishes = validFin ? new Uint8Array(validFin) : null;
+          if (validFin || fromLegacyCache) {
+            idbSet(cacheKey, {
+              meta: cached.meta,
+              embeddings: cached.embeddings,
+              embeddingsBlur: cached.embeddingsBlur || null,
+              spatialLayout: cached.spatialLayout || null,
+              adapter: cached.adapter ?? null,
+              phash: cached.phash,
+              cardFinishes: validFin,
+            });
+          }
+        }
       } else {
         emitProgress('download-index', `Downloading ${state.count.toLocaleString()}-card V2 multi-domain index...`, 0.20, 'loading');
         const adapterUrl = wantAdapter ? resolveDataUrl(manifest.files?.adapter || FUSION_CONFIG.v2.adapterFile) : null;
@@ -1308,8 +1744,9 @@ export async function initScanner(onProgress) {
           hasBlurFile ? fetchAndDecompressGzip(resolveDataUrl(manifest.files.embeddingsBlur)) : Promise.resolve(null),
           hasSpatialFile ? fetchAndDecompressGzip(resolveDataUrl(manifest.files.spatialLayout)) : Promise.resolve(null),
           adapterUrl ? fetchAndDecompressGzip(adapterUrl).catch(() => null) : Promise.resolve(null),
+          fetchAndDecompressGzip(finishesUrl).catch(() => null),
         ];
-        const [metaBuf, embBuf, phashBuf, embBlurBuf, spatialBuf, adapterBuf] = await Promise.all(fetches);
+        const [metaBuf, embBuf, phashBuf, embBlurBuf, spatialBuf, adapterBuf, finishesBuf] = await Promise.all(fetches);
 
         emitProgress('parse-index', 'Preparing multi-domain visual, spatial & pHash index...', 0.52, 'loading');
         const metaJson = new TextDecoder('utf-8').decode(metaBuf);
@@ -1320,6 +1757,8 @@ export async function initScanner(onProgress) {
         state.spatialLayout = spatialBuf ? new Int8Array(spatialBuf) : null;
         state.adapter = adapterBuf ? parseAdapterWeights(adapterBuf) : null;
         state.phash = new Uint8Array(phashBuf);
+        const validFin = finishesBuf && finishesBuf.byteLength === state.count ? finishesBuf : null;
+        state.finishes = validFin ? new Uint8Array(validFin) : null;
 
         // Cache in IndexedDB asynchronously without blocking scan readiness
         idbSet(cacheKey, {
@@ -1329,6 +1768,7 @@ export async function initScanner(onProgress) {
           spatialLayout: spatialBuf,
           adapter: adapterBuf || null,
           phash: phashBuf,
+          cardFinishes: validFin,
         });
       }
 
@@ -1378,6 +1818,7 @@ export function getScannerStatus() {
     hasAdapter: Boolean(state.adapter),
     adapterRank: state.adapter?.rank || 0,
     hasNumberReader: isNumberReaderReady(),
+    hasFinishBitmask: Boolean(state.finishes),
     fusionVersion: FUSION_CONFIG.version,
     error: state.error,
   };
@@ -1766,6 +2207,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
       setOfficial: row[5],
       imageBase: row[6],
       score: Math.round(score * 100000) / 100000,
+      finishMask: state.finishes ? state.finishes[idx] : 0,
       signals: {
         visual: Math.round(visS * 100000) / 100000,
         sharp: Math.round(shClamp * 100000) / 100000,
@@ -1791,6 +2233,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
 
   const out = {
     candidates,
+    _shortlist: scored.slice(0, 60),
     lookAlikeWarning,
     lookAlikeReason,
     quality,
@@ -1829,6 +2272,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
       minGate,
       hasName,
       ocrInfo,
+      forcePhashOnly: !useDinov2,
     };
   }
   return out;
@@ -1996,6 +2440,7 @@ function buildCandidateFromCtx(idx, ctx) {
     setOfficial: row[5],
     imageBase: row[6],
     score: Math.round(score * 100000) / 100000,
+    finishMask: state.finishes ? state.finishes[idx] : 0,
     signals: {
       visual: Math.round(visS * 100000) / 100000,
       sharp: Math.round(shClamp * 100000) / 100000,
@@ -2664,6 +3109,23 @@ export async function identifyCard(cropCanvas, options = {}) {
 
   res.verifier = verifierMeta;
 
+  // Retain lightweight Top-60 shortlist (with any CRNN/verifier updates synced) before slicing to topK
+  const rawShortlist = Array.isArray(res._shortlist) ? res._shortlist : [];
+  const mergedShortlist = [];
+  const seenSl = new Set();
+  for (const c of res.candidates) {
+    if (!c || !c.id || seenSl.has(c.id)) continue;
+    seenSl.add(c.id);
+    mergedShortlist.push({ ...c, signals: { ...(c.signals || {}) } });
+  }
+  for (const c of rawShortlist) {
+    if (mergedShortlist.length >= 60) break;
+    if (!c || !c.id || seenSl.has(c.id)) continue;
+    seenSl.add(c.id);
+    mergedShortlist.push({ ...c, signals: { ...(c.signals || {}) } });
+  }
+  res._shortlist = mergedShortlist.slice(0, 60);
+
   // Final slice to requested topK before marks detection
   res.candidates = res.candidates.slice(0, Math.max(1, topK));
 
@@ -2686,5 +3148,644 @@ export async function identifyCard(cropCanvas, options = {}) {
     res.marks = skippedMarks();
   }
 
+  const topMask = res.candidates.length > 0 ? (Number(res.candidates[0].finishMask) || 0) : 0;
+  res.suggestedFinish = computeSuggestedFinish(res.marks, topMask);
+
+  // V5 Contextual Sibling Surfacing (never alters candidates[0]; replaces weak unrelated slots 1..topK-1)
+  injectContextualSiblings(res, {
+    topK,
+    rankCtx,
+    includePocket: !excludePocket,
+  });
+
   return res;
+}
+
+/**
+ * Surface same-species / same-name / same-artwork siblings in `relatedSiblings` (Top-6)
+ * and weak unrelated slots `candidates[1..topK-1]`.
+ * 100% dual-parity mirror of ml/recognizer.py `CardRecognizer.inject_contextual_siblings()`.
+ *
+ * Invariants:
+ *  - NEVER alters `candidates[0]` (Top-1) or its score/fields (only tags `matchContext: 'top'`).
+ *  - NEVER reorders or displaces strong visual runners-up (`cand.visual >= c0.visual - 0.08`
+ *    or `cand.score >= c0.score - 0.06`).
+ *  - Replaces only weak unrelated slots (`cand.visual < c0.visual - 0.08 && cand.score < c0.score - 0.06`)
+ *    with the highest-scoring contextual siblings not already present in `candidates`.
+ *  - Zero duplicate IDs in `candidates`, `candidates.length <= topK`, zero extra model inference (< 1 ms).
+ *
+ * @param {object} scanResult
+ * @param {{ topK?: number|null, rankCtx?: object|null, includePocket?: boolean }} [options]
+ * @returns {object}
+ */
+export function injectContextualSiblings(
+  scanResult,
+  { topK = null, rankCtx = null, includePocket = undefined } = {},
+) {
+  if (!scanResult || typeof scanResult !== 'object') return scanResult;
+
+  const origCands = Array.isArray(scanResult.candidates) ? scanResult.candidates.slice() : [];
+  if (origCands.length === 0) {
+    scanResult.relatedSiblings = [];
+    return scanResult;
+  }
+
+  const k = (topK !== null && topK !== undefined)
+    ? Math.max(1, Math.round(Number(topK) || 1))
+    : Math.max(1, origCands.length);
+  const excludePocket = includePocket !== undefined
+    ? !includePocket
+    : Boolean(FUSION_CONFIG.excludePocketByDefault);
+
+  // Preserve Top-1 intact (only additive matchContext tag)
+  const c0 = origCands[0];
+  c0.matchContext = 'top';
+  const c0Id = String(c0.id || '');
+  const c0Name = String(c0.name || '');
+  const c0Sigs = (c0.signals && typeof c0.signals === 'object') ? c0.signals : {};
+  const c0Vis = Number(c0Sigs.visual ?? 0) || 0;
+  const c0Score = Number(c0.score ?? 0) || 0;
+
+  // Deduplicate initial candidates[0..k-1] while keeping c0 at index 0
+  const work = [c0];
+  const workSeen = new Set();
+  if (c0Id) workSeen.add(c0Id);
+  for (let i = 1; i < origCands.length && work.length < k; i++) {
+    const cand = origCands[i];
+    if (!cand || typeof cand !== 'object') continue;
+    const cid = String(cand.id || '');
+    if (cid && workSeen.has(cid)) continue;
+    if (cid) workSeen.add(cid);
+    work.push(cand);
+  }
+
+  const root0 = speciesRootName(c0Name);
+  const normName0 = normalizeAlnum(c0Name);
+  if (!root0) {
+    for (let i = 1; i < work.length; i++) {
+      work[i].matchContext = 'visual';
+    }
+    scanResult.candidates = work;
+    scanResult.relatedSiblings = [];
+    return scanResult;
+  }
+
+  // Fast lookup of already-scored candidates + _shortlist (first-seen preserves CRNN/verifier updates)
+  const shortlistById = new Map();
+  const slSources = [origCands, Array.isArray(scanResult._shortlist) ? scanResult._shortlist : []];
+  for (const srcList of slSources) {
+    for (const item of srcList) {
+      if (!item || typeof item !== 'object') continue;
+      const iid = String(item.id || '');
+      if (iid && !shortlistById.has(iid)) {
+        shortlistById.set(iid, item);
+      }
+    }
+  }
+
+  const idx0 = (c0Id && state.idToIdx) ? state.idToIdx.get(c0Id) : undefined;
+  const twinThr = Number(FUSION_CONFIG.lookAlike?.catalogTwinCosine ?? 0.79);
+  const hasEmb = Boolean(idx0 !== undefined && state.embeddings && state.embNorms);
+  const forcePhash = Boolean(rankCtx && rankCtx.forcePhashOnly);
+  const useCtxVis = Boolean(rankCtx && !forcePhash);
+  const dim = state.dim;
+
+  // Gather all catalog siblings sharing root0 (excluding c0 and Pocket if excludePocket)
+  const rawPeers = (state.rootSpeciesLookup && state.meta)
+    ? (state.rootSpeciesLookup.get(root0) || [])
+    : [];
+  const peerIndices = [];
+  for (let p = 0; p < rawPeers.length; p++) {
+    const j = rawPeers[p];
+    if (j === idx0) continue;
+    if (excludePocket && state.isPocket && state.isPocket[j]) continue;
+    peerIndices.push(j);
+  }
+
+  const siblingEntries = [];
+  const seenSib = new Set();
+  if (c0Id) seenSib.add(c0Id);
+
+  const off0 = hasEmb ? idx0 * dim : 0;
+  const n0 = hasEmb ? state.embNorms[idx0] : 1.0;
+
+  // Pass A: Catalog peers in state.rootSpeciesLookup.get(root0)
+  for (let p = 0; p < peerIndices.length; p++) {
+    const j = peerIndices[p];
+    const row = state.meta[j];
+    const cid = row[0];
+    if (seenSib.has(cid)) continue;
+    seenSib.add(cid);
+
+    let embCos = 0.0;
+    if (hasEmb) {
+      const offJ = j * dim;
+      let dot = 0;
+      for (let d = 0; d < dim; d++) dot += state.embeddings[off0 + d] * state.embeddings[offJ + d];
+      embCos = dot / (n0 * state.embNorms[j]);
+    }
+
+    let relation;
+    if (hasEmb && embCos >= twinThr) {
+      relation = 'same-artwork';
+    } else if (normName0 && normalizeAlnum(row[1]) === normName0) {
+      relation = 'same-name';
+    } else {
+      relation = 'same-species';
+    }
+
+    const existing = shortlistById.get(cid);
+    let visScore;
+    let candScore;
+    let mask;
+    let candTemplate;
+
+    if (existing) {
+      const exSigs = (existing.signals && typeof existing.signals === 'object') ? existing.signals : {};
+      visScore = (typeof exSigs.visual === 'number' && Number.isFinite(exSigs.visual))
+        ? exSigs.visual
+        : (Number(existing.score ?? 0) || 0);
+      if (useCtxVis && visScore <= 0.0) {
+        visScore = Number(rankCtx.visualScores[j]);
+      } else if (rankCtx && forcePhash) {
+        visScore = 0.74 * Number(rankCtx.phashScores[j]) + 0.26 * Number(rankCtx.colorScores[j]);
+      }
+      candScore = Number(existing.score ?? 0) || 0;
+      if (c0Score > 0.0 && candScore > c0Score) candScore = c0Score;
+      mask = state.finishes ? state.finishes[j] : (Number(existing.finishMask) || 0);
+      candTemplate = {
+        ...existing,
+        score: Math.round(candScore * 100000) / 100000,
+        finishMask: mask,
+        signals: { ...exSigs },
+        matchContext: relation,
+        relation,
+      };
+    } else if (rankCtx) {
+      const built = buildCandidateFromCtx(j, rankCtx);
+      visScore = useCtxVis
+        ? Number(built.signals.visual)
+        : (0.74 * Number(rankCtx.phashScores[j]) + 0.26 * Number(rankCtx.colorScores[j]));
+      const rawSc = Number(built.score);
+      candScore = c0Score > 0.0 ? Math.min(c0Score, rawSc) : rawSc;
+      mask = Number(built.finishMask) || 0;
+      built.score = Math.round(candScore * 100000) / 100000;
+      built.matchContext = relation;
+      built.relation = relation;
+      candTemplate = built;
+    } else {
+      visScore = Math.max(0.0, Math.min(1.0, embCos * (c0Vis > 0.0 ? c0Vis : 1.0)));
+      const rawSc = visScore * 0.90;
+      candScore = c0Score > 0.0 ? Math.min(c0Score, rawSc) : rawSc;
+      mask = state.finishes ? state.finishes[j] : 0;
+      candTemplate = {
+        id: row[0],
+        name: row[1],
+        localId: row[2],
+        setId: row[3],
+        setName: row[4],
+        setOfficial: row[5],
+        imageBase: row[6],
+        score: Math.round(candScore * 100000) / 100000,
+        finishMask: mask,
+        signals: {
+          visual: Math.round(visScore * 100000) / 100000,
+          phash: 0.0,
+          color: 0.0,
+          ocrName: 0.0,
+          ocrSerial: 0.0,
+        },
+        matchContext: relation,
+        relation,
+      };
+    }
+
+    siblingEntries.push({
+      id: row[0],
+      name: row[1],
+      localId: row[2],
+      setId: row[3],
+      setName: row[4],
+      setOfficial: row[5],
+      imageBase: row[6],
+      finishMask: mask,
+      visScoreR: Math.round(visScore * 100000) / 100000,
+      embCosR: Math.round(embCos * 100000) / 100000,
+      candScoreR: Math.round(candScore * 100000) / 100000,
+      relation,
+      candidate: candTemplate,
+    });
+  }
+
+  // Pass B: Non-catalog siblings already in candidates/_shortlist (supports synthetic fixtures)
+  for (const [cid, ex] of shortlistById.entries()) {
+    if (seenSib.has(cid)) continue;
+    if (excludePocket && isPocketCard(ex.setId, ex.imageBase)) continue;
+    const exName = String(ex.name || '');
+    if (speciesRootName(exName) !== root0) continue;
+    seenSib.add(cid);
+
+    const exSigs = (ex.signals && typeof ex.signals === 'object') ? ex.signals : {};
+    const visScore = (typeof exSigs.visual === 'number' && Number.isFinite(exSigs.visual))
+      ? exSigs.visual
+      : (Number(ex.score ?? 0) || 0);
+    let candScore = Number(ex.score ?? 0) || 0;
+    if (c0Score > 0.0 && candScore > c0Score) candScore = c0Score;
+    const relation = (normName0 && normalizeAlnum(exName) === normName0) ? 'same-name' : 'same-species';
+    const mask = Number(ex.finishMask) || 0;
+    const candTemplate = {
+      ...ex,
+      score: Math.round(candScore * 100000) / 100000,
+      finishMask: mask,
+      signals: { ...exSigs },
+      matchContext: relation,
+      relation,
+    };
+    siblingEntries.push({
+      id: cid,
+      name: exName,
+      localId: ex.localId || '',
+      setId: ex.setId || '',
+      setName: ex.setName || '',
+      setOfficial: ex.setOfficial ?? null,
+      imageBase: ex.imageBase || '',
+      finishMask: mask,
+      visScoreR: Math.round(visScore * 100000) / 100000,
+      embCosR: 0.0,
+      candScoreR: Math.round(candScore * 100000) / 100000,
+      relation,
+      candidate: candTemplate,
+    });
+  }
+
+  // Deterministic sort: highest visualScore, then artwork cosine, then score, then ASCII id
+  siblingEntries.sort((a, b) => {
+    if (b.visScoreR !== a.visScoreR) return b.visScoreR - a.visScoreR;
+    if (b.embCosR !== a.embCosR) return b.embCosR - a.embCosR;
+    if (b.candScoreR !== a.candScoreR) return b.candScoreR - a.candScoreR;
+    return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+  });
+
+  const siblingRelById = new Map();
+  for (let i = 0; i < siblingEntries.length; i++) {
+    siblingRelById.set(siblingEntries[i].id, siblingEntries[i].relation);
+  }
+
+  const relatedSiblings = siblingEntries.slice(0, SIBLING_MAX_RELATED).map((e) => ({
+    id: e.id,
+    name: e.name,
+    localId: e.localId,
+    number: e.localId,
+    setId: e.setId,
+    setCode: e.setId,
+    setName: e.setName,
+    set: e.setName,
+    setOfficial: e.setOfficial,
+    imageBase: e.imageBase,
+    visualScore: e.visScoreR,
+    score: e.candScoreR,
+    finishMask: e.finishMask,
+    relation: e.relation,
+    matchContext: e.relation,
+  }));
+
+  // Tag strong slots & replace weak unrelated slots in candidates[1..k-1]
+  if (k > 1) {
+    const replaceableSlots = [];
+    const keptIds = new Set();
+    if (c0Id) keptIds.add(c0Id);
+
+    for (let i = 1; i < work.length; i++) {
+      const cand = work[i];
+      const cid = String(cand.id || '');
+      let sibRel = siblingRelById.get(cid) ?? null;
+      if (sibRel === null && speciesRootName(cand.name || '') === root0) {
+        sibRel = (normName0 && normalizeAlnum(cand.name || '') === normName0) ? 'same-name' : 'same-species';
+      }
+      const candSigs = (cand.signals && typeof cand.signals === 'object') ? cand.signals : {};
+      const candVis = Number(candSigs.visual ?? 0) || 0;
+      const candScore = Number(cand.score ?? 0) || 0;
+      const isWeak =
+        (c0Vis - candVis) > (SIBLING_WEAK_VISUAL_GAP + 1e-9) &&
+        (c0Score - candScore) > (SIBLING_WEAK_SCORE_GAP + 1e-9);
+      if (sibRel === null && isWeak) {
+        replaceableSlots.push(i);
+      } else {
+        cand.matchContext = sibRel !== null ? sibRel : 'visual';
+        if (sibRel !== null) cand.relation = sibRel;
+        if (cid) keptIds.add(cid);
+      }
+    }
+
+    const availableSibs = siblingEntries.filter((e) => !keptIds.has(e.id));
+    let sibCursor = 0;
+    for (let s = 0; s < replaceableSlots.length; s++) {
+      const slotI = replaceableSlots[s];
+      if (sibCursor < availableSibs.length) {
+        const entry = availableSibs[sibCursor++];
+        keptIds.add(entry.id);
+        work[slotI] = entry.candidate;
+      } else {
+        work[slotI].matchContext = 'visual';
+      }
+    }
+
+    while (work.length < k && sibCursor < availableSibs.length) {
+      const entry = availableSibs[sibCursor++];
+      if (keptIds.has(entry.id)) continue;
+      keptIds.add(entry.id);
+      work.push(entry.candidate);
+    }
+  }
+
+  scanResult.candidates = work.slice(0, k);
+  scanResult.relatedSiblings = relatedSiblings;
+  return scanResult;
+}
+
+/**
+ * Instant (<5 ms) user-assisted re-ranking by card serial, finish, and/or set hint.
+ * 100% dual-parity with ml/recognizer.py CardRecognizer.refine_card_match().
+ *
+ * @param {object} scanResult - Result returned by identifyCard() (uses _shortlist / candidates + marks)
+ * @param {{ serial?: string, finish?: string, setHint?: string, topK?: number, includePocket?: boolean }} [options]
+ * @returns {{
+ *   candidates: Array<object>,
+ *   refinedBy: { serial: string, finish: string, setHint: string },
+ *   suggestedFinish: string,
+ *   lookAlikeWarning: boolean,
+ *   lookAlikeReason: string|null
+ * }}
+ */
+export function refineCardMatch(
+  scanResult,
+  { serial = '', finish = 'any', setHint = '', topK = 5, includePocket = false } = {},
+) {
+  const parsed = parseRefineSerial(serial);
+  const normSerial = parsed.normalizedSerial;
+  const hasSerial = Boolean(normSerial);
+  const normFinish = normalizeFinish(finish);
+  const cleanSetHint = String(setHint || '').trim();
+  const hasSetHint = Boolean(cleanSetHint);
+  const hasAnyRefinement = hasSerial || normFinish !== 'any' || hasSetHint;
+  const k = Math.max(1, Math.round(topK || 5));
+  const excludePocket = !includePocket;
+
+  const origCands = (scanResult && Array.isArray(scanResult.candidates)) ? scanResult.candidates : [];
+  const origShortlist = (scanResult && Array.isArray(scanResult._shortlist)) ? scanResult._shortlist : [];
+  const c0 = origCands.length > 0 ? origCands[0] : (origShortlist.length > 0 ? origShortlist[0] : null);
+  const c0NameRaw = c0 && typeof c0 === 'object' ? String(c0.name || '') : '';
+  const c0BaseSpecies = c0NameRaw ? basePokemonName(c0NameRaw) : '';
+
+  // 1. Seed pool from scanResult candidates + _shortlist (non-mutating, deduplicated)
+  const pool = [];
+  const seenIds = new Set();
+  for (const srcList of [origCands, origShortlist]) {
+    for (const c of srcList) {
+      if (!c || typeof c !== 'object') continue;
+      const cid = String(c.id || '');
+      if (!cid || seenIds.has(cid)) continue;
+      if (excludePocket && isPocketCard(c.setId, c.imageBase)) continue;
+      seenIds.add(cid);
+      const idx = state.idToIdx ? state.idToIdx.get(cid) : undefined;
+      const mask = (state.finishes && idx !== undefined)
+        ? state.finishes[idx]
+        : (Number(c.finishMask) || 0);
+      const origScore = Number(c.score ?? 0) || 0;
+      const origSigs = { ...(c.signals || {}) };
+      const baseVis = typeof origSigs.visual === 'number' && Number.isFinite(origSigs.visual)
+        ? origSigs.visual
+        : (origScore * 0.85);
+      pool.push({
+        id: cid,
+        name: c.name || '',
+        localId: c.localId || '',
+        setId: c.setId || '',
+        setName: c.setName || '',
+        setOfficial: c.setOfficial ?? null,
+        imageBase: c.imageBase || '',
+        finishMask: mask,
+        baseScore: origScore,
+        baseVis,
+        origSignals: origSigs,
+      });
+    }
+  }
+
+  // 2. Catalog serial rescue (+ O(1) partial localId lookup / linear scan fallback)
+  const rescuedIndices = [];
+  const seenRescue = new Set();
+  const addRescueIdx = (ridx) => {
+    if (seenRescue.has(ridx)) return;
+    if (excludePocket && state.isPocket && state.isPocket[ridx]) return;
+    seenRescue.add(ridx);
+    rescuedIndices.push(ridx);
+  };
+
+  if (state.meta && state.meta.length > 0) {
+    if (hasSerial) {
+      const lidNz = stripLeadingZeros(parsed.localPart);
+      const setTotal = parsed.setTotal;
+      const promoHint = parsed.promoSetHint;
+      const pushFromMap = (map, key) => {
+        if (!map) return;
+        const arr = map.get(key);
+        if (!arr) return;
+        for (let i = 0; i < arr.length; i++) addRescueIdx(arr[i]);
+      };
+      if (promoHint && lidNz) pushFromMap(state.serialLookup, `${promoHint}:${lidNz}`);
+      if (lidNz && setTotal !== null) pushFromMap(state.serialLookup, `${lidNz}/${setTotal}`);
+      if (hasSetHint && lidNz) pushFromMap(state.serialLookup, `${cleanSetHint.toLowerCase()}:${lidNz}`);
+      if (lidNz && /[A-Z]/.test(lidNz)) pushFromMap(state.serialLookup, lidNz);
+      if (lidNz && (parsed.isPartial || rescuedIndices.length === 0)) {
+        if (state.localIdLookup) {
+          pushFromMap(state.localIdLookup, lidNz);
+        } else {
+          for (let i = 0; i < state.meta.length; i++) {
+            if (stripLeadingZeros(String(state.meta[i][2])) === lidNz) addRescueIdx(i);
+          }
+        }
+      }
+    }
+
+    if (hasSetHint && c0BaseSpecies && state.speciesLookup) {
+      const peers = state.speciesLookup.get(c0BaseSpecies);
+      if (peers) {
+        for (let i = 0; i < peers.length; i++) {
+          const ridx = peers[i];
+          const row = state.meta[ridx];
+          if (scoreSetHint(cleanSetHint, row[3], row[4]) > 0) addRescueIdx(ridx);
+        }
+      }
+    }
+
+    for (let i = 0; i < rescuedIndices.length; i++) {
+      const ridx = rescuedIndices[i];
+      const row = state.meta[ridx];
+      const cid = row[0];
+      if (seenIds.has(cid)) continue;
+      seenIds.add(cid);
+      const candBase = (state.baseNames && ridx < state.baseNames.length)
+        ? state.baseNames[ridx]
+        : basePokemonName(row[1]);
+      const sameSpecies = Boolean(c0BaseSpecies && candBase === c0BaseSpecies);
+      const tokOverlap = !sameSpecies && Boolean(c0BaseSpecies) && (
+        wholeSpeciesOverlap(c0BaseSpecies, row[1]) || wholeSpeciesOverlap(candBase, c0NameRaw)
+      );
+      const rescuedBase = sameSpecies ? 0.35 : (tokOverlap ? 0.22 : 0.05);
+      const mask = state.finishes ? state.finishes[ridx] : 0;
+      pool.push({
+        id: cid,
+        name: row[1],
+        localId: row[2],
+        setId: row[3],
+        setName: row[4],
+        setOfficial: row[5],
+        imageBase: row[6],
+        finishMask: mask,
+        baseScore: rescuedBase,
+        baseVis: rescuedBase,
+        origSignals: {
+          visual: Math.round(rescuedBase * 100000) / 100000,
+          phash: 0.0,
+          color: 0.0,
+          ocrName: 0.0,
+          ocrSerial: 0.0,
+        },
+      });
+    }
+  }
+
+  const hasBitmask = Boolean(state.finishes) || pool.some((e) => e.finishMask > 0);
+
+  // 3. Re-rank every candidate in pool
+  const rankedEntries = [];
+  for (let i = 0; i < pool.length; i++) {
+    const entry = pool[i];
+    const mask = entry.finishMask;
+    const baseScore = entry.baseScore;
+
+    let serMatch = 0.0;
+    let serialDelta = 0.0;
+    if (hasSerial) {
+      let exactRaw = false;
+      [serMatch, exactRaw] = scoreRefineSerial(parsed, entry.localId, entry.setId, entry.setOfficial);
+      if (serMatch >= 0.85) {
+        serialDelta = 0.85 * serMatch + (exactRaw ? 0.015 : 0.0);
+      } else if (serMatch >= 0.50) {
+        serialDelta = 0.50 * serMatch;
+      } else if (serMatch > 0.0) {
+        serialDelta = -0.15;
+      } else {
+        serialDelta = parsed.isPartial ? -0.20 : -0.25;
+      }
+    }
+
+    const finishDelta = (normFinish !== 'any' && hasBitmask)
+      ? finishRefineDelta(normFinish, mask)
+      : 0.0;
+    const setDelta = hasSetHint ? scoreSetHint(cleanSetHint, entry.setId, entry.setName) : 0.0;
+
+    let rawScore;
+    let displayScore;
+    if (!hasAnyRefinement) {
+      rawScore = baseScore;
+      displayScore = Math.round(baseScore * 100000) / 100000;
+    } else {
+      rawScore = baseScore + serialDelta + finishDelta + setDelta;
+      displayScore = Math.round(compressRefineScore(rawScore) * 100000) / 100000;
+    }
+
+    const sigs = { ...entry.origSignals };
+    if (sigs.visual === undefined) {
+      sigs.visual = Math.round(entry.baseVis * 100000) / 100000;
+    }
+    sigs.refineSerial = Math.round(serMatch * 100000) / 100000;
+    sigs.refineFinish = Math.round(finishDelta * 100000) / 100000;
+    if (hasSetHint) {
+      sigs.refineSet = Math.round(setDelta * 100000) / 100000;
+    }
+
+    rankedEntries.push({
+      rawScore,
+      cand: {
+        id: entry.id,
+        name: entry.name,
+        localId: entry.localId,
+        setId: entry.setId,
+        setName: entry.setName,
+        setOfficial: entry.setOfficial,
+        imageBase: entry.imageBase,
+        score: displayScore,
+        finishMask: mask,
+        signals: sigs,
+      },
+    });
+  }
+
+  rankedEntries.sort((a, b) => (
+    b.rawScore !== a.rawScore
+      ? b.rawScore - a.rawScore
+      : (Number(b.cand.signals.visual ?? 0) - Number(a.cand.signals.visual ?? 0))
+  ));
+
+  const topEntries = rankedEntries.slice(0, k);
+  const topRawScores = topEntries.map((e) => e.rawScore);
+  const topKList = topEntries.map((e) => e.cand);
+
+  // 4. Smart suggestedFinish & updated look-alike warning
+  const marks = (scanResult && typeof scanResult === 'object') ? (scanResult.marks || null) : null;
+  const topMask = topKList.length > 0 ? (Number(topKList[0].finishMask) || 0) : 0;
+  let suggestedFinish;
+  if (normFinish === 'reverseHolofoil') {
+    suggestedFinish = 'reverseHolofoil';
+  } else if (normFinish === 'firstEdition') {
+    suggestedFinish = (topMask & FINISH_HOLOFOIL) ? '1stEditionHolofoil' : '1stEditionNormal';
+  } else if (normFinish === 'normal') {
+    suggestedFinish = (marks && marks.firstEdition) ? '1stEditionNormal' : 'normal';
+  } else if (normFinish === 'holofoil' || normFinish === 'fullArt') {
+    suggestedFinish = (marks && marks.firstEdition) ? '1stEditionHolofoil' : 'holofoil';
+  } else {
+    suggestedFinish = computeSuggestedFinish(marks, topMask);
+  }
+
+  let lookAlikeWarning = false;
+  let lookAlikeReason = null;
+  if (!hasAnyRefinement) {
+    lookAlikeWarning = Boolean(scanResult && scanResult.lookAlikeWarning);
+    lookAlikeReason = (scanResult && scanResult.lookAlikeReason) ?? null;
+  } else if (topKList.length >= 2) {
+    const r0 = topKList[0];
+    const r1 = topKList[1];
+    const rawGap = topRawScores[0] - topRawScores[1];
+    const b0 = basePokemonName(r0.name);
+    let closeRival = null;
+    for (let idxK = 1; idxK < topKList.length; idxK++) {
+      const ck = topKList[idxK];
+      const bk = basePokemonName(ck.name);
+      if (b0 && bk === b0 && (topRawScores[0] - topRawScores[idxK]) <= 0.15) {
+        closeRival = ck;
+        break;
+      }
+    }
+    if (closeRival) {
+      lookAlikeWarning = true;
+      lookAlikeReason = `Multiple look-alike printings of ${r0.name} still match (${r0.setName} #${r0.localId} vs ${closeRival.setName} #${closeRival.localId}). Try adding the card number or set.`;
+    } else if (rawGap <= 0.04) {
+      lookAlikeWarning = true;
+      lookAlikeReason = `Top refined candidates are very close (${r0.name} #${r0.localId} vs ${r1.name} #${r1.localId}). Verify card number & set symbol.`;
+    }
+  }
+
+  return {
+    candidates: topKList,
+    refinedBy: {
+      serial: normSerial,
+      finish: normFinish,
+      setHint: cleanSetHint,
+    },
+    suggestedFinish,
+    lookAlikeWarning,
+    lookAlikeReason,
+  };
 }
