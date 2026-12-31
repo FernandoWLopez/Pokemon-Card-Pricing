@@ -177,7 +177,7 @@ function showToast(message, variant = 'info', durationMs = 3000) {
 
 function cardImageUrl(imageBase, size = 'low') {
   if (!imageBase) return 'assets/icon.svg';
-  if (imageBase.endsWith('.webp') || imageBase.endsWith('.png') || imageBase.endsWith('.jpg')) {
+  if (/\.(?:webp|png|jpe?g|avif)$/i.test(imageBase)) {
     return imageBase;
   }
   return `${imageBase}/${size}.webp`;

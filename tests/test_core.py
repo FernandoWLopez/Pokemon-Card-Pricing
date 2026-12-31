@@ -289,7 +289,7 @@ def test_binary_index_manifest_and_decode_parity():
     qscale = float(manifest["quantScale"])
     phash_bytes = int(manifest["phashBytesPerCard"])
 
-    assert count == 22127, f"Expected 22127 indexed cards, got {count}"
+    assert count == 21453, f"Expected 21453 indexed cards, got {count}"
     assert dim == 384, f"Expected DINOv2-small dim=384, got {dim}"
     assert spatial_dim == 366, f"Expected spatial layout dim=366, got {spatial_dim}"
     assert phash_bytes == 28, f"Expected phashBytesPerCard=28, got {phash_bytes}"
@@ -409,8 +409,21 @@ def test_v2_zero_leakage_and_git_size_cap():
     assert "all_excluded_ids" in trainer_src and "held_out_ids" in trainer_src
     assert "is_held_out_test_card" in trainer_src
 
-    # Working-tree tracked estimate < 25 MB (decimal)
-    ignored = (".git", "ml/.cache", "benchmarks/raw_photos", "benchmarks/stress_images", "tmp", "tests/screenshots", ".pytest_cache")
+    # Working-tree tracked estimate < 25 MiB (strictly mirrors .gitignore exclusions)
+    gitignore_txt = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "benchmarks/unseen_val_photos/" in gitignore_txt, (
+        ".gitignore must exclude benchmarks/unseen_val_photos/"
+    )
+    ignored = (
+        ".git",
+        "ml/.cache",
+        "benchmarks/raw_photos",
+        "benchmarks/stress_images",
+        "benchmarks/unseen_val_photos",
+        "tmp",
+        "tests/screenshots",
+        ".pytest_cache",
+    )
     wt_bytes = 0
     for p in ROOT.rglob("*"):
         if not p.is_file():
@@ -426,7 +439,7 @@ def test_v2_zero_leakage_and_git_size_cap():
 
 def test_v3_fusion_config_modules_and_zero_leakage():
     fusion_cfg = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
-    assert fusion_cfg.get("version") == "6.0.0", f"Expected fusion_config v6.0.0, got {fusion_cfg.get('version')}"
+    assert fusion_cfg.get("version") == "7.0.0", f"Expected fusion_config v7.0.0, got {fusion_cfg.get('version')}"
     assert fusion_cfg.get("v2", {}).get("adapterEnabled") is True
     assert fusion_cfg.get("verifier", {}).get("enabled") is True
 
@@ -510,9 +523,9 @@ def test_v4_fusion_config_modules_sw_and_notice():
         f"docs/data/ exceeds 19.5 MiB guardrail: {total_data_bytes / (1024 * 1024):.2f} MiB"
     )
 
-    # 3. fusion_config.json v6.0.0 flags
+    # 3. fusion_config.json v7.0.0 flags
     fusion_cfg = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
-    assert fusion_cfg.get("version") == "6.0.0", f"Expected fusion_config v6.0.0, got {fusion_cfg.get('version')}"
+    assert fusion_cfg.get("version") == "7.0.0", f"Expected fusion_config v7.0.0, got {fusion_cfg.get('version')}"
     assert fusion_cfg.get("numberReader", {}).get("enabled") is True
     assert fusion_cfg.get("verifier", {}).get("sameArtworkEnabled") is True
 
@@ -570,16 +583,19 @@ def test_v4_fusion_config_modules_sw_and_notice():
     js_ver = (JS / "card-verifier.js").read_text(encoding="utf-8")
     assert "sameArtworkMode" in js_ver and "same_artwork_mode" in js_ver
 
-    # 5. Service worker merges V4/V5 + Claude PR #2/#3/#5 cleanly
+    # 5. Service worker merges V4/V5/V6 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v12';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v13';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
         "./js/card-verifier.js",
-        "./css/intro.css?v=11",
+        "./js/foil-detector.js",
     ):
         assert f"'{asset}'" in sw_src, f"docs/sw.js must precache {asset}"
+    assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src), (
+        "docs/sw.js must precache './css/intro.css'"
+    )
     assert re.search(r"'\./js/intro\.js\?v=\d+'", sw_src), (
         "docs/sw.js must precache './js/intro.js?v=<n>'"
     )
@@ -592,50 +608,51 @@ def test_v4_fusion_config_modules_sw_and_notice():
     assert "Apache License, Version 2.0" in notice_txt
     assert "cardcorpus/pokemon-card-scanner" in notice_txt
 
-    # 7. Verbatim benchmark-summary.json vs v2_round_12.json parity (0 diffs) and no stale note
-    r12 = json.loads((ROOT / "benchmarks" / "reports" / "v2_round_12.json").read_text(encoding="utf-8"))
+    # 7. Verbatim benchmark-summary.json vs v2_round_12.json & v2_round_14.json parity (0 diffs) and no stale note
     bs = json.loads((DATA / "benchmark-summary.json").read_text(encoding="utf-8"))
     notes = bs.get("notes", [])
     assert not any("so shipped engine uses Round 7" in n for n in notes), (
         "Stale Round 7 note still present in docs/data/benchmark-summary.json"
     )
-    bs_r12 = next((r for r in bs.get("rounds", []) if r.get("round") == 12), None)
-    assert bs_r12 is not None, "Missing Round 12 in docs/data/benchmark-summary.json"
-    v2 = bs_r12["v2"]
+    for round_num in (12, 14):
+        rr = json.loads((ROOT / "benchmarks" / "reports" / f"v2_round_{round_num}.json").read_text(encoding="utf-8"))
+        bs_r = next((r for r in bs.get("rounds", []) if r.get("round") == round_num), None)
+        assert bs_r is not None, f"Missing Round {round_num} in docs/data/benchmark-summary.json"
+        v2 = bs_r["v2"]
 
-    diffs = []
-    def _chk(label, a, b):
-        if a != b:
-            diffs.append((label, a, b))
+        diffs = []
+        def _chk(label, a, b):
+            if a != b:
+                diffs.append((label, a, b))
 
-    _chk("round", r12["round"], bs_r12["round"])
-    _chk("label", r12["label"], bs_r12["label"])
-    _chk("changes", r12["changes"], bs_r12["changes"])
-    _chk("bucketFilter", r12["bucketFilter"], v2["bucketFilter"])
-    _chk("ringAlignedParamSupported", r12["ringAlignedParamSupported"], v2["ringAlignedParamSupported"])
-    for k in ("total", "top1", "top3", "top5", "top1Rate", "top3Rate", "serialExact", "medianLatencyMs"):
-        _chk(f"real_wild_all.{k}", r12["real_wild_all"][k], v2["real_wild_all"][k])
-    for bk in ("real_wild_sharp", "real_wild_blurry_hard"):
-        for k in ("total", "top1", "top3", "top1Rate"):
-            _chk(f"{bk}.{k}", r12[bk][k], v2[bk][k])
-    for k in ("total", "top1", "top3", "top5", "top1Rate", "top3Rate", "medianLatencyMs"):
-        _chk(f"webcam_blur_gauntlet.{k}", r12["webcam_blur_gauntlet"][k], v2["webcam_blur_gauntlet"][k])
-    for sb, info in r12["webcam_blur_gauntlet"]["bySubBucket"].items():
-        for k in ("total", "top1", "top3", "top5", "top1Rate", "top3Rate"):
-            _chk(f"gauntlet.bySubBucket.{sb}.{k}", info[k], v2["webcam_blur_gauntlet"]["bySubBucket"][sb][k])
-    for ra, info in r12["webcam_blur_gauntlet"]["byRingAligned"].items():
-        for k in ("total", "top1", "top3", "top1Rate"):
-            _chk(f"gauntlet.byRingAligned.{ra}.{k}", info[k], v2["webcam_blur_gauntlet"]["byRingAligned"][ra][k])
-    for lk, info in r12["look_alike_traps"].items():
-        for k in ("total", "top1", "top3", "serialExact", "warningCount", "warningRecall"):
-            _chk(f"look_alike_traps.{lk}.{k}", info[k], v2["look_alike_traps"][lk][k])
-    for mk in ("real_wild", "synthetic_stress"):
-        for k in ("multiCardImages", "expectedTotal", "detectedTotal", "matchedTotal", "recall", "precision", "top1AmongDetected"):
-            _chk(f"multi_card.{mk}.{k}", r12["multi_card"][mk][k], v2["multi_card"][mk][k])
-    for k in ("total", "top1", "top3", "top5"):
-        _chk(f"synthetic_stress.{k}", r12["synthetic_stress"][k], bs_r12["synthetic_stress"][k])
-    _chk("real_wild.byTag", r12["real_wild_all"]["byTag"], bs_r12["real_wild"]["byTag"])
-    assert not diffs, f"benchmark-summary.json differs from v2_round_12.json: {diffs}"
+        _chk("round", rr["round"], bs_r["round"])
+        _chk("label", rr["label"], bs_r["label"])
+        _chk("changes", rr["changes"], bs_r["changes"])
+        _chk("bucketFilter", rr["bucketFilter"], v2["bucketFilter"])
+        _chk("ringAlignedParamSupported", rr["ringAlignedParamSupported"], v2["ringAlignedParamSupported"])
+        for k in ("total", "top1", "top3", "top5", "top1Rate", "top3Rate", "serialExact", "medianLatencyMs"):
+            _chk(f"real_wild_all.{k}", rr["real_wild_all"][k], v2["real_wild_all"][k])
+        for bk in ("real_wild_sharp", "real_wild_blurry_hard"):
+            for k in ("total", "top1", "top3", "top1Rate"):
+                _chk(f"{bk}.{k}", rr[bk][k], v2[bk][k])
+        for k in ("total", "top1", "top3", "top5", "top1Rate", "top3Rate", "medianLatencyMs"):
+            _chk(f"webcam_blur_gauntlet.{k}", rr["webcam_blur_gauntlet"][k], v2["webcam_blur_gauntlet"][k])
+        for sb, info in rr["webcam_blur_gauntlet"]["bySubBucket"].items():
+            for k in ("total", "top1", "top3", "top5", "top1Rate", "top3Rate"):
+                _chk(f"gauntlet.bySubBucket.{sb}.{k}", info[k], v2["webcam_blur_gauntlet"]["bySubBucket"][sb][k])
+        for ra, info in rr["webcam_blur_gauntlet"]["byRingAligned"].items():
+            for k in ("total", "top1", "top3", "top1Rate"):
+                _chk(f"gauntlet.byRingAligned.{ra}.{k}", info[k], v2["webcam_blur_gauntlet"]["byRingAligned"][ra][k])
+        for lk, info in rr["look_alike_traps"].items():
+            for k in ("total", "top1", "top3", "serialExact", "warningCount", "warningRecall"):
+                _chk(f"look_alike_traps.{lk}.{k}", info[k], v2["look_alike_traps"][lk][k])
+        for mk in ("real_wild", "synthetic_stress"):
+            for k in ("multiCardImages", "expectedTotal", "detectedTotal", "matchedTotal", "recall", "precision", "top1AmongDetected"):
+                _chk(f"multi_card.{mk}.{k}", rr["multi_card"][mk][k], v2["multi_card"][mk][k])
+        for k in ("total", "top1", "top3", "top5"):
+            _chk(f"synthetic_stress.{k}", rr["synthetic_stress"][k], bs_r["synthetic_stress"][k])
+        _chk("real_wild.byTag", rr["real_wild_all"]["byTag"], bs_r["real_wild"]["byTag"])
+        assert not diffs, f"benchmark-summary.json differs from v2_round_{round_num}.json: {diffs}"
 
 
 def test_v5_finish_bitmask_refine_siblings_and_gold_guard():
@@ -650,7 +667,7 @@ def test_v5_finish_bitmask_refine_siblings_and_gold_guard():
     assert fin_gz_size <= 16_000, f"card-finishes.bin.gz exceeds 16 KB cap: {fin_gz_size} bytes"
 
     fin_raw = gzip.decompress(fin_path.read_bytes())
-    assert len(fin_raw) == 22127, f"card-finishes raw length {len(fin_raw)} != 22127"
+    assert len(fin_raw) == 21453, f"card-finishes raw length {len(fin_raw)} != 21453"
     fin_arr = np.frombuffer(fin_raw, dtype=np.uint8)
     assert int(np.sum((fin_arr & 0x07) == 0)) == 0, "Found cards with no normal/holo/reverse finish bit set"
     assert int(np.sum((fin_arr & 0xC0) != 0)) == 0, "Found cards with undefined upper bitmask flags set"
@@ -677,7 +694,7 @@ def test_v5_finish_bitmask_refine_siblings_and_gold_guard():
     BIT_FULL_ART_OR_ULTRA = 1 << 5
 
     meta = json.loads(gzip.decompress((DATA / "cards-meta.json.gz").read_bytes()).decode("utf-8"))
-    assert len(meta) == len(fin_raw) == 22127
+    assert len(meta) == len(fin_raw) == 21453
     id_to_idx = {str(row[0]): i for i, row in enumerate(meta)}
 
     expected_iconic_masks = {
@@ -772,7 +789,7 @@ def test_v5_finish_bitmask_refine_siblings_and_gold_guard():
         # CardRecognizer init loads finishes bitmask without touching ONNX runtime
         rec = rec_mod.CardRecognizer()
         assert rec._ort_session is None, "CardRecognizer() must stay lazy and not spin up ORT session"
-        assert rec.finishes is not None and len(rec.finishes) == 22127
+        assert rec.finishes is not None and len(rec.finishes) == 21453
 
         def _make_cand(cid: str, score: float, visual: float | None = None) -> dict:
             idx = rec._id_to_idx[cid]
@@ -1036,6 +1053,207 @@ def test_v5_finish_bitmask_refine_siblings_and_gold_guard():
         "refine-clear",
     ):
         assert hook in js_app, f"Missing inline Refine Match hook {hook!r} in docs/js/app.js"
+
+
+def test_v6_catalog_pricing_foil_classic_reprints_and_parity():
+    """V6 audit: 21,453 physical-only catalog, 0 Pocket cards, tcgcsv fallback, foil_detector pure-Python,
+    fusion_config v7.0.0 dual-parity, .avif URL support, and zero-leakage unseen_val_manifest."""
+    from PIL import Image, ImageDraw
+    import ml.foil_detector as fd
+
+    # 1. Manifest count == 21453 & docs/data/ total <= 19.5 MiB
+    manifest = json.loads((DATA / "index-manifest.json").read_text(encoding="utf-8"))
+    assert int(manifest["count"]) == 21453, f"Expected count=21453, got {manifest['count']}"
+    total_data_bytes = sum(p.stat().st_size for p in DATA.rglob("*") if p.is_file())
+    assert total_data_bytes <= int(19.5 * 1024 * 1024), (
+        f"docs/data/ exceeds 19.5 MiB guardrail: {total_data_bytes / (1024 * 1024):.2f} MiB"
+    )
+
+    # 2. 21,453 physical English cards, 0 TCG Pocket (A1..B2, P-A) cards remaining, key new physical cards present
+    meta = json.loads(gzip.decompress((DATA / "cards-meta.json.gz").read_bytes()).decode("utf-8"))
+    assert len(meta) == 21453, f"Expected 21453 physical cards, got {len(meta)}"
+    pocket_re = re.compile(r"^(?:A\d+[a-z]?|B\d+[a-z]?|P-A)$", re.I)
+    pocket_hits = [row[0] for row in meta if pocket_re.match(str(row[3]))]
+    assert not pocket_hits, f"Found {len(pocket_hits)} TCG Pocket cards remaining: {pocket_hits[:5]}"
+
+    id_to_row = {str(row[0]): row for row in meta}
+    required_new_cards = {
+        "30th-c-030": ("Magikarp", "30th-c"),
+        "cel25cc-CC010": ("Shining Magikarp", "cel25cc"),
+        "svp-085": ("Pikachu with Grey Felt Hat", "svp"),
+        "swsh12.5gg-GG05": ("Lapras", "swsh12.5gg"),
+        "sm3.5-78": ("Mewtwo GX", "sm3.5"),
+        "mep-030": ("Mega Charizard Y ex", "mep"),
+    }
+    for cid, (exp_name, exp_set) in required_new_cards.items():
+        assert cid in id_to_row, f"Missing V6 physical card {cid} in cards-meta.json.gz"
+        row = id_to_row[cid]
+        assert row[1] == exp_name and row[3] == exp_set, f"Unexpected metadata for {cid}: {row}"
+        assert isinstance(row[6], str) and row[6].startswith("https://"), f"Invalid imageBase for {cid}: {row[6]}"
+
+    # 3. docs/data/tcgcsv-fallback.json.gz exists, <= 2.2 MB, contains 30th-c-030 / cel25cc-CC010 / bwp-BW38
+    fb_path = DATA / "tcgcsv-fallback.json.gz"
+    assert fb_path.is_file(), "Missing docs/data/tcgcsv-fallback.json.gz"
+    fb_size = fb_path.stat().st_size
+    assert fb_size <= int(2.2 * 1024 * 1024), f"tcgcsv-fallback.json.gz exceeds 2.2 MB cap: {fb_size} bytes"
+    fb = json.loads(gzip.decompress(fb_path.read_bytes()).decode("utf-8"))
+    for key, label in (
+        ("magikarp|30|30thclassiccollection", "30th-c-030"),
+        ("shiningmagikarp|cc10|celebrationsclassiccollection", "cel25cc-CC010"),
+        ("zekromex|bw38", "bwp-BW38"),
+    ):
+        assert key in fb, f"Missing tcgcsv-fallback key {key!r} for {label}"
+        prices = fb[key].get("prices") or {}
+        assert prices, f"Empty prices map for {label} ({key})"
+        assert any(
+            (p.get("marketPrice") or p.get("midPrice") or p.get("lowPrice") or 0) > 0
+            for p in prices.values()
+        ), f"No positive prices for {label}: {prices}"
+
+    # 4. ml/foil_detector.py pure-Python checks (gold, silver, normal, uncertain + score_finish_compatibility)
+    y_grid, x_grid = np.mgrid[0:342, 0:245]
+    # Gold metallic synthetic card (dual-lobe bright gold + bronze shadow + crisp etched bars)
+    gold_arr = np.zeros((342, 245, 3), dtype=np.uint8)
+    g_wave = 0.5 + 0.5 * np.sin((x_grid * 0.09) + (y_grid * 0.06))
+    g_band = ((x_grid // 4 + y_grid // 4) % 2).astype(np.float32) * 0.35
+    g_t = np.clip(0.15 + 0.60 * g_wave + g_band, 0.0, 1.0)
+    gold_arr[..., 0] = np.clip(90 + g_t * 160, 0, 255).astype(np.uint8)
+    gold_arr[..., 1] = np.clip(64 + g_t * 140, 0, 255).astype(np.uint8)
+    gold_arr[..., 2] = np.clip(10 + g_t * 42, 0, 255).astype(np.uint8)
+    gold_arr[44:48, 18:227] = (45, 32, 8)
+    gold_arr[170:174, 18:227] = (45, 32, 8)
+    for yy in range(195, 295, 18):
+        gold_arr[yy : yy + 4, 24:220] = (55, 38, 10)
+    gold_res = fd.classify_foil(gold_arr)
+    assert gold_res["goldMetallicScore"] >= 0.70, f"Expected high goldMetallicScore: {gold_res}"
+    assert gold_res["silverMetallicScore"] < 0.20, f"Gold card misread as silver: {gold_res}"
+    assert gold_res["predictedFinish"] == "holofoil" and gold_res["confidence"] >= 0.50
+
+    # Silver metallic synthetic card
+    silv_arr = np.zeros((342, 245, 3), dtype=np.uint8)
+    s_wave = 0.5 + 0.5 * np.sin((x_grid * 0.09) - (y_grid * 0.06))
+    s_band = ((x_grid // 4 + y_grid // 4) % 2).astype(np.float32) * 0.25
+    s_v = np.clip(55 + (0.65 * s_wave + s_band) * 165, 35, 232).astype(np.uint8)
+    silv_arr[..., 0] = s_v
+    silv_arr[..., 1] = np.clip(s_v.astype(int) + 2, 0, 234).astype(np.uint8)
+    silv_arr[..., 2] = np.clip(s_v.astype(int) + 5, 0, 237).astype(np.uint8)
+    silv_res = fd.classify_foil(silv_arr)
+    assert silv_res["silverMetallicScore"] >= 0.70, f"Expected high silverMetallicScore: {silv_res}"
+    assert silv_res["goldMetallicScore"] < 0.20, f"Silver card misread as gold: {silv_res}"
+    assert silv_res["predictedFinish"] == "holofoil" and silv_res["confidence"] >= 0.50
+
+    # Normal matte card (sharp printed text bars, flat solid colors)
+    norm_im = Image.new("RGB", (245, 342), (218, 198, 72))
+    nd = ImageDraw.Draw(norm_im)
+    nd.rectangle((14, 14, 230, 328), fill=(190, 92, 62))
+    nd.rectangle((22, 46, 222, 170), fill=(108, 148, 186), outline=(50, 50, 50), width=3)
+    for yy in range(195, 295, 16):
+        nd.rectangle((28, yy, 212, yy + 5), fill=(25, 25, 25))
+    nd.rectangle((24, 22, 160, 36), fill=(30, 30, 30))
+    norm_res = fd.classify_foil(norm_im)
+    assert norm_res["predictedFinish"] == "normal" and norm_res["confidence"] > 0.20, (
+        f"Expected normal matte card: {norm_res}"
+    )
+    assert norm_res["goldMetallicScore"] < 0.20 and norm_res["silverMetallicScore"] < 0.20
+
+    # Uncertain (flat blurry + heavy blown-out white glare)
+    blur_res = fd.classify_foil(np.full((342, 245, 3), 128, dtype=np.uint8))
+    assert blur_res["predictedFinish"] == "uncertain" and blur_res["confidence"] == 0.0
+    glare_arr = gold_arr.copy()
+    glare_arr[20:260, 20:225] = 250
+    glare_res = fd.classify_foil(glare_arr)
+    assert glare_res["predictedFinish"] == "uncertain" and glare_res["glareFraction"] > 0.40
+
+    # score_finish_compatibility: bounded in [-1, 1], neutral on uncertain / zero / conflicting masks
+    for pred in ("holofoil", "normal", "reverse-holofoil", "uncertain"):
+        for conf in (0.0, 0.5, 1.0):
+            for mask in (
+                0,
+                fd.FINISH_NORMAL,
+                fd.FINISH_HOLOFOIL,
+                fd.FINISH_REVERSE_HOLOFOIL,
+                fd.FINISH_NORMAL | fd.FINISH_HOLOFOIL,
+                fd.FINISH_HOLOFOIL | fd.FINISH_FULL_ART_OR_ULTRA,
+                fd.FINISH_NORMAL | fd.FINISH_REVERSE_HOLOFOIL,
+            ):
+                sc = fd.score_finish_compatibility({"predictedFinish": pred, "confidence": conf}, mask)
+                assert -1.0 <= sc <= 1.0, f"Out-of-bounds score {sc} for {pred}/{conf}/{mask}"
+    assert fd.score_finish_compatibility(None, fd.FINISH_HOLOFOIL) == 0.0
+    assert fd.score_finish_compatibility(blur_res, fd.FINISH_HOLOFOIL) == 0.0
+    assert fd.score_finish_compatibility(gold_res, 0) == 0.0
+    assert fd.score_finish_compatibility(gold_res, fd.FINISH_HOLOFOIL | fd.FINISH_NORMAL) == 0.0
+    assert fd.score_finish_compatibility(norm_res, fd.FINISH_HOLOFOIL | fd.FINISH_NORMAL) == 0.0
+    assert fd.score_finish_compatibility(gold_res, fd.FINISH_HOLOFOIL) > 0.5
+    assert fd.score_finish_compatibility(gold_res, fd.FINISH_NORMAL) < -0.5
+    assert fd.score_finish_compatibility(norm_res, fd.FINISH_NORMAL) > 0.2
+    assert fd.score_finish_compatibility(norm_res, fd.FINISH_HOLOFOIL) < -0.2
+
+    # 5. fusion_config.json v7.0.0 & Python/JS dual-parity source checks (zero hard ORT/requests imports)
+    fusion_cfg = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
+    assert fusion_cfg.get("version") == "7.0.0"
+    assert fusion_cfg.get("foilTieBreaker", {}).get("enabled") is True
+    assert fusion_cfg.get("foilTieBreaker", {}).get("weight") == 0.035
+    assert fusion_cfg.get("foilTieBreaker", {}).get("sameArtworkCosine") == 0.78
+    assert fusion_cfg.get("numberReader", {}).get("abstainTop1Gap") == 2.5
+    assert fusion_cfg.get("numberReader", {}).get("freeVisualGap") == 0.22
+
+    py_rec = (ROOT / "ml" / "recognizer.py").read_text(encoding="utf-8")
+    for sym in ("CLASSIC_REPRINT_SETS", "raw_query_pil", "foilTieBreaker", "abstainTop1Gap"):
+        assert sym in py_rec, f"Missing {sym!r} in ml/recognizer.py"
+    py_ver = (ROOT / "ml" / "verifier.py").read_text(encoding="utf-8")
+    for sym in ("raw_query_pil", "avif", "setSymbolBox", "_compute_metallic_chroma_sig"):
+        assert sym in py_ver, f"Missing {sym!r} in ml/verifier.py"
+    py_nr = (ROOT / "ml" / "number_reader.py").read_text(encoding="utf-8")
+    for sym in ("EXTRA_CORNER_STRIPS", "FREE_READ_MIN_CHAR_CONF"):
+        assert sym in py_nr, f"Missing {sym!r} in ml/number_reader.py"
+
+    js_se = (JS / "scanner-engine.js").read_text(encoding="utf-8")
+    for sym in (
+        "version: '7.0.0'",
+        "CLASSIC_REPRINT_SETS",
+        "rawQueryCanvas",
+        "foilTieBreaker",
+        "abstainTop1Gap",
+        "classifyFoil",
+        "scoreFinishCompatibility",
+        "idbPruneOtherKeys",
+    ):
+        assert sym in js_se, f"Missing {sym!r} in docs/js/scanner-engine.js"
+    js_ver = (JS / "card-verifier.js").read_text(encoding="utf-8")
+    for sym in ("rawQueryCanvas", "raw_query_pil", "avif", "setSymbolBox", "computeMetallicChromaSig"):
+        assert sym in js_ver, f"Missing {sym!r} in docs/js/card-verifier.js"
+    js_nr = (JS / "number-reader.js").read_text(encoding="utf-8")
+    for sym in ("EXTRA_CORNER_STRIPS", "FREE_READ_MIN_CHAR_CONF"):
+        assert sym in js_nr, f"Missing {sym!r} in docs/js/number-reader.js"
+    js_fd = (JS / "foil-detector.js").read_text(encoding="utf-8")
+    for sym in ("export function classifyFoil(", "export function scoreFinishCompatibility("):
+        assert sym in js_fd, f"Missing {sym!r} in docs/js/foil-detector.js"
+    js_app = (JS / "app.js").read_text(encoding="utf-8")
+    assert "function cardImageUrl(" in js_app and "avif" in js_app, (
+        "docs/js/app.js cardImageUrl must support direct .avif URLs"
+    )
+    assert re.search(r"/\\\.\(\?:webp\|png\|jpe\?g\|avif\)\$/i\.test\(imageBase\)", js_app), (
+        "docs/js/app.js cardImageUrl regex must match .avif directly without appending /low.webp"
+    )
+
+    # 6. Zero-leakage benchmarks/unseen_val_manifest.json vs benchmarks/held_out_ids.json
+    uv_path = ROOT / "benchmarks" / "unseen_val_manifest.json"
+    assert uv_path.is_file(), "Missing benchmarks/unseen_val_manifest.json"
+    uv = json.loads(uv_path.read_text(encoding="utf-8"))
+    excluded_ids = uv.get("excluded_from_training_ids")
+    assert isinstance(excluded_ids, list) and len(excluded_ids) >= 50, (
+        f"unseen_val_manifest.json must export non-empty excluded_from_training_ids: {excluded_ids}"
+    )
+    held_out = set(json.loads((ROOT / "benchmarks" / "held_out_ids.json").read_text(encoding="utf-8")))
+    item_ids = {str(it["card_id"]) for it in uv.get("items", [])}
+    assert item_ids and item_ids == set(excluded_ids), (
+        "excluded_from_training_ids must exactly match unique item card_ids"
+    )
+    assert not (set(excluded_ids) & held_out), (
+        f"Leakage detected between unseen_val_manifest.json and held_out_ids.json: {sorted(set(excluded_ids) & held_out)}"
+    )
+    audit = uv.get("zero_leakage_audit", {})
+    assert audit.get("card_id_overlap_count") == 0 and audit.get("sha256_overlap_count") == 0
 
 
 # ---------------------------------------------------------------------------

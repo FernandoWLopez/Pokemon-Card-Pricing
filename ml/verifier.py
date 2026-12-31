@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import math
+import re
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -46,6 +47,7 @@ VERIFIER_CONFIG: dict[str, Any] = {
     "headerBox": [0.05, 0.03, 0.95, 0.14],
     "midBandBox": [0.05, 0.50, 0.95, 0.60],
     "midRightBox": [0.74, 0.50, 0.96, 0.60],
+    "setSymbolBox": [0.81, 0.535, 0.925, 0.590],
     "footerBox": [0.05, 0.85, 0.95, 0.96],
     "footerLeftBox": [0.05, 0.86, 0.45, 0.96],
     "footerRightBox": [0.62, 0.86, 0.96, 0.96],
@@ -67,6 +69,7 @@ _SNAKE_TO_CAMEL: dict[str, str] = {
     "header_box": "headerBox",
     "mid_band_box": "midBandBox",
     "mid_right_box": "midRightBox",
+    "set_symbol_box": "setSymbolBox",
     "footer_box": "footerBox",
     "footer_left_box": "footerLeftBox",
     "footer_right_box": "footerRightBox",
@@ -80,8 +83,10 @@ _SNAKE_TO_CAMEL: dict[str, str] = {
 _SAME_ART_WORK_WIDTH = 160
 _SAME_ART_WORK_HEIGHT = 224
 _SAME_ART_MAX_SHIFT = 3
+_SAME_ART_ART_KEEP = 0.18
 
 _MICRO_OFFSETS: tuple[tuple[int, int], ...] = ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1))
+_DIRECT_IMAGE_EXT_RE = re.compile(r"\.(?:webp|png|jpe?g|avif)$", re.IGNORECASE)
 
 # Bounded in-memory LRU cache of already-resampled (H, W, 3) uint8 RGB thumbnails
 _REF_CACHE_LOCK = threading.Lock()
@@ -131,6 +136,7 @@ def _resolve_config(config: dict[str, Any] | None) -> dict[str, Any]:
     explicit_w = False
     explicit_h = False
     explicit_shift = False
+    explicit_art_keep = False
     if config:
         for k, v in config.items():
             canon = _SNAKE_TO_CAMEL.get(k, k)
@@ -142,6 +148,8 @@ def _resolve_config(config: dict[str, Any] | None) -> dict[str, Any]:
                     explicit_h = True
                 elif canon == "maxShift":
                     explicit_shift = True
+                elif canon == "artKeep":
+                    explicit_art_keep = True
     if merged["sameArtworkMode"]:
         if not explicit_w:
             merged["workWidth"] = _SAME_ART_WORK_WIDTH
@@ -149,6 +157,8 @@ def _resolve_config(config: dict[str, Any] | None) -> dict[str, Any]:
             merged["workHeight"] = _SAME_ART_WORK_HEIGHT
         if not explicit_shift:
             merged["maxShift"] = _SAME_ART_MAX_SHIFT
+        if not explicit_art_keep:
+            merged["artKeep"] = _SAME_ART_ART_KEEP
     return merged
 
 
@@ -376,6 +386,71 @@ def _compute_features(rgb_f32: np.ndarray) -> dict[str, np.ndarray]:
         "rg_loc": np.ascontiguousarray(hp[:, :, 1], dtype=np.float32),
         "by_loc": np.ascontiguousarray(hp[:, :, 2], dtype=np.float32),
     }
+
+
+def _compute_metallic_chroma_sig(
+    rgb_f32: np.ndarray, w_glare: np.ndarray | None
+) -> dict[str, Any]:
+    """Deterministic sRGB -> CIE Lab (D65) warm-gold vs cool-silver chromaticity signature.
+
+    Evaluated on stride-2 non-glare pixels (10 < L* < 95) across interior [0.03..0.97] and outer
+    metallic border ring [0.02..0.98] \\ [0.10..0.90] (exact float64 parity with JS).
+    """
+    sub_rgb = rgb_f32[::2, ::2]
+    sub_wg = w_glare[::2, ::2] if w_glare is not None else None
+    h, w, _ = sub_rgb.shape
+    s = np.clip(sub_rgb.astype(np.float64) * (1.0 / 255.0), 0.0, 1.0)
+    lin = np.where(s <= 0.04045, s / 12.92, np.power((s + 0.055) / 1.055, 2.4))
+    X = (0.4124564 * lin[:, :, 0] + 0.3575761 * lin[:, :, 1] + 0.1804375 * lin[:, :, 2]) / 0.95047
+    Y = 0.2126729 * lin[:, :, 0] + 0.7151522 * lin[:, :, 1] + 0.0721750 * lin[:, :, 2]
+    Z = (0.0193339 * lin[:, :, 0] + 0.1191920 * lin[:, :, 1] + 0.9503041 * lin[:, :, 2]) / 1.08883
+
+    eps = 216.0 / 24389.0
+    kap = 24389.0 / 27.0
+    inv116 = 1.0 / 116.0
+    fx = np.where(X > eps, np.cbrt(X), (kap * X + 16.0) * inv116)
+    fy = np.where(Y > eps, np.cbrt(Y), (kap * Y + 16.0) * inv116)
+    fz = np.where(Z > eps, np.cbrt(Z), (kap * Z + 16.0) * inv116)
+    L = 116.0 * fy - 16.0
+    a = 500.0 * (fx - fy)
+    b = 200.0 * (fy - fz)
+
+    non_glare = (L > 10.0) & (L < 95.0)
+    if sub_wg is not None:
+        wt = np.where(non_glare, sub_wg.astype(np.float64), 0.0)
+    else:
+        wt = np.where(non_glare, 1.0, 0.0)
+
+    ix0, iy0, ix1, iy1 = _box_coords([0.03, 0.03, 0.97, 0.97], w, h)
+    wi = wt[iy0:iy1, ix0:ix1]
+    wsum = float(wi.sum())
+    if wsum < 1e-4:
+        return {"a": 0.0, "b": 0.0, "ba": 0.0, "bb": 0.0, "goldF": 0.0, "silvF": 0.0, "ok": False}
+
+    ai = a[iy0:iy1, ix0:ix1]
+    bi = b[iy0:iy1, ix0:ix1]
+    Li = L[iy0:iy1, ix0:ix1]
+    ma = float((wi * ai).sum()) / wsum
+    mb = float((wi * bi).sum()) / wsum
+
+    bx0, by0, bx1, by1 = _box_coords([0.02, 0.02, 0.98, 0.98], w, h)
+    cx0, cy0, cx1, cy1 = _box_coords([0.10, 0.10, 0.90, 0.90], w, h)
+    bmask = np.zeros((h, w), dtype=np.float64)
+    bmask[by0:by1, bx0:bx1] = 1.0
+    bmask[cy0:cy1, cx0:cx1] = 0.0
+    wb = wt * bmask
+    wbsum = float(wb.sum())
+    if wbsum >= 1e-4:
+        ba = float((wb * a).sum()) / wbsum
+        bb = float((wb * b).sum()) / wbsum
+    else:
+        ba, bb = ma, mb
+
+    gold_px = (bi > 26.0) & (ai > -10.0) & (ai < 34.0) & (bi > 1.15 * np.abs(ai))
+    silv_px = (np.hypot(ai, bi) < 12.0) & (Li > 38.0)
+    gold_f = float(wi[gold_px].sum()) / wsum
+    silv_f = float(wi[silv_px].sum()) / wsum
+    return {"a": ma, "b": mb, "ba": ba, "bb": bb, "goldF": gold_f, "silvF": silv_f, "ok": True}
 
 
 def _standardize_global(feat: dict[str, np.ndarray], w: np.ndarray) -> dict[str, np.ndarray]:
@@ -615,7 +690,7 @@ def _fetch_ref_thumbnail_rgb(
             _REF_CACHE.move_to_end(cache_key)
             return cached.astype(np.float32)
 
-    url = f"{image_base}/low.webp"
+    url = image_base if _DIRECT_IMAGE_EXT_RE.search(image_base) else f"{image_base}/low.webp"
     try:
         sess = _get_http_session()
         resp = sess.get(url, timeout=timeout_sec)
@@ -694,6 +769,8 @@ def verify_candidates(
     sameArtworkMode: bool | None = None,
     art_keep: float | None = None,
     artKeep: float | None = None,
+    raw_query_pil: Any = None,
+    rawQueryCanvas: Any = None,
 ) -> list[dict[str, Any]]:
     """Verify Top-K candidate cards against a canonical query crop using glare-masked structure.
 
@@ -708,8 +785,12 @@ def verify_candidates(
             `cand["imageBase"] + "/low.webp"`.
         config: Optional dict overriding any keys in `VERIFIER_CONFIG` (camelCase or snake_case).
         same_artwork_mode / sameArtworkMode: Optional override enabling reprint-aware mode
-            (default 160x224, holo-art masking, non-art abs score, worst-opponent min-margin).
-        art_keep / artKeep: Optional override for holo-art masking threshold (default 0.25).
+            (default 160x224, holo-art masking, set-symbol presence contrast, worst-opponent margin).
+        art_keep / artKeep: Optional override for holo-art masking threshold (default 0.18 in
+            sameArtworkMode, 0.25 otherwise).
+        raw_query_pil / rawQueryCanvas: Optional raw pre-white-balance (pre-`enhance`) canonical
+            image used for warm-gold vs cool-silver CIE Lab metallic chromaticity comparison.
+            Falls back to `query_pil.info["raw_crop"]` or `query_pil` when omitted.
 
     Returns:
         List of verification dicts in the exact same order as `candidates`:
@@ -747,6 +828,7 @@ def verify_candidates(
     header_box = list(cfg["headerBox"])
     mid_band_box = list(cfg["midBandBox"])
     mid_right_box = list(cfg["midRightBox"])
+    set_symbol_box = list(cfg["setSymbolBox"])
     footer_box = list(cfg["footerBox"])
     footer_left_box = list(cfg["footerLeftBox"])
     footer_right_box = list(cfg["footerRightBox"])
@@ -768,6 +850,16 @@ def verify_candidates(
     qf = _compute_features(q_rgb)
     wq = _glare_distance_weights(qf["luma"], glare_thr, sigma_d)
 
+    raw_in = raw_query_pil if raw_query_pil is not None else rawQueryCanvas
+    if raw_in is None and isinstance(query_pil, Image.Image):
+        raw_in = query_pil.info.get("raw_crop")
+    q_raw_rgb = q_rgb
+    if raw_in is not None:
+        raw_src = _to_rgb_f32_premult_black(raw_in)
+        if raw_src is not None and raw_src.shape[0] >= 8 and raw_src.shape[1] >= 8:
+            q_raw_rgb = _resample_rgb_f32(raw_src, work_w, work_h)
+    q_chroma_sig = _compute_metallic_chroma_sig(q_raw_rgb, wq)
+
     ix0, iy0, ix1, iy1 = _box_coords(interior_box, work_w, work_h)
     int_mask = np.zeros((work_h, work_w), dtype=np.float32)
     int_mask[iy0:iy1, ix0:ix1] = 1.0
@@ -778,13 +870,18 @@ def verify_candidates(
         return [_neutral_entry(str(c.get("id", "")), valid_mass) for c in candidates]
 
     ax0, ay0, ax1, ay1 = _box_coords(art_box, work_w, work_h)
+    sx0, sy0, sx1, sy1 = _box_coords(set_symbol_box, work_w, work_h)
+    non_art_mask: np.ndarray | None = None
     wq_non_art: np.ndarray | None = None
     non_art_int_area = 1.0
+    q_bod_g = 1e-4
     if same_art:
         non_art_mask = np.ones((work_h, work_w), dtype=np.float32)
         non_art_mask[ay0:ay1, ax0:ax1] = 0.0
         wq_non_art = wq * non_art_mask
         non_art_int_area = float(max(1.0, float(non_art_mask[iy0:iy1, ix0:ix1].sum())))
+        na_wsum = max(1e-4, float(wq_non_art[iy0:iy1, ix0:ix1].sum()))
+        q_bod_g = max(1e-4, float((wq_non_art[iy0:iy1, ix0:ix1] * qf["gmag"][iy0:iy1, ix0:ix1]).sum()) / na_wsum)
 
     qn = _standardize_global(qf, w_int)
     # Pre-multiply query maps by glare weights once for fast shift search
@@ -811,6 +908,9 @@ def verify_candidates(
     norm_list: list[dict[str, np.ndarray] | None] = []
     shifts: list[tuple[int, int]] = []
     abs_scores: list[float] = []
+    ref_chroma_sigs: list[dict[str, Any] | None] = []
+    ref_sym_ratios: list[float | None] = []
+    q_sym_ratios: list[float | None] = []
     results: list[dict[str, Any]] = []
 
     for i, cand in enumerate(candidates):
@@ -820,6 +920,9 @@ def verify_candidates(
             norm_list.append(None)
             shifts.append((0, 0))
             abs_scores.append(0.5)
+            ref_chroma_sigs.append(None)
+            ref_sym_ratios.append(None)
+            q_sym_ratios.append(None)
             results.append(_neutral_entry(cid, valid_mass))
             continue
 
@@ -828,6 +931,30 @@ def verify_candidates(
         rn = _standardize_global(rf, int_mask)
         norm_list.append(rn)
         shifts.append((dx, dy))
+        ref_chroma_sigs.append(_compute_metallic_chroma_sig(r_rgb, None))
+
+        if same_art:
+            assert non_art_mask is not None
+            r_bod_g = max(
+                1e-4,
+                float((non_art_mask[iy0:iy1, ix0:ix1] * rf["gmag"][iy0:iy1, ix0:ix1]).sum()) / non_art_int_area,
+            )
+            r_sym_r = float(rf["gmag"][sy0:sy1, sx0:sx1].mean()) / r_bod_g
+            qx0_s = max(0, min(work_w - 1, sx0 + dx))
+            qy0_s = max(0, min(work_h - 1, sy0 + dy))
+            qx1_s = max(qx0_s + 1, min(work_w, sx1 + dx))
+            qy1_s = max(qy0_s + 1, min(work_h, sy1 + dy))
+            qws = float(wq[qy0_s:qy1_s, qx0_s:qx1_s].sum())
+            q_sym_r = (
+                (float((wq[qy0_s:qy1_s, qx0_s:qx1_s] * qf["gmag"][qy0_s:qy1_s, qx0_s:qx1_s]).sum()) / qws) / q_bod_g
+                if qws >= 10.0
+                else None
+            )
+            ref_sym_ratios.append(r_sym_r)
+            q_sym_ratios.append(q_sym_r)
+        else:
+            ref_sym_ratios.append(None)
+            q_sym_ratios.append(None)
 
         art_s, _ = _score_zone(qf, rf, wq, art_box, dx, dy, tau, min_mass, use_cauchy=True, use_chroma=True)
 
@@ -952,29 +1079,115 @@ def verify_candidates(
                             w_ij[ay0:ay1, ax0:ax1] = 0.0
 
                 wsum_ij = float(w_ij.sum())
-                if wsum_ij / total_area < min_mass:
+                has_sig = (wsum_ij / total_area) >= min_mass
+                margin = 0.0
+                if has_sig:
+                    best_top = -1.0
+                    c_si = 0.5
+                    c_sj = 0.5
+                    for qm in q_micro:
+                        si = _cauchy_residual_sim(qm, ri, w_ij, wsum_ij, inv_t2)
+                        sj = _cauchy_residual_sim(qm, rj, w_ij, wsum_ij, inv_t2)
+                        top = si if si >= sj else sj
+                        if top > best_top:
+                            best_top = top
+                            c_si = si
+                            c_sj = sj
+                    m_cauchy = (c_si - c_sj) * 2.0
+
+                    si_l = _weighted_ncc_pre(qn["l_loc"], ri["l_loc"], w_ij, wsum_ij)
+                    sj_l = _weighted_ncc_pre(qn["l_loc"], rj["l_loc"], w_ij, wsum_ij)
+                    si_g = _weighted_grad_orient_corr(qn["gx"], qn["gy"], ri["gx"], ri["gy"], w_ij)
+                    sj_g = _weighted_grad_orient_corr(qn["gx"], qn["gy"], rj["gx"], rj["gy"], w_ij)
+                    m_ncc = 0.5 * (si_l + si_g) - 0.5 * (sj_l + sj_g)
+
+                    margin = 0.55 * m_cauchy + 0.45 * m_ncc
+
+                # WOTC/vintage set-symbol presence/absence contrast (sameArtworkMode)
+                if same_art:
+                    isr = ref_sym_ratios[i]
+                    jsr = ref_sym_ratios[j]
+                    qsr_i = q_sym_ratios[i]
+                    qsr_j = q_sym_ratios[j]
+                    if (
+                        isr is not None
+                        and jsr is not None
+                        and qsr_i is not None
+                        and qsr_j is not None
+                        and abs(isr - jsr) >= 0.35
+                    ):
+                        diff_sr = isr - jsr
+                        ramp = min(1.0, (abs(diff_sr) - 0.35) / 0.40 + 0.35)
+                        proj_s = max(-1.0, min(1.0, 2.0 * (0.5 * (qsr_i + qsr_j) - 0.5 * (isr + jsr)) / diff_sr))
+                        margin += 0.45 * ramp * proj_s
+                        has_sig = True
+
+                # Pre-WB Gold-vs-Silver CIE Lab metallic chromaticity comparison
+                # Strictly gated on BOTH interior & outer-border reference chromaticity shift
+                ci = ref_chroma_sigs[i]
+                cj = ref_chroma_sigs[j]
+                if q_chroma_sig["ok"] and ci is not None and cj is not None and ci["ok"] and cj["ok"]:
+                    ref_db = abs(ci["b"] - cj["b"])
+                    ref_dbb = abs(ci["bb"] - cj["bb"])
+                    ref_dg = abs(ci["goldF"] - cj["goldF"])
+                    min_gf = ci["goldF"] if ci["goldF"] <= cj["goldF"] else cj["goldF"]
+                    if ref_db >= 16.0 and ref_dbb >= 14.0 and ref_dg >= 0.22 and min_gf <= 0.16:
+                        cg = min(
+                            1.0,
+                            min((ref_db - 14.0) / 14.0, (ref_dbb - 12.0) / 14.0, (ref_dg - 0.18) / 0.22),
+                        )
+                        da_g = ci["a"] - cj["a"]
+                        db_g = ci["b"] - cj["b"]
+                        dn2_g = da_g * da_g + db_g * db_g
+                        pg = (
+                            max(
+                                -1.2,
+                                min(
+                                    1.2,
+                                    2.0
+                                    * (
+                                        (q_chroma_sig["a"] - 0.5 * (ci["a"] + cj["a"])) * da_g
+                                        + (q_chroma_sig["b"] - 0.5 * (ci["b"] + cj["b"])) * db_g
+                                    )
+                                    / dn2_g,
+                                ),
+                            )
+                            if dn2_g > 16.0
+                            else 0.0
+                        )
+                        da_b = ci["ba"] - cj["ba"]
+                        db_b = ci["bb"] - cj["bb"]
+                        dn2_b = da_b * da_b + db_b * db_b
+                        pb = (
+                            max(
+                                -1.2,
+                                min(
+                                    1.2,
+                                    2.0
+                                    * (
+                                        (q_chroma_sig["ba"] - 0.5 * (ci["ba"] + cj["ba"])) * da_b
+                                        + (q_chroma_sig["bb"] - 0.5 * (ci["bb"] + cj["bb"])) * db_b
+                                    )
+                                    / dn2_b,
+                                ),
+                            )
+                            if dn2_b > 16.0
+                            else 0.0
+                        )
+                        pgf = max(
+                            -1.2,
+                            min(
+                                1.2,
+                                2.0 * (q_chroma_sig["goldF"] - 0.5 * (ci["goldF"] + cj["goldF"])) / (ci["goldF"] - cj["goldF"]),
+                            ),
+                        )
+                        m_ch = 0.40 * pg + 0.35 * pb + 0.25 * pgf
+                        margin += 0.55 * cg * m_ch
+                        has_sig = True
+
+                if not has_sig:
                     continue
 
-                best_top = -1.0
-                c_si = 0.5
-                c_sj = 0.5
-                for qm in q_micro:
-                    si = _cauchy_residual_sim(qm, ri, w_ij, wsum_ij, inv_t2)
-                    sj = _cauchy_residual_sim(qm, rj, w_ij, wsum_ij, inv_t2)
-                    top = si if si >= sj else sj
-                    if top > best_top:
-                        best_top = top
-                        c_si = si
-                        c_sj = sj
-                m_cauchy = (c_si - c_sj) * 2.0
-
-                si_l = _weighted_ncc_pre(qn["l_loc"], ri["l_loc"], w_ij, wsum_ij)
-                sj_l = _weighted_ncc_pre(qn["l_loc"], rj["l_loc"], w_ij, wsum_ij)
-                si_g = _weighted_grad_orient_corr(qn["gx"], qn["gy"], ri["gx"], ri["gy"], w_ij)
-                sj_g = _weighted_grad_orient_corr(qn["gx"], qn["gy"], rj["gx"], rj["gy"], w_ij)
-                m_ncc = 0.5 * (si_l + si_g) - 0.5 * (sj_l + sj_g)
-
-                margin = 0.55 * m_cauchy + 0.45 * m_ncc
                 adv_sum[i] += margin
                 adv_sum[j] -= margin
                 if margin < adv_min[i]:
@@ -984,7 +1197,7 @@ def verify_candidates(
                 adv_cnt[i] += 1.0
                 adv_cnt[j] += 1.0
 
-        pair_weight = 0.18 if same_art else 0.28
+        pair_weight = 0.26 if same_art else 0.28
         abs_weight = 1.0 - pair_weight
         for i in valid_idxs:
             if adv_cnt[i] > 0.0:

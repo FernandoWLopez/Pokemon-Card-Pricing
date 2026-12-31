@@ -430,7 +430,7 @@ def test_browser_wasm_dinov2_mew_ex_parity(docs_server: str, browser):
     assert res["status"].get("hasAdapter") is True, f"Expected hasAdapter=True, got: {res['status']}"
     assert res["status"].get("adapterRank") == 256, f"Expected adapterRank=256, got: {res['status']}"
     assert res["status"].get("hasNumberReader") is True, f"Expected hasNumberReader=True, got: {res['status']}"
-    assert res["status"].get("fusionVersion") == "6.0.0", f"Expected fusionVersion='6.0.0', got: {res['status']}"
+    assert res["status"].get("fusionVersion") == "7.0.0", f"Expected fusionVersion='7.0.0', got: {res['status']}"
     assert res["noOcrTop1"]["id"] == "sv03.5-205", f"No-OCR expected sv03.5-205, got {res['noOcrTop1']}"
     assert res["noOcrTop1"]["signals"]["sharp"] > 0.70, f"Expected sharp cosine > 0.70, got {res['noOcrTop1']}"
     assert res["noOcrTop1"]["signals"]["visual"] > 0.55, f"Expected fused V3 visual score > 0.55, got {res['noOcrTop1']}"
@@ -719,7 +719,7 @@ def test_v3_card_verifier_rw_gh_03_online_and_offline(docs_server: str, browser)
     assert res_on["status"]["modelBackend"] == "wasm"
     assert res_on["status"]["adapterRank"] == 256
     assert res_on["status"]["hasNumberReader"] is True
-    assert res_on["status"]["fusionVersion"] == "6.0.0"
+    assert res_on["status"]["fusionVersion"] == "7.0.0"
     assert res_on["verifier"]["ran"] is True and res_on["verifier"]["countOk"] >= 2, (
         f"Expected online verifier to run with >=2 fetched refs: {res_on}"
     )
@@ -839,14 +839,14 @@ def test_v4_number_reader_wasm_reprint_parity(docs_server: str, browser):
             c.getContext('2d', { willReadFrequently: true }).drawImage(bm, 0, 0);
             const fitRes = await window.__nr.readCardNumberAndFit(c, item.candidates, { grid: 'balanced' });
             const strips = window.__nr.extractStrips(c, 'balanced');
-            const batch = await window.__nr.runStripBatch(strips.data, strips.numStrips, 36);
+            const batch = await window.__nr.runStripBatch(strips.data, strips.numStrips, 48);
 
             // Exact same-strip ORT WASM parity (isolates WASM runtime from Canvas-vs-Pillow resampling)
             const sb = atob(item.pyStripsB64);
             const su8 = new Uint8Array(sb.length);
             for (let i = 0; i < sb.length; i++) su8[i] = sb.charCodeAt(i);
             const pf32 = new Float32Array(su8.buffer);
-            const sameStripBatch = await window.__nr.runStripBatch(pf32, item.pyNumStrips, 36);
+            const sameStripBatch = await window.__nr.runStripBatch(pf32, item.pyNumStrips, 48);
 
             out.push({
               label: item.label,
@@ -1155,6 +1155,7 @@ def test_v4_verifier_same_artwork_mode_and_marks_parity(docs_server: str, browse
 def test_claude_intro_animation_plays_and_dismisses(docs_server: str, browser, viewport: dict, label: str):
     """Validates Claude Opus PR #2/#3 Vault opening animation mounts and dismisses cleanly with ?intro=1."""
     import json
+    from urllib.parse import urlparse
 
     ctx = browser.new_context(viewport=viewport)
     page = ctx.new_page()
@@ -1163,7 +1164,7 @@ def test_claude_intro_animation_plays_and_dismisses(docs_server: str, browser, v
     page.on(
         "response",
         lambda res: mp4_events.append({"status": res.status, "url": res.url})
-        if ".mp4" in res.url
+        if urlparse(res.url).path.endswith(".mp4")
         else None,
     )
 
@@ -1378,7 +1379,7 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
           const el = document.querySelector('#settingsIndexCount');
           const txt = el ? el.textContent.trim() : '';
           const lbl = document.querySelector('[data-engine-label]')?.textContent || '';
-          return (txt && txt !== '—') || /phash|ready|full|22/i.test(lbl);
+          return (txt && txt !== '—') || /phash|ready|full|21|22/i.test(lbl);
         }""",
         timeout=30000,
     )
@@ -1582,16 +1583,16 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     _assert_no_horizontal_overflow(page, f"pwa-benchmarks-{label}")
     bench_text = page.locator("#benchmarksContent").inner_text()
     assert "90.7" in bench_text or "68/75" in bench_text, f"Expected Round 4 real_wild score in Benchmarks tab: {bench_text[:400]}"
-    assert "Round 1" in bench_text and "Round 7" in bench_text and "Round 10" in bench_text and "Round 12" in bench_text, (
-        f"Expected Round 1..7..10..12 progression in Benchmarks tab: {bench_text[:800]}"
+    assert "Round 1" in bench_text and "Round 7" in bench_text and "Round 10" in bench_text and "Round 12" in bench_text and "Round 14" in bench_text, (
+        f"Expected Round 1..7..10..12..14 progression in Benchmarks tab: {bench_text[:800]}"
     )
-    assert "92.2%" in bench_text and "96.9%" in bench_text, (
-        f"Expected V4 Round 12 real_wild Top-1/Top-3 metrics in Benchmarks tab: {bench_text[:800]}"
+    assert "94.5%" in bench_text and "98.0%" in bench_text, (
+        f"Expected V6 Round 14 real_wild Top-1/Top-3 metrics in Benchmarks tab: {bench_text[:800]}"
     )
     assert "100.0%" in bench_text, (
-        f"Expected V4 Round 12 synthetic_stress Top-1 metric in Benchmarks tab: {bench_text[:800]}"
+        f"Expected V6 Round 14 synthetic_stress Top-1 metric in Benchmarks tab: {bench_text[:800]}"
     )
-    # Also verify live served benchmark-summary.json exposes V4 Round 12 metrics verbatim
+    # Also verify live served benchmark-summary.json exposes V4 Round 12 & V6 Round 14 metrics verbatim
     bs_live = page.evaluate("async () => (await fetch('./data/benchmark-summary.json')).json()")
     r12_live = next(r for r in bs_live["rounds"] if r["round"] == 12)
     assert r12_live["v2"]["real_wild_all"]["top1"] == 236 and r12_live["v2"]["real_wild_all"]["total"] == 256
@@ -1600,6 +1601,13 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     assert r12_live["v2"]["multi_card"]["real_wild"]["matchedTotal"] == 48 and r12_live["v2"]["multi_card"]["real_wild"]["expectedTotal"] == 51
     assert r12_live["v2"]["multi_card"]["synthetic_stress"]["matchedTotal"] == 30 and r12_live["v2"]["multi_card"]["synthetic_stress"]["expectedTotal"] == 30
     assert r12_live["synthetic_stress"]["top1"] == 50 and r12_live["synthetic_stress"]["total"] == 50
+    r14_live = next(r for r in bs_live["rounds"] if r["round"] == 14)
+    assert r14_live["v2"]["real_wild_all"]["top1"] == 242 and r14_live["v2"]["real_wild_all"]["total"] == 256
+    assert r14_live["v2"]["webcam_blur_gauntlet"]["top1"] == 99 and r14_live["v2"]["webcam_blur_gauntlet"]["total"] == 100
+    assert r14_live["v2"]["look_alike_traps"]["combined"]["top1"] == 37 and r14_live["v2"]["look_alike_traps"]["combined"]["total"] == 37
+    assert r14_live["v2"]["multi_card"]["real_wild"]["matchedTotal"] == 50 and r14_live["v2"]["multi_card"]["real_wild"]["expectedTotal"] == 51
+    assert r14_live["v2"]["multi_card"]["synthetic_stress"]["matchedTotal"] == 30 and r14_live["v2"]["multi_card"]["synthetic_stress"]["expectedTotal"] == 30
+    assert r14_live["synthetic_stress"]["top1"] == 50 and r14_live["synthetic_stress"]["total"] == 50
     page.locator("#benchmarksCard").evaluate("e => e.scrollIntoView({ block: 'start' })")
     page.wait_for_timeout(200)
     page.screenshot(path=str(SCREENSHOTS / f"pwa-{label}-benchmarks.png"), full_page=False)
@@ -1814,7 +1822,7 @@ def test_v5_finish_bitmask_refine_siblings_and_gold_guard_browser(docs_server: s
     page.close()
 
     assert mod_res["status"]["hasFinishBitmask"] is True, f"Expected hasFinishBitmask=True: {mod_res['status']}"
-    assert mod_res["status"]["indexLoaded"] is True and mod_res["status"]["count"] == 22127
+    assert mod_res["status"]["indexLoaded"] is True and mod_res["status"]["count"] == 21453
     assert mod_res["refEmpty"]["ids"] == ["base2-13", "base2-29"]
     assert mod_res["refEmpty"]["topScore"] == pytest.approx(0.78, abs=1e-5)
     assert mod_res["refEmpty"]["lookAlikeWarning"] is True
@@ -1939,5 +1947,478 @@ def test_v5_finish_bitmask_refine_siblings_and_gold_guard_browser(docs_server: s
     assert not [e for e in pwa_console_errors if "favicon" not in e.lower()], (
         f"V5 PWA console errors: {pwa_console_errors}"
     )
+    pwa_page.close()
+    ctx.close()
+
+
+def test_v6_catalog_foil_pricing_avif_and_classic_reprint_browser(docs_server: str, browser):
+    """V6 real-Chromium check: 21,453 physical catalog (0 Pocket), foil-detector.js Python-JS parity,
+    pricing.js outlier guard / normalizeFinishKey / WotC Unlimited default / 30th-c & cel25cc fallback,
+    cardImageUrl .avif direct URL handling, and zero willReadFrequently / console / page / HTTP errors."""
+    import base64
+    import json
+    import numpy as np
+    import ml.foil_detector as py_fd
+
+    # --- Build deterministic synthetic cards for Python-vs-JS foil-detector parity ---
+    y_grid, x_grid = np.mgrid[0:342, 0:245]
+    gold_arr = np.zeros((342, 245, 3), dtype=np.uint8)
+    g_wave = 0.5 + 0.5 * np.sin((x_grid * 0.09) + (y_grid * 0.06))
+    g_band = ((x_grid // 4 + y_grid // 4) % 2).astype(np.float32) * 0.35
+    g_t = np.clip(0.15 + 0.60 * g_wave + g_band, 0.0, 1.0)
+    gold_arr[..., 0] = np.clip(90 + g_t * 160, 0, 255).astype(np.uint8)
+    gold_arr[..., 1] = np.clip(64 + g_t * 140, 0, 255).astype(np.uint8)
+    gold_arr[..., 2] = np.clip(10 + g_t * 42, 0, 255).astype(np.uint8)
+    gold_arr[44:48, 18:227] = (45, 32, 8)
+    gold_arr[170:174, 18:227] = (45, 32, 8)
+    for yy in range(195, 295, 18):
+        gold_arr[yy : yy + 4, 24:220] = (55, 38, 10)
+
+    silv_arr = np.zeros((342, 245, 3), dtype=np.uint8)
+    s_wave = 0.5 + 0.5 * np.sin((x_grid * 0.09) - (y_grid * 0.06))
+    s_band = ((x_grid // 4 + y_grid // 4) % 2).astype(np.float32) * 0.25
+    s_v = np.clip(55 + (0.65 * s_wave + s_band) * 165, 35, 232).astype(np.uint8)
+    silv_arr[..., 0] = s_v
+    silv_arr[..., 1] = np.clip(s_v.astype(int) + 2, 0, 234).astype(np.uint8)
+    silv_arr[..., 2] = np.clip(s_v.astype(int) + 5, 0, 237).astype(np.uint8)
+
+    norm_im = Image.new("RGB", (245, 342), (218, 198, 72))
+    nd = ImageDraw.Draw(norm_im)
+    nd.rectangle((14, 14, 230, 328), fill=(190, 92, 62))
+    nd.rectangle((22, 46, 222, 170), fill=(108, 148, 186), outline=(50, 50, 50), width=3)
+    for yy in range(195, 295, 16):
+        nd.rectangle((28, yy, 212, yy + 5), fill=(25, 25, 25))
+    nd.rectangle((24, 22, 160, 36), fill=(30, 30, 30))
+    norm_arr = np.asarray(norm_im, dtype=np.uint8)
+
+    blur_arr = np.full((342, 245, 3), 128, dtype=np.uint8)
+
+    def _rgb_to_png_b64(arr: np.ndarray) -> str:
+        buf = io.BytesIO()
+        Image.fromarray(arr, mode="RGB").save(buf, format="PNG")
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+
+    py_foil_expected = {
+        "gold": py_fd.classify_foil(gold_arr),
+        "silver": py_fd.classify_foil(silv_arr),
+        "normal": py_fd.classify_foil(norm_arr),
+        "uncertain": py_fd.classify_foil(blur_arr),
+    }
+
+    # --- Part 1: Module harness (catalog, foil-detector.js, pricing.js, card-verifier.js) ---
+    ctx = browser.new_context(viewport={"width": 1280, "height": 840})
+    page = ctx.new_page()
+    console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+    console_warnings: list[str] = []
+    page.on("console", lambda m: console_warnings.append(m.text) if m.type == "warning" else None)
+
+    # Deterministic mock routes for external pricing APIs so pricing.js exercises buildFinishRecord cleanly
+    page.route(
+        "https://api.frankfurter.dev/**",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            headers={"Access-Control-Allow-Origin": "*"},
+            body=json.dumps({"base": "EUR", "rates": {"USD": 1.10}}),
+        ),
+    )
+
+    def _mock_tcgdex_card(route):
+        url = route.request.url
+        if url.endswith("/base1-4"):
+            body = {
+                "id": "base1-4",
+                "name": "Charizard",
+                "localId": "4",
+                "set": {"id": "base1", "name": "Base Set"},
+                "variants": {"holo": True, "normal": False, "reverse": False, "firstEdition": True},
+                "pricing": {
+                    "tcgplayer": {
+                        "1st-edition-holofoil": {"marketPrice": 5000.0, "midPrice": 4800.0, "lowPrice": 4200.0},
+                        "unlimited-holofoil": {"marketPrice": 350.0, "midPrice": 360.0, "lowPrice": 290.0},
+                    },
+                    "cardmarket": {"trend": 250.0, "avg30": 240.0, "low": 200.0},
+                },
+            }
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                headers={"Access-Control-Allow-Origin": "*"},
+                body=json.dumps(body),
+            )
+        elif url.endswith("/v6-buyout-test"):
+            body = {
+                "id": "v6-buyout-test",
+                "name": "Test Buyout Card",
+                "localId": "1",
+                "set": {"id": "test", "name": "Test Set"},
+                "variants": {"holo": True, "normal": False, "reverse": False, "firstEdition": False},
+                "pricing": {
+                    "tcgplayer": {
+                        "holofoil": {"marketPrice": 180.0, "midPrice": 30.0, "lowPrice": 25.0, "highPrice": 999.0},
+                    },
+                    "cardmarket": {"trend": 24.0, "avg30": 23.0, "low": 19.0},
+                },
+            }
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                headers={"Access-Control-Allow-Origin": "*"},
+                body=json.dumps(body),
+            )
+        else:
+            # Return empty TCGplayer pricing (like 30th-c-030 / cel25cc-CC010) to trigger tcgcsv-fallback.json.gz
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                headers={"Access-Control-Allow-Origin": "*"},
+                body=json.dumps({"id": "fallback-card", "pricing": {}}),
+            )
+
+    page.route("https://api.tcgdex.net/v2/en/cards/**", _mock_tcgdex_card)
+    page.route(
+        f"{docs_server}/__harness_v6.html",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="text/html; charset=utf-8",
+            body="""<!doctype html><meta charset="utf-8"><script type="module">
+              import { initScanner, getScannerStatus, searchCatalog } from '/js/scanner-engine.js';
+              import {
+                classifyFoil,
+                scoreFinishCompatibility,
+                FINISH_NORMAL,
+                FINISH_HOLOFOIL,
+                FINISH_REVERSE_HOLOFOIL,
+              } from '/js/foil-detector.js';
+              import {
+                analyzeTcgplayerOutliers,
+                normalizeFinishKey,
+                lookupFallbackPrice,
+                fetchCardPricing,
+                formatPriceSourceStrip,
+              } from '/js/pricing.js';
+              import { verifyCandidates, clearVerifierCache } from '/js/card-verifier.js';
+              window.__v6 = {
+                initScanner,
+                getScannerStatus,
+                searchCatalog,
+                classifyFoil,
+                scoreFinishCompatibility,
+                FINISH_NORMAL,
+                FINISH_HOLOFOIL,
+                FINISH_REVERSE_HOLOFOIL,
+                analyzeTcgplayerOutliers,
+                normalizeFinishKey,
+                lookupFallbackPrice,
+                fetchCardPricing,
+                formatPriceSourceStrip,
+                verifyCandidates,
+                clearVerifierCache,
+              };
+            </script>""",
+        ),
+    )
+
+    page.goto(f"{docs_server}/__harness_v6.html", wait_until="networkidle")
+    mod_res = page.evaluate(
+        """async ({ foilPngs }) => {
+          const v6 = window.__v6;
+          await v6.initScanner();
+          const status = v6.getScannerStatus();
+
+          // 1. Verify full 21,453 physical catalog & 0 Pocket cards via decompressed meta + searchCatalog
+          const metaResp = await fetch('/data/cards-meta.json.gz');
+          const metaText = await new Response(metaResp.body.pipeThrough(new DecompressionStream('gzip'))).text();
+          const metaRows = JSON.parse(metaText);
+          const pocketRe = /^(?:A\\d+[a-z]?|B\\d+[a-z]?|P-A)$/i;
+          const pocketCount = metaRows.filter(r => pocketRe.test(String(r[3]))).length;
+          const targetIds = ['30th-c-030', 'cel25cc-CC010', 'svp-085', 'swsh12.5gg-GG05', 'sm3.5-78', 'mep-030'];
+          const foundCards = {};
+          for (const id of targetIds) {
+            const hits = v6.searchCatalog(id, 5);
+            foundCards[id] = hits.find(c => c.id === id) || null;
+          }
+
+          // 2. foil-detector.js in-browser runtime (classifyFoil + scoreFinishCompatibility)
+          async function b64ToCanvas(b64) {
+            const bin = atob(b64);
+            const u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            const bm = await createImageBitmap(new Blob([u8], { type: 'image/png' }));
+            const c = document.createElement('canvas');
+            c.width = bm.width; c.height = bm.height;
+            c.getContext('2d', { willReadFrequently: true }).drawImage(bm, 0, 0);
+            return c;
+          }
+          const canvases = {};
+          const foilResults = {};
+          for (const [k, b64] of Object.entries(foilPngs)) {
+            canvases[k] = await b64ToCanvas(b64);
+            foilResults[k] = v6.classifyFoil(canvases[k]);
+          }
+          const compat = {
+            goldOnHolo: v6.scoreFinishCompatibility(foilResults.gold, v6.FINISH_HOLOFOIL),
+            goldOnNormal: v6.scoreFinishCompatibility(foilResults.gold, v6.FINISH_NORMAL),
+            goldOnBoth: v6.scoreFinishCompatibility(foilResults.gold, v6.FINISH_HOLOFOIL | v6.FINISH_NORMAL),
+            normOnNormal: v6.scoreFinishCompatibility(foilResults.normal, v6.FINISH_NORMAL),
+            normOnHolo: v6.scoreFinishCompatibility(foilResults.normal, v6.FINISH_HOLOFOIL),
+            uncertainOnHolo: v6.scoreFinishCompatibility(foilResults.uncertain, v6.FINISH_HOLOFOIL),
+            zeroMask: v6.scoreFinishCompatibility(foilResults.gold, 0),
+          };
+
+          // 3. pricing.js checks: normalizeFinishKey, analyzeTcgplayerOutliers, buildFinishRecord (via fetchCardPricing),
+          //    WotC Unlimited default, formatPriceSourceStrip, and fallback lookup for 30th-c-030 / cel25cc-CC010
+          const normKeys = {
+            firstEdHolo: v6.normalizeFinishKey('1stEditionHolofoil'),
+            revHolo: v6.normalizeFinishKey('reverseHolofoil'),
+            nonHolo: v6.normalizeFinishKey('Non-Holo'),
+            unlimHolo: v6.normalizeFinishKey('Unlimited Holo'),
+            holoShort: v6.normalizeFinishKey('holo'),
+          };
+          const outliers = {
+            marketSpike: v6.analyzeTcgplayerOutliers({ marketPrice: 200, midPrice: 40, lowPrice: 35 }),
+            listingSpike: v6.analyzeTcgplayerOutliers({ marketPrice: 262.48, midPrice: 2749.99, lowPrice: 250 }),
+            highAsk: v6.analyzeTcgplayerOutliers({ marketPrice: 5, midPrice: 5, highPrice: 999 }),
+            healthy: v6.analyzeTcgplayerOutliers({ marketPrice: 20, midPrice: 22, lowPrice: 18, highPrice: 35 }),
+          };
+
+          const wotcBundle = await v6.fetchCardPricing(
+            { id: 'base1-4', name: 'Charizard', localId: '4', setName: 'Base Set', finishMask: 10 },
+            { forceRefresh: true },
+          );
+          const buyoutBundle = await v6.fetchCardPricing(
+            { id: 'v6-buyout-test', name: 'Test Buyout Card', localId: '1', setName: 'Test Set', finishMask: 2 },
+            { forceRefresh: true },
+          );
+          const buyoutStrip = v6.formatPriceSourceStrip(buyoutBundle, 'holofoil');
+
+          const fb30th = await v6.lookupFallbackPrice({
+            name: 'Magikarp',
+            localId: '030',
+            setName: '30th Classic Collection',
+          });
+          const fbCel25cc = await v6.lookupFallbackPrice({
+            name: 'Shining Magikarp',
+            localId: 'CC010',
+            setName: 'Celebrations Classic Collection',
+          });
+          const bundle30th = await v6.fetchCardPricing(
+            { id: '30th-c-030', name: 'Magikarp', localId: '030', setName: '30th Classic Collection', finishMask: 2 },
+            { forceRefresh: true },
+          );
+          const strip30th = v6.formatPriceSourceStrip(bundle30th, bundle30th.defaultFinish);
+          const bundleCel25cc = await v6.fetchCardPricing(
+            { id: 'cel25cc-CC010', name: 'Shining Magikarp', localId: 'CC010', setName: 'Celebrations Classic Collection', finishMask: 2 },
+            { forceRefresh: true },
+          );
+          const stripCel25cc = v6.formatPriceSourceStrip(bundleCel25cc, bundleCel25cc.defaultFinish);
+
+          // 4. Classic reprint sameArtworkMode + rawQueryCanvas pre-WB metallic Gold-vs-Silver verifier check
+          v6.clearVerifierCache();
+          const verOut = await v6.verifyCandidates(
+            canvases.gold,
+            [
+              { id: '30th-c-030', imageBase: 'https://img.cardcorpus.com/s1/480/5bccd6cad4bbba38e69439208b9fefd9.avif' },
+              { id: 'cel25cc-CC010', imageBase: 'https://img.cardcorpus.com/s1/480/b55fcd76bd218b1a30e5ea57e8f45c4f.avif' },
+            ],
+            {
+              rawQueryCanvas: canvases.gold,
+              refCanvases: { '30th-c-030': canvases.gold, 'cel25cc-CC010': canvases.silver },
+              sameArtworkMode: true,
+            },
+          );
+
+          return {
+            status,
+            metaCount: metaRows.length,
+            pocketCount,
+            foundCards,
+            foilResults,
+            compat,
+            normKeys,
+            outliers,
+            wotcBundle: {
+              defaultFinish: wotcBundle.defaultFinish,
+              availableFinishes: wotcBundle.availableFinishes,
+              firstEdCmUsd: wotcBundle.byFinish['1st-edition-holofoil']?.cardmarketTrendUsd ?? null,
+              firstEdCmScope: wotcBundle.byFinish['1st-edition-holofoil']?.cardmarketScope ?? null,
+              unlimCmUsd: wotcBundle.byFinish['unlimited-holofoil']?.cardmarketTrendUsd ?? null,
+              unlimCmScope: wotcBundle.byFinish['unlimited-holofoil']?.cardmarketScope ?? null,
+            },
+            buyoutBundle: {
+              buyoutWarning: buyoutBundle.buyoutWarning,
+              marketOutlier: buyoutBundle.byFinish.holofoil?.marketOutlier,
+              highAskOutlier: buyoutBundle.byFinish.holofoil?.highAskOutlier,
+              effectiveMarketUsd: buyoutBundle.byFinish.holofoil?.effectiveMarketUsd,
+              strip: buyoutStrip,
+            },
+            fb30th: fb30th ? { key: fb30th.key, setMatched: fb30th.setMatched, prices: fb30th.entry.prices } : null,
+            fbCel25cc: fbCel25cc ? { key: fbCel25cc.key, setMatched: fbCel25cc.setMatched, prices: fbCel25cc.entry.prices } : null,
+            bundle30th: { source: bundle30th.sources.tcgplayer, defaultFinish: bundle30th.defaultFinish, strip: strip30th },
+            bundleCel25cc: { source: bundleCel25cc.sources.tcgplayer, defaultFinish: bundleCel25cc.defaultFinish, strip: stripCel25cc },
+            verOut,
+          };
+        }""",
+        {
+            "foilPngs": {
+                "gold": _rgb_to_png_b64(gold_arr),
+                "silver": _rgb_to_png_b64(silv_arr),
+                "normal": _rgb_to_png_b64(norm_arr),
+                "uncertain": _rgb_to_png_b64(blur_arr),
+            }
+        },
+    )
+
+    assert not page_errors, f"V6 harness page errors: {page_errors}"
+    assert not local_404s, f"V6 harness local 404s: {local_404s}"
+    assert not [e for e in console_errors if "favicon" not in e.lower()], f"V6 harness console errors: {console_errors}"
+    wrf_mod = [w for w in console_warnings if "willreadfrequently" in w.lower()]
+    assert not wrf_mod, f"V6 harness willReadFrequently warnings: {wrf_mod}"
+    page.close()
+
+    # Validate catalog assertions
+    assert mod_res["status"]["indexLoaded"] is True
+    assert mod_res["status"]["hasFinishBitmask"] is True
+    assert mod_res["status"]["count"] == 21453
+    assert mod_res["status"]["fusionVersion"] == "7.0.0"
+    assert mod_res["metaCount"] == 21453
+    assert mod_res["pocketCount"] == 0
+    for cid in ("30th-c-030", "cel25cc-CC010", "svp-085", "swsh12.5gg-GG05", "sm3.5-78", "mep-030"):
+        assert mod_res["foundCards"][cid] is not None, f"Missing {cid} from browser searchCatalog"
+
+    # Validate foil-detector.js behavior + Python-vs-JS numeric parity (< 1e-4)
+    for k in ("gold", "silver", "normal", "uncertain"):
+        py_r = py_foil_expected[k]
+        js_r = mod_res["foilResults"][k]
+        assert js_r["predictedFinish"] == py_r["predictedFinish"], f"Foil pred mismatch for {k}: {js_r} vs {py_r}"
+        for field in (
+            "isHoloLikelihood",
+            "isReverseLikelihood",
+            "goldMetallicScore",
+            "silverMetallicScore",
+            "confidence",
+            "glareFraction",
+        ):
+            assert abs(float(js_r[field]) - float(py_r[field])) < 1e-4, (
+                f"Foil parity drift for {k}.{field}: js={js_r[field]} vs py={py_r[field]}"
+            )
+    assert mod_res["compat"]["goldOnHolo"] > 0.5
+    assert mod_res["compat"]["goldOnNormal"] < -0.5
+    assert mod_res["compat"]["goldOnBoth"] == 0.0
+    assert mod_res["compat"]["normOnNormal"] > 0.2
+    assert mod_res["compat"]["normOnHolo"] < -0.2
+    assert mod_res["compat"]["uncertainOnHolo"] == 0.0
+    assert mod_res["compat"]["zeroMask"] == 0.0
+
+    # Validate pricing.js assertions
+    assert mod_res["normKeys"] == {
+        "firstEdHolo": "1st-edition-holofoil",
+        "revHolo": "reverse-holofoil",
+        "nonHolo": "normal",
+        "unlimHolo": "unlimited-holofoil",
+        "holoShort": "holofoil",
+    }
+    assert mod_res["outliers"]["marketSpike"]["marketOutlier"] is True
+    assert mod_res["outliers"]["marketSpike"]["buyoutWarning"] is True
+    assert mod_res["outliers"]["marketSpike"]["effectiveTcgUsd"] == 40.0
+    assert mod_res["outliers"]["listingSpike"]["listingSpikeWarning"] is True
+    assert mod_res["outliers"]["listingSpike"]["effectiveTcgUsd"] == 262.48
+    assert mod_res["outliers"]["highAsk"]["highAskOutlier"] is True
+    assert mod_res["outliers"]["healthy"]["buyoutWarning"] is False
+    assert mod_res["outliers"]["healthy"]["effectiveTcgUsd"] == 20.0
+
+    assert mod_res["wotcBundle"]["defaultFinish"] == "unlimited-holofoil", (
+        f"WotC card must default to Unlimited, not 1st Edition: {mod_res['wotcBundle']}"
+    )
+    assert mod_res["wotcBundle"]["firstEdCmUsd"] is None
+    assert mod_res["wotcBundle"]["firstEdCmScope"] == "blended-non-edition"
+    assert mod_res["wotcBundle"]["unlimCmUsd"] == pytest.approx(275.0, abs=0.01)
+    assert mod_res["wotcBundle"]["unlimCmScope"] == "exact"
+
+    assert mod_res["buyoutBundle"]["buyoutWarning"] is True
+    assert mod_res["buyoutBundle"]["marketOutlier"] is True
+    assert mod_res["buyoutBundle"]["highAskOutlier"] is True
+    assert mod_res["buyoutBundle"]["effectiveMarketUsd"] == 30.0
+    assert "Outlier guard" in mod_res["buyoutBundle"]["strip"] and "$30.00 USD" in mod_res["buyoutBundle"]["strip"]
+
+    assert mod_res["fb30th"] is not None and mod_res["fb30th"]["setMatched"] is True
+    assert mod_res["fbCel25cc"] is not None and mod_res["fbCel25cc"]["setMatched"] is True
+    assert mod_res["bundle30th"]["source"] == "tcgcsv-fallback"
+    assert "TCGCSV Fallback (USD)" in mod_res["bundle30th"]["strip"]
+    assert mod_res["bundleCel25cc"]["source"] == "tcgcsv-fallback"
+    assert "TCGCSV Fallback (USD)" in mod_res["bundleCel25cc"]["strip"]
+
+    # Validate Classic reprint verifier scores gold ref > silver ref on gold query
+    assert mod_res["verOut"][0]["ok"] is True and mod_res["verOut"][1]["ok"] is True
+    assert mod_res["verOut"][0]["score"] > mod_res["verOut"][1]["score"], (
+        f"Expected gold ref to beat silver ref in Classic reprint verifier: {mod_res['verOut']}"
+    )
+
+    # --- Part 2: Live PWA cardImageUrl .avif direct URL verification ---
+    pwa_page = ctx.new_page()
+    pwa_console_errors, pwa_page_errors, pwa_local_404s = _attach_error_collectors(pwa_page, docs_server)
+    pwa_warnings: list[str] = []
+    pwa_page.on("console", lambda m: pwa_warnings.append(m.text) if m.type == "warning" else None)
+
+    tiny_svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="14"><rect width="10" height="14" fill="#1e293b"/></svg>'
+    pwa_page.route(
+        "https://img.cardcorpus.com/**",
+        lambda r: r.fulfill(status=200, content_type="image/svg+xml", body=tiny_svg),
+    )
+    pwa_page.route(
+        "https://assets.tcgdex.net/**",
+        lambda r: r.fulfill(status=200, content_type="image/svg+xml", body=tiny_svg),
+    )
+
+    pwa_page.goto(docs_server + "/?intro=0", wait_until="domcontentloaded", timeout=30000)
+    pwa_page.wait_for_function(
+        """() => {
+          const txt = (document.querySelector('#settingsIndexCount')?.textContent || '').trim();
+          return txt.includes('21,453') || txt.includes('21453');
+        }""",
+        timeout=30000,
+    )
+
+    # Open catalog search modal and verify .avif URLs are used directly (NO /low.webp appended)
+    pwa_page.locator("#manualAddScanBtn").click()
+    pwa_page.wait_for_selector("#searchModal:not(.hidden)", timeout=5000)
+
+    pwa_page.locator("#catalogSearchInput").fill("30th-c-030")
+    pwa_page.wait_for_selector("#catalogSearchResults img", timeout=5000)
+    avif_src_30th = pwa_page.locator("#catalogSearchResults img").first.get_attribute("src")
+    assert avif_src_30th is not None
+    assert avif_src_30th.startswith("https://img.cardcorpus.com/") and avif_src_30th.endswith(".avif"), (
+        f"Expected direct .avif URL for 30th-c-030 without /low.webp, got: {avif_src_30th!r}"
+    )
+    assert "/low.webp" not in avif_src_30th
+
+    pwa_page.locator("#catalogSearchInput").fill("cel25cc-CC010")
+    pwa_page.wait_for_function(
+        """() => {
+          const img = document.querySelector('#catalogSearchResults img');
+          return img && /b55fcd76bd218b1a30e5ea57e8f45c4f\\.avif$/i.test(img.getAttribute('src') || '');
+        }""",
+        timeout=5000,
+    )
+    avif_src_cel = pwa_page.locator("#catalogSearchResults img").first.get_attribute("src")
+    assert avif_src_cel.endswith(".avif") and "/low.webp" not in avif_src_cel
+
+    # Verify standard TCGdex base URL still appends /low.webp
+    pwa_page.locator("#catalogSearchInput").fill("base1-4")
+    pwa_page.wait_for_function(
+        """() => {
+          const img = document.querySelector('#catalogSearchResults img');
+          return img && /assets\\.tcgdex\\.net\\/en\\/base\\/base1\\/4\\/low\\.webp$/i.test(img.getAttribute('src') || '');
+        }""",
+        timeout=5000,
+    )
+
+    assert not pwa_page_errors, f"V6 PWA page errors: {pwa_page_errors}"
+    assert not pwa_local_404s, f"V6 PWA local 404s: {pwa_local_404s}"
+    assert not [e for e in pwa_console_errors if "favicon" not in e.lower()], (
+        f"V6 PWA console errors: {pwa_console_errors}"
+    )
+    wrf_pwa = [w for w in pwa_warnings if "willreadfrequently" in w.lower()]
+    assert not wrf_pwa, f"V6 PWA willReadFrequently warnings: {wrf_pwa}"
     pwa_page.close()
     ctx.close()

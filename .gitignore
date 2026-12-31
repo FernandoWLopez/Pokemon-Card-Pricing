@@ -10,6 +10,7 @@ ml/.cache/
 *.onnx
 benchmarks/raw_photos/
 benchmarks/stress_images/
+benchmarks/unseen_val_photos/
 tmp/
 *.tmp
 *.log

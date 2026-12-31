@@ -4,8 +4,8 @@
   "onnxVariant": "onnx/model_quantized.onnx",
   "dim": 384,
   "patchTokenStart": 1,
-  "count": 22127,
-  "createdAt": "2026-12-30T23:50:00Z",
+  "count": 21453,
+  "createdAt": "2026-12-31T09:49:35Z",
   "quantization": "int8_unit_norm_127",
   "quantScale": 127.0,
   "phashBytesPerCard": 28,
@@ -70,7 +70,7 @@
     "blurSelfCosMean": 0.999012,
     "blurSelfCosMin": 0.998833,
     "spatialSelfCosMean": 0.999058,
-    "spatialSelfCosMin": 0.998866
+    "spatialSelfCosMin": 0.998854
   },
   "files": {
     "meta": "data/cards-meta.json.gz",
@@ -82,12 +82,12 @@
     "cardFinishes": "data/card-finishes.bin.gz"
   },
   "sizesBytes": {
-    "meta": 299565,
-    "embeddings": 5641505,
-    "embeddingsBlur": 5637807,
-    "spatialLayout": 5058158,
-    "phash": 582110,
+    "meta": 329493,
+    "embeddings": 5467026,
+    "embeddingsBlur": 5462133,
+    "spatialLayout": 4860933,
+    "phash": 560079,
     "numberReader": 860728,
-    "cardFinishes": 3635
+    "cardFinishes": 3708
   }
 }
