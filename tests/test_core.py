@@ -301,7 +301,7 @@ def test_binary_index_manifest_and_decode_parity():
     phash_path = DATA / "phash-index.bin.gz"
     assert all(p.is_file() for p in (meta_path, emb_path, blur_path, spatial_path, phash_path))
 
-    # V3 lean disk guardrail: docs/data/ <= 19.5 MB (actual ~17.98 MiB / 18.85 MB)
+    # V3/V4 lean disk guardrail: docs/data/ <= 19.5 MiB (actual V4 ~18.80 MiB including number-reader-i8.onnx.gz)
     total_data_bytes = sum(p.stat().st_size for p in DATA.rglob("*") if p.is_file())
     assert total_data_bytes <= int(19.5 * 1024 * 1024), (
         f"docs/data/ exceeds V3 19.5 MiB guardrail: {total_data_bytes / (1024 * 1024):.2f} MiB"
@@ -426,7 +426,7 @@ def test_v2_zero_leakage_and_git_size_cap():
 
 def test_v3_fusion_config_modules_and_zero_leakage():
     fusion_cfg = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
-    assert fusion_cfg.get("version") == "5.0.0", f"Expected fusion_config v5.0.0, got {fusion_cfg.get('version')}"
+    assert fusion_cfg.get("version") == "6.0.0", f"Expected fusion_config v6.0.0, got {fusion_cfg.get('version')}"
     assert fusion_cfg.get("v2", {}).get("adapterEnabled") is True
     assert fusion_cfg.get("verifier", {}).get("enabled") is True
 
@@ -478,6 +478,157 @@ def test_v3_fusion_config_modules_and_zero_leakage():
     # Confirm V3 trainer explicitly enforces held-out exclusions
     tv3_src = (ROOT / "ml" / "train_adapter_v3.py").read_text(encoding="utf-8")
     assert "held_out_ids" in tv3_src and "is_held_out_test_card" in tv3_src
+
+
+def test_v4_fusion_config_modules_sw_and_notice():
+    import onnxruntime as ort
+
+    # 1. INT8 ONNX CRNN number reader artifact size & dummy inference sanity
+    nr_path = DATA / "number-reader-i8.onnx.gz"
+    assert nr_path.is_file(), "Missing docs/data/number-reader-i8.onnx.gz"
+    nr_size = nr_path.stat().st_size
+    assert nr_size <= int(1.25 * 1024 * 1024), (
+        f"number-reader-i8.onnx.gz exceeds 1.25 MiB cap: {nr_size} bytes"
+    )
+    nr_bytes = gzip.decompress(nr_path.read_bytes())
+    sess = ort.InferenceSession(nr_bytes, providers=["CPUExecutionProvider"])
+    in_name = sess.get_inputs()[0].name
+    out_name = sess.get_outputs()[0].name
+    dummy = np.zeros((1, 1, 48, 384), dtype=np.float32)
+    logits = sess.run([out_name], {in_name: dummy})[0]
+    assert logits.shape == (1, 96, 41), f"Unexpected CRNN dummy logits shape: {logits.shape}"
+    assert np.isfinite(logits).all(), "Non-finite logits from number-reader-i8.onnx.gz"
+
+    # 2. docs/data/ total <= 19.5 MiB
+    total_data_bytes = sum(p.stat().st_size for p in DATA.rglob("*") if p.is_file())
+    assert total_data_bytes <= int(19.5 * 1024 * 1024), (
+        f"docs/data/ exceeds 19.5 MiB guardrail: {total_data_bytes / (1024 * 1024):.2f} MiB"
+    )
+
+    # 3. fusion_config.json v6.0.0 flags
+    fusion_cfg = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
+    assert fusion_cfg.get("version") == "6.0.0", f"Expected fusion_config v6.0.0, got {fusion_cfg.get('version')}"
+    assert fusion_cfg.get("numberReader", {}).get("enabled") is True
+    assert fusion_cfg.get("verifier", {}).get("sameArtworkEnabled") is True
+
+    # 4. Required V4 Python & JS exports
+    py_nr = (ROOT / "ml" / "number_reader.py").read_text(encoding="utf-8")
+    for sym in (
+        "NUMBER_READER_SETTINGS",
+        "class NumberReader",
+        "def get_number_reader(",
+        "def read_card_number_and_fit(",
+        "def ctc_log_likelihood(",
+        "def candidate_number_strings(",
+    ):
+        assert sym in py_nr, f"Missing {sym!r} in ml/number_reader.py"
+
+    js_nr = (JS / "number-reader.js").read_text(encoding="utf-8")
+    for sym in (
+        "export const NUMBER_READER_SETTINGS",
+        "export async function initNumberReader(",
+        "export function isNumberReaderReady(",
+        "export async function readCardNumberAndFit(",
+        "export function ctcLogLikelihood(",
+        "export function candidateNumberStrings(",
+    ):
+        assert sym in js_nr, f"Missing {sym!r} in docs/js/number-reader.js"
+
+    py_marks = (ROOT / "ml" / "marks.py").read_text(encoding="utf-8")
+    for sym in (
+        "FRAME_W",
+        "FRAME_H",
+        "EDITION_SETS",
+        "ECARD_SETS",
+        "def detect_edition_stamp(",
+        "def detect_ecard_reverse(",
+        "def detect_card_marks(",
+        "def ecard_reading(",
+    ):
+        assert sym in py_marks, f"Missing {sym!r} in ml/marks.py"
+
+    js_marks = (JS / "card-marks.js").read_text(encoding="utf-8")
+    for sym in (
+        "export const FRAME_W",
+        "export const FRAME_H",
+        "export const EDITION_SETS",
+        "export const ECARD_SETS",
+        "export function detectEditionStamp(",
+        "export function detectEcardReverse(",
+        "export function detectCardMarks(",
+        "export function ecardReading(",
+    ):
+        assert sym in js_marks, f"Missing {sym!r} in docs/js/card-marks.js"
+
+    py_ver = (ROOT / "ml" / "verifier.py").read_text(encoding="utf-8")
+    assert "same_artwork_mode" in py_ver and "sameArtworkMode" in py_ver
+    js_ver = (JS / "card-verifier.js").read_text(encoding="utf-8")
+    assert "sameArtworkMode" in js_ver and "same_artwork_mode" in js_ver
+
+    # 5. Service worker merges V4 + Claude PR #2/#3 cleanly
+    sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
+    assert "const CACHE_NAME = 'pokevault-static-v6';" in sw_src
+    for asset in (
+        "./js/number-reader.js",
+        "./js/card-marks.js",
+        "./js/card-verifier.js",
+        "./css/intro.css",
+        "./js/intro.js?v=2",
+    ):
+        assert f"'{asset}'" in sw_src, f"docs/sw.js must precache {asset}"
+    assert ".endsWith('.mp4')" in sw_src
+
+    # 6. Apache-2.0 NOTICE attribution
+    notice_path = ROOT / "NOTICE"
+    assert notice_path.is_file(), "Missing NOTICE file"
+    notice_txt = notice_path.read_text(encoding="utf-8")
+    assert "Apache License, Version 2.0" in notice_txt
+    assert "cardcorpus/pokemon-card-scanner" in notice_txt
+
+    # 7. Verbatim benchmark-summary.json vs v2_round_12.json parity (0 diffs) and no stale note
+    r12 = json.loads((ROOT / "benchmarks" / "reports" / "v2_round_12.json").read_text(encoding="utf-8"))
+    bs = json.loads((DATA / "benchmark-summary.json").read_text(encoding="utf-8"))
+    notes = bs.get("notes", [])
+    assert not any("so shipped engine uses Round 7" in n for n in notes), (
+        "Stale Round 7 note still present in docs/data/benchmark-summary.json"
+    )
+    bs_r12 = next((r for r in bs.get("rounds", []) if r.get("round") == 12), None)
+    assert bs_r12 is not None, "Missing Round 12 in docs/data/benchmark-summary.json"
+    v2 = bs_r12["v2"]
+
+    diffs = []
+    def _chk(label, a, b):
+        if a != b:
+            diffs.append((label, a, b))
+
+    _chk("round", r12["round"], bs_r12["round"])
+    _chk("label", r12["label"], bs_r12["label"])
+    _chk("changes", r12["changes"], bs_r12["changes"])
+    _chk("bucketFilter", r12["bucketFilter"], v2["bucketFilter"])
+    _chk("ringAlignedParamSupported", r12["ringAlignedParamSupported"], v2["ringAlignedParamSupported"])
+    for k in ("total", "top1", "top3", "top5", "top1Rate", "top3Rate", "serialExact", "medianLatencyMs"):
+        _chk(f"real_wild_all.{k}", r12["real_wild_all"][k], v2["real_wild_all"][k])
+    for bk in ("real_wild_sharp", "real_wild_blurry_hard"):
+        for k in ("total", "top1", "top3", "top1Rate"):
+            _chk(f"{bk}.{k}", r12[bk][k], v2[bk][k])
+    for k in ("total", "top1", "top3", "top5", "top1Rate", "top3Rate", "medianLatencyMs"):
+        _chk(f"webcam_blur_gauntlet.{k}", r12["webcam_blur_gauntlet"][k], v2["webcam_blur_gauntlet"][k])
+    for sb, info in r12["webcam_blur_gauntlet"]["bySubBucket"].items():
+        for k in ("total", "top1", "top3", "top5", "top1Rate", "top3Rate"):
+            _chk(f"gauntlet.bySubBucket.{sb}.{k}", info[k], v2["webcam_blur_gauntlet"]["bySubBucket"][sb][k])
+    for ra, info in r12["webcam_blur_gauntlet"]["byRingAligned"].items():
+        for k in ("total", "top1", "top3", "top1Rate"):
+            _chk(f"gauntlet.byRingAligned.{ra}.{k}", info[k], v2["webcam_blur_gauntlet"]["byRingAligned"][ra][k])
+    for lk, info in r12["look_alike_traps"].items():
+        for k in ("total", "top1", "top3", "serialExact", "warningCount", "warningRecall"):
+            _chk(f"look_alike_traps.{lk}.{k}", info[k], v2["look_alike_traps"][lk][k])
+    for mk in ("real_wild", "synthetic_stress"):
+        for k in ("multiCardImages", "expectedTotal", "detectedTotal", "matchedTotal", "recall", "precision", "top1AmongDetected"):
+            _chk(f"multi_card.{mk}.{k}", r12["multi_card"][mk][k], v2["multi_card"][mk][k])
+    for k in ("total", "top1", "top3", "top5"):
+        _chk(f"synthetic_stress.{k}", r12["synthetic_stress"][k], bs_r12["synthetic_stress"][k])
+    _chk("real_wild.byTag", r12["real_wild_all"]["byTag"], bs_r12["real_wild"]["byTag"])
+    assert not diffs, f"benchmark-summary.json differs from v2_round_12.json: {diffs}"
 
 
 # ---------------------------------------------------------------------------

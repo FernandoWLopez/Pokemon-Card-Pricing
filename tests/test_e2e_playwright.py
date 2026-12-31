@@ -402,7 +402,8 @@ def test_browser_wasm_dinov2_mew_ex_parity(docs_server: str, browser):
         """async (b64) => {
           await window.__se.initScanner();
           for (let i = 0; i < 80; i++) {
-            if (window.__se.getScannerStatus().modelReady) break;
+            const st = window.__se.getScannerStatus();
+            if (st.modelReady && st.hasNumberReader) break;
             await new Promise(r => setTimeout(r, 250));
           }
           const bin = atob(b64); const u8 = new Uint8Array(bin.length);
@@ -428,7 +429,8 @@ def test_browser_wasm_dinov2_mew_ex_parity(docs_server: str, browser):
     assert res["status"].get("hasSpatialIndex") is True, f"Expected hasSpatialIndex=True, got: {res['status']}"
     assert res["status"].get("hasAdapter") is True, f"Expected hasAdapter=True, got: {res['status']}"
     assert res["status"].get("adapterRank") == 256, f"Expected adapterRank=256, got: {res['status']}"
-    assert res["status"].get("fusionVersion") == "5.0.0", f"Expected fusionVersion='5.0.0', got: {res['status']}"
+    assert res["status"].get("hasNumberReader") is True, f"Expected hasNumberReader=True, got: {res['status']}"
+    assert res["status"].get("fusionVersion") == "6.0.0", f"Expected fusionVersion='6.0.0', got: {res['status']}"
     assert res["noOcrTop1"]["id"] == "sv03.5-205", f"No-OCR expected sv03.5-205, got {res['noOcrTop1']}"
     assert res["noOcrTop1"]["signals"]["sharp"] > 0.70, f"Expected sharp cosine > 0.70, got {res['noOcrTop1']}"
     assert res["noOcrTop1"]["signals"]["visual"] > 0.55, f"Expected fused V3 visual score > 0.55, got {res['noOcrTop1']}"
@@ -636,7 +638,8 @@ def test_v3_card_verifier_rw_gh_03_online_and_offline(docs_server: str, browser)
           window.__cv.clearVerifierCache();
           await window.__se.initScanner();
           for (let i = 0; i < 80; i++) {
-            if (window.__se.getScannerStatus().modelReady) break;
+            const st = window.__se.getScannerStatus();
+            if (st.modelReady && st.hasNumberReader) break;
             await new Promise(r => setTimeout(r, 250));
           }
           const bin = atob(b64); const u8 = new Uint8Array(bin.length);
@@ -713,8 +716,10 @@ def test_v3_card_verifier_rw_gh_03_online_and_offline(docs_server: str, browser)
         encoding="utf-8",
     )
     assert res_on["verConfigMaxPrints"] == 5
+    assert res_on["status"]["modelBackend"] == "wasm"
     assert res_on["status"]["adapterRank"] == 256
-    assert res_on["status"]["fusionVersion"] == "5.0.0"
+    assert res_on["status"]["hasNumberReader"] is True
+    assert res_on["status"]["fusionVersion"] == "6.0.0"
     assert res_on["verifier"]["ran"] is True and res_on["verifier"]["countOk"] >= 2, (
         f"Expected online verifier to run with >=2 fetched refs: {res_on}"
     )
@@ -730,6 +735,502 @@ def test_v3_card_verifier_rw_gh_03_online_and_offline(docs_server: str, browser)
     )
     assert res_off["verOffTop1"]["score"] == res_off["noVerTop1"]["score"], (
         f"Expected offline verifier to leave #1 score unchanged: {res_off}"
+    )
+
+
+def test_v4_number_reader_wasm_reprint_parity(docs_server: str, browser):
+    """Validates docs/js/number-reader.js WASM CRNN + constrained CTC fit() matches Python ORT on real reprints."""
+    import base64
+    import json
+    import numpy as np
+    from ml.quad_detector import detect_cards
+    from ml.number_reader import extract_strips, get_number_reader, read_card_number_and_fit
+
+    cases = [
+        {
+            "label": "rw2_ddt_08_gengar",
+            "photo": ROOT / "benchmarks" / "raw_photos" / "rw2_ddt_08.jpg",
+            "expectedId": "base3-5",
+            "candidates": [
+                {"id": "base3-5", "localId": "5", "setId": "base3", "setTotal": 62},
+                {"id": "base3-20", "localId": "20", "setId": "base3", "setTotal": 62},
+            ],
+        },
+        {
+            "label": "rw2_art_02_venomoth",
+            "photo": ROOT / "benchmarks" / "raw_photos" / "rw2_art_02.jpg",
+            "expectedId": "base2-13",
+            "candidates": [
+                {"id": "base2-13", "localId": "13", "setId": "base2", "setTotal": 64},
+                {"id": "base2-29", "localId": "29", "setId": "base2", "setTotal": 64},
+            ],
+        },
+    ]
+    missing = [str(c["photo"]) for c in cases if not c["photo"].is_file()]
+    if missing or not (DOCS / "js" / "number-reader.js").is_file():
+        pytest.skip(f"Missing reprint photos or number-reader.js: {missing}")
+
+    nr = get_number_reader()
+    py_payload = []
+    py_meta = []
+    for c in cases:
+        dets = detect_cards(str(c["photo"]), max_cards=1, assume_single_card=True)
+        crop = dets[0]["crop"]
+        ocr_img = crop.info.get("ocr_crop", crop).convert("RGB")
+        buf = io.BytesIO()
+        ocr_img.save(buf, format="PNG")
+        png_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+        strips = extract_strips(ocr_img, grid="balanced")
+        py_logits = nr.run_strips(strips)
+        py_res = read_card_number_and_fit(ocr_img, c["candidates"], grid="balanced")
+        py_payload.append({
+            "label": c["label"],
+            "expectedId": c["expectedId"],
+            "pngB64": png_b64,
+            "pyStripsB64": base64.b64encode(strips.astype(np.float32).tobytes()).decode("ascii"),
+            "pyNumStrips": int(strips.shape[0]),
+            "candidates": c["candidates"],
+        })
+        py_meta.append((c, py_logits, py_res))
+
+    ctx = browser.new_context(viewport={"width": 1024, "height": 768})
+    page = ctx.new_page()
+    console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+    page.route(
+        f"{docs_server}/__harness_v4_nr.html",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="text/html; charset=utf-8",
+            body="""<!doctype html><meta charset="utf-8"><script type="module">
+              import {
+                initNumberReader,
+                isNumberReaderReady,
+                readCardNumberAndFit,
+                extractStrips,
+                runStripBatch,
+              } from '/js/number-reader.js';
+              window.__nr = { initNumberReader, isNumberReaderReady, readCardNumberAndFit, extractStrips, runStripBatch };
+            </script>""",
+        ),
+    )
+    page.goto(f"{docs_server}/__harness_v4_nr.html", wait_until="networkidle")
+    js_results = page.evaluate(
+        """async (items) => {
+          function encF32(arr) {
+            const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+            let s = '';
+            const step = 32768;
+            for (let i = 0; i < bytes.length; i += step) {
+              s += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + step)));
+            }
+            return btoa(s);
+          }
+          await window.__nr.initNumberReader();
+          const out = [];
+          for (const item of items) {
+            const bin = atob(item.pngB64);
+            const u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            const bm = await createImageBitmap(new Blob([u8], { type: 'image/png' }));
+            const c = document.createElement('canvas');
+            c.width = bm.width;
+            c.height = bm.height;
+            c.getContext('2d', { willReadFrequently: true }).drawImage(bm, 0, 0);
+            const fitRes = await window.__nr.readCardNumberAndFit(c, item.candidates, { grid: 'balanced' });
+            const strips = window.__nr.extractStrips(c, 'balanced');
+            const batch = await window.__nr.runStripBatch(strips.data, strips.numStrips, 36);
+
+            // Exact same-strip ORT WASM parity (isolates WASM runtime from Canvas-vs-Pillow resampling)
+            const sb = atob(item.pyStripsB64);
+            const su8 = new Uint8Array(sb.length);
+            for (let i = 0; i < sb.length; i++) su8[i] = sb.charCodeAt(i);
+            const pf32 = new Float32Array(su8.buffer);
+            const sameStripBatch = await window.__nr.runStripBatch(pf32, item.pyNumStrips, 36);
+
+            out.push({
+              label: item.label,
+              ready: window.__nr.isNumberReaderReady(),
+              freeRead: fitRes.freeRead,
+              fit: fitRes.fit,
+              numStrips: fitRes.numStrips,
+              elapsedMs: fitRes.elapsedMs,
+              logitsShape: [batch.numStrips, batch.T, batch.C],
+              logitsF32B64: encF32(batch.logits),
+              sameStripLogitsB64: encF32(sameStripBatch.logits),
+            });
+          }
+          return out;
+        }""",
+        py_payload,
+    )
+    ctx.close()
+
+    assert not console_errors, f"Console errors: {console_errors}"
+    assert not page_errors, f"Page errors: {page_errors}"
+    assert not local_404s, f"Local 404s: {local_404s}"
+
+    from ml.number_reader import _log_softmax, candidate_number_strings, ctc_log_likelihood
+
+    summary = []
+    for (c, py_logits, py_res), js_res in zip(py_meta, js_results):
+        assert js_res["ready"] is True
+        js_logits = np.frombuffer(base64.b64decode(js_res["logitsF32B64"]), dtype=np.float32).reshape(js_res["logitsShape"])
+        same_logits = np.frombuffer(base64.b64decode(js_res["sameStripLogitsB64"]), dtype=np.float32).reshape(js_res["logitsShape"])
+        assert js_logits.shape == py_logits.shape, f"Shape mismatch {js_logits.shape} != {py_logits.shape}"
+
+        def _cos(x, y):
+            a = x.astype(np.float64).ravel()
+            b = y.astype(np.float64).ravel()
+            return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
+
+        e2e_cos = _cos(py_logits, js_logits)
+        same_cos = _cos(py_logits, same_logits)
+
+        # CTC fit from same-strip WASM logits vs Python CPU logits
+        slp = _log_softmax(same_logits)
+        same_fit = {}
+        for cd in c["candidates"]:
+            sps = candidate_number_strings(cd["localId"], cd["setTotal"], cd["setId"])
+            same_fit[cd["id"]] = round(
+                max(float(ctc_log_likelihood(slp[v], sp)) for sp in sps for v in range(slp.shape[0])),
+                3,
+            )
+
+        py_fit = py_res["fit"]
+        js_fit = js_res["fit"]
+        same_diffs = {k: round(abs(float(py_fit[k]) - float(same_fit[k])), 5) for k in py_fit}
+        e2e_diffs = {k: round(abs(float(py_fit[k]) - float(js_fit[k])), 5) for k in py_fit}
+        same_max_diff = max(same_diffs.values())
+        e2e_max_diff = max(e2e_diffs.values())
+
+        js_winner = max(js_fit.items(), key=lambda kv: kv[1])[0]
+        py_winner = max(py_fit.items(), key=lambda kv: kv[1])[0]
+        summary.append({
+            "label": c["label"],
+            "expectedId": c["expectedId"],
+            "pyFreeRead": py_res["freeRead"],
+            "jsFreeRead": js_res["freeRead"],
+            "pyFit": py_fit,
+            "sameStripWasmFit": same_fit,
+            "jsEndToEndFit": js_fit,
+            "pyWinner": py_winner,
+            "jsWinner": js_winner,
+            "sameStripLogitsCosine": round(same_cos, 6),
+            "sameStripCtcMaxAbsDiff": same_max_diff,
+            "endToEndLogitsCosine": round(e2e_cos, 6),
+            "endToEndCtcMaxAbsDiff": e2e_max_diff,
+            "numStrips": js_res["numStrips"],
+            "elapsedMs": js_res["elapsedMs"],
+        })
+        assert py_winner == c["expectedId"], f"Python fit failed {c['label']}: {py_fit}"
+        assert js_winner == c["expectedId"], f"WASM end-to-end fit failed {c['label']}: {js_fit}"
+        assert same_cos >= 0.998, f"Same-strip CRNN logits cosine too low for {c['label']}: {same_cos}"
+        assert same_max_diff < 0.05, f"Same-strip CTC score diff too high for {c['label']}: {same_diffs}"
+        assert e2e_cos >= 0.998, f"End-to-end CRNN logits cosine too low for {c['label']}: {e2e_cos}"
+
+    (SCREENSHOTS / "v4_number_reader_parity.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+
+def test_v4_verifier_same_artwork_mode_and_marks_parity(docs_server: str, browser):
+    """Validates card-verifier.js sameArtworkMode parity (<1e-4) + offline no-op and card-marks.js parity (<0.005)."""
+    import base64
+    import json
+    import time
+    from ml.quad_detector import detect_cards
+    from ml.verifier import verify_candidates, clear_verifier_cache
+    from ml.marks import detect_card_marks
+
+    def _pil_to_png_b64(img: Image.Image) -> str:
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, format="PNG")
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+
+    # --- 1. Verifier sameArtworkMode parity on real photo + deterministic reference crops ---
+    ver_photo = ROOT / "benchmarks" / "raw_photos" / "rw2_ddt_08.jpg"
+    ver_dets = detect_cards(str(ver_photo), max_cards=1, assume_single_card=True)
+    ver_crop = ver_dets[0]["crop"].convert("RGB")
+    ver_ocr = ver_crop.info.get("ocr_crop")
+    ver_query_for_py = ver_crop.copy()
+    if ver_ocr is not None:
+        ver_query_for_py.info["ocr_crop"] = ver_ocr.convert("RGB")
+
+    # Build deterministic identical-artwork reprint pair refs (same art window, distinct footer/set band)
+    ref_a = ver_crop.resize((245, 342), Image.Resampling.BILINEAR)
+    ref_b = ref_a.copy()
+    draw_b = ImageDraw.Draw(ref_b)
+    # Alter footer collector number region & set-symbol mid-right band to simulate reprint twin
+    draw_b.rectangle((14, 300, 110, 330), fill=(250, 250, 250))
+    draw_b.rectangle((22, 306, 98, 322), fill=(20, 20, 20))
+    draw_b.ellipse((190, 178, 224, 206), fill=(220, 40, 40), outline=(255, 255, 255), width=2)
+    # Slight artwork foil tint difference to exercise artKeep masking
+    draw_b.rectangle((26, 48, 218, 168), outline=(255, 230, 80), width=4)
+
+    ver_cands = [
+        {"id": "base3-5", "imageBase": "https://assets.tcgdex.net/en/base/base3/5"},
+        {"id": "base3-20", "imageBase": "https://assets.tcgdex.net/en/base/base3/20"},
+    ]
+    clear_verifier_cache()
+    py_ver = verify_candidates(
+        ver_query_for_py,
+        ver_cands,
+        ref_loader={"base3-5": ref_a, "base3-20": ref_b},
+        same_artwork_mode=True,
+    )
+
+    # --- 2. Marks parity on WOTC (base1), e-Card (ecard1 bars & dot_code), and modern (sv03 skipped) ---
+    mark_specs = [
+        ("base1_1st_ed", ROOT / "benchmarks" / "raw_photos" / "rw2_art_07.jpg", {"id": "base1-4", "setId": "base1"}),
+        ("ecard1_bars", ROOT / "benchmarks" / "raw_photos" / "rw_edo_21.jpg", {"id": "ecard1-27", "setId": "ecard1"}),
+        ("ecard1_dot_code", ROOT / "benchmarks" / "raw_photos" / "rw_edo_18.jpg", {"id": "ecard1-103", "setId": "ecard1"}),
+        ("modern_sv03_skip", ROOT / "benchmarks" / "raw_photos" / "rw2_ddt_18.jpg", {"id": "sv03-223", "setId": "sv03"}),
+    ]
+    py_marks = []
+    js_mark_inputs = []
+    for label, pth, meta in mark_specs:
+        dets = detect_cards(str(pth), max_cards=1, assume_single_card=True)
+        crop = dets[0]["crop"]
+        ocr = crop.info.get("ocr_crop")
+        t0 = time.perf_counter()
+        m = detect_card_marks(crop, meta)
+        ms = round((time.perf_counter() - t0) * 1000, 3)
+        py_marks.append({"label": label, "meta": meta, "result": m, "elapsedMs": ms})
+        js_mark_inputs.append({
+            "label": label,
+            "meta": meta,
+            "cropB64": _pil_to_png_b64(crop),
+            "ocrB64": _pil_to_png_b64(ocr) if ocr is not None else None,
+        })
+
+    ctx = browser.new_context(viewport={"width": 1024, "height": 768})
+    page = ctx.new_page()
+    console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+    page.route("https://assets.tcgdex.net/**", lambda r: r.abort("failed"))
+    page.route(
+        f"{docs_server}/__harness_v4_vm.html",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="text/html; charset=utf-8",
+            body="""<!doctype html><meta charset="utf-8"><script type="module">
+              import { verifyCandidates, clearVerifierCache } from '/js/card-verifier.js';
+              import { detectCardMarks } from '/js/card-marks.js';
+              window.__v4 = { verifyCandidates, clearVerifierCache, detectCardMarks };
+            </script>""",
+        ),
+    )
+    page.goto(f"{docs_server}/__harness_v4_vm.html", wait_until="networkidle")
+    js_out = page.evaluate(
+        """async ({ verQueryB64, verOcrB64, refAB64, refBB64, verCands, markInputs }) => {
+          async function toCanvas(b64) {
+            const bin = atob(b64);
+            const u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            const bm = await createImageBitmap(new Blob([u8], { type: 'image/png' }));
+            const c = document.createElement('canvas');
+            c.width = bm.width;
+            c.height = bm.height;
+            c.getContext('2d', { willReadFrequently: true }).drawImage(bm, 0, 0);
+            return c;
+          }
+
+          window.__v4.clearVerifierCache();
+          const qCan = await toCanvas(verQueryB64);
+          if (verOcrB64) qCan._ocrCanvas = await toCanvas(verOcrB64);
+          const refCanA = await toCanvas(refAB64);
+          const refCanB = await toCanvas(refBB64);
+          const verSameArt = await window.__v4.verifyCandidates(qCan, verCands, {
+            refCanvases: { 'base3-5': refCanA, 'base3-20': refCanB },
+            sameArtworkMode: true,
+          });
+          const verOffline = await window.__v4.verifyCandidates(qCan, verCands, {
+            sameArtworkMode: true,
+          });
+
+          const marksOut = [];
+          for (const mi of markInputs) {
+            const mc = await toCanvas(mi.cropB64);
+            if (mi.ocrB64) mc._ocrCanvas = await toCanvas(mi.ocrB64);
+            const t0 = performance.now();
+            const res = window.__v4.detectCardMarks(mc, mi.meta);
+            const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
+            marksOut.push({ label: mi.label, result: res, elapsedMs });
+          }
+          return { verSameArt, verOffline, marksOut };
+        }""",
+        {
+            "verQueryB64": _pil_to_png_b64(ver_crop),
+            "verOcrB64": _pil_to_png_b64(ver_ocr) if ver_ocr is not None else None,
+            "refAB64": _pil_to_png_b64(ref_a),
+            "refBB64": _pil_to_png_b64(ref_b),
+            "verCands": ver_cands,
+            "markInputs": js_mark_inputs,
+        },
+    )
+    ctx.close()
+
+    assert not page_errors, f"Page errors: {page_errors}"
+    assert not local_404s, f"Local 404s: {local_404s}"
+    # Offline abort of assets.tcgdex.net is intentional in the no-op sub-check.
+    non_tcg_console = [e for e in console_errors if "assets.tcgdex.net" not in e.lower() and "err_failed" not in e.lower()]
+    assert not non_tcg_console, f"Unexpected console errors: {non_tcg_console}"
+
+    # Verify sameArtworkMode numeric parity (< 1e-4)
+    ver_diffs = {}
+    ver_max_diff = 0.0
+    for py_e, js_e in zip(py_ver, js_out["verSameArt"]):
+        assert py_e["id"] == js_e["id"] and py_e["ok"] is True and js_e["ok"] is True
+        assert py_e["alignmentShift"] == js_e["alignmentShift"], f"Shift mismatch: {py_e} vs {js_e}"
+        d_map = {}
+        for k in ("score", "artScore", "bandScore", "footerScore", "validMass"):
+            diff = abs(float(py_e[k]) - float(js_e[k]))
+            d_map[k] = round(diff, 7)
+            if diff > ver_max_diff:
+                ver_max_diff = diff
+        ver_diffs[py_e["id"]] = d_map
+    assert ver_max_diff < 1e-4, f"sameArtworkMode max_abs_diff {ver_max_diff} >= 1e-4: {ver_diffs}"
+    assert js_out["verSameArt"][0]["score"] > js_out["verSameArt"][1]["score"], (
+        f"Expected matching reprint ref base3-5 to beat altered base3-20: {js_out['verSameArt']}"
+    )
+    # Offline no-op check
+    assert all((not r["ok"]) and r["score"] == 0.5 for r in js_out["verOffline"]), (
+        f"Expected offline sameArtworkMode no-op: {js_out['verOffline']}"
+    )
+
+    # Verify marks parity (< 0.005)
+    marks_summary = []
+    marks_max_diff = 0.0
+    for pm, jm in zip(py_marks, js_out["marksOut"]):
+        pr, jr = pm["result"], jm["result"]
+        assert pr["checked"] == jr["checked"]
+        assert pr["firstEdition"] == jr["firstEdition"]
+        assert pr["editionStampRegion"] == jr["editionStampRegion"]
+        assert pr["ecardReading"] == jr["ecardReading"]
+        f_diffs = {}
+        for k in ("editionStampScore", "ecardReverseScore", "ecardBottom", "ecardLeft"):
+            diff = abs(float(pr[k]) - float(jr[k]))
+            f_diffs[k] = round(diff, 5)
+            if diff > marks_max_diff:
+                marks_max_diff = diff
+        marks_summary.append({
+            "label": pm["label"],
+            "py": pr,
+            "js": jr,
+            "diffs": f_diffs,
+            "pyMs": pm["elapsedMs"],
+            "jsMs": jm["elapsedMs"],
+        })
+    assert marks_max_diff < 0.005, f"card-marks max_abs_diff {marks_max_diff} >= 0.005: {marks_summary}"
+    assert marks_summary[0]["js"]["firstEdition"] is True, f"Expected base1 1st Edition detected: {marks_summary[0]}"
+    assert marks_summary[1]["js"]["ecardReading"] == "bars", f"Expected ecard1 bars detected: {marks_summary[1]}"
+    assert marks_summary[2]["js"]["ecardReading"] == "dot_code", f"Expected ecard1 dot_code detected: {marks_summary[2]}"
+    assert marks_summary[3]["js"]["checked"] is False and marks_summary[3]["jsMs"] < 5.0, (
+        f"Expected modern sv03 skipped instantaneously: {marks_summary[3]}"
+    )
+
+    (SCREENSHOTS / "v4_verifier_marks_parity.json").write_text(
+        json.dumps(
+            {
+                "verifierSameArtwork": {
+                    "py": py_ver,
+                    "js": js_out["verSameArt"],
+                    "diffs": ver_diffs,
+                    "maxAbsDiff": round(ver_max_diff, 7),
+                    "offlineNoOp": js_out["verOffline"],
+                },
+                "marks": {
+                    "cases": marks_summary,
+                    "maxAbsDiff": round(marks_max_diff, 5),
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize("viewport,label", [
+    ({"width": 390, "height": 844}, "mobile"),
+    ({"width": 1440, "height": 900}, "desktop"),
+])
+def test_claude_intro_animation_plays_and_dismisses(docs_server: str, browser, viewport: dict, label: str):
+    """Validates Claude Opus PR #2/#3 Vault opening animation mounts and dismisses cleanly with ?intro=1."""
+    import json
+
+    ctx = browser.new_context(viewport=viewport)
+    page = ctx.new_page()
+    console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+    mp4_events = []
+    page.on(
+        "response",
+        lambda res: mp4_events.append({"status": res.status, "url": res.url})
+        if res.url.endswith(".mp4")
+        else None,
+    )
+
+    page.goto(docs_server + "/?intro=1", wait_until="domcontentloaded", timeout=30000)
+    mounted = page.evaluate(
+        """() => ({
+          hasIntroEl: Boolean(document.querySelector('.intro')),
+          hasPlayingClass: document.documentElement.classList.contains('intro-playing'),
+          videoSrc: document.querySelector('.intro-video')?.getAttribute('src') || null,
+        })"""
+    )
+    max_ct = 0.0
+    t0 = time.time()
+    while time.time() - t0 < 12.0:
+        st = page.evaluate(
+            """() => {
+              const v = document.querySelector('.intro-video');
+              return {
+                active: Boolean(document.querySelector('.intro')),
+                playingClass: document.documentElement.classList.contains('intro-playing'),
+                ct: v ? Number(v.currentTime || 0) : 0,
+              };
+            }"""
+        )
+        if st["ct"] > max_ct:
+            max_ct = st["ct"]
+        if not st["active"] and not st["playingClass"]:
+            break
+        page.wait_for_timeout(150)
+
+    final = page.evaluate(
+        """() => ({
+          hasIntroEl: Boolean(document.querySelector('.intro')),
+          hasPlayingClass: document.documentElement.classList.contains('intro-playing'),
+          appVisible: Boolean(document.querySelector('.app-shell')),
+        })"""
+    )
+    elapsed_s = round(time.time() - t0, 2)
+    ctx.close()
+
+    (SCREENSHOTS / f"v4_intro_check_{label}.json").write_text(
+        json.dumps(
+            {
+                "viewport": viewport,
+                "mounted": mounted,
+                "maxVideoCurrentTime": round(max_ct, 3),
+                "dismissElapsedSec": elapsed_s,
+                "final": final,
+                "mp4Events": mp4_events,
+                "consoleErrors": console_errors,
+                "pageErrors": page_errors,
+                "local404s": local_404s,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    expected_clip = "intro-tall.mp4" if viewport["width"] / viewport["height"] < 0.85 else "intro-wide.mp4"
+    assert not page_errors, f"Intro page errors ({label}): {page_errors}"
+    assert not local_404s, f"Intro local 404s ({label}): {local_404s}"
+    assert not [e for e in console_errors if "favicon" not in e.lower()], f"Intro console errors ({label}): {console_errors}"
+    assert final["hasIntroEl"] is False and final["hasPlayingClass"] is False, (
+        f"Intro did not dismiss cleanly ({label}): {final}"
+    )
+    assert final["appVisible"] is True
+    assert any(expected_clip in ev["url"] and ev["status"] in (200, 206) for ev in mp4_events) or not mounted["hasIntroEl"], (
+        f"Expected {expected_clip} HTTP 200/206 on ?intro=1 ({label}): {mp4_events}"
     )
 
 
@@ -760,7 +1261,7 @@ def test_v2_blurry_gauntlet_live_browser_wasm(docs_server: str, browser):
         else None,
     )
 
-    page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+    page.goto(docs_server + "/?intro=0", wait_until="domcontentloaded", timeout=30000)
     page.wait_for_function(
         """() => {
           const b = document.querySelector('#settingsEngineModeBadge')?.textContent || '';
@@ -870,7 +1371,7 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
 
     report: dict = {"viewport": viewport, "label": label}
 
-    page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+    page.goto(docs_server + "/?intro=0", wait_until="domcontentloaded", timeout=30000)
     # Wait for local binary index decompression (phash-ready or full-ready)
     page.wait_for_function(
         """() => {
@@ -1081,21 +1582,24 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     _assert_no_horizontal_overflow(page, f"pwa-benchmarks-{label}")
     bench_text = page.locator("#benchmarksContent").inner_text()
     assert "90.7" in bench_text or "68/75" in bench_text, f"Expected Round 4 real_wild score in Benchmarks tab: {bench_text[:400]}"
-    assert "Round 1" in bench_text and "Round 7" in bench_text and "Round 10" in bench_text, (
-        f"Expected Round 1..7..10 progression in Benchmarks tab: {bench_text[:800]}"
+    assert "Round 1" in bench_text and "Round 7" in bench_text and "Round 10" in bench_text and "Round 12" in bench_text, (
+        f"Expected Round 1..7..10..12 progression in Benchmarks tab: {bench_text[:800]}"
     )
-    assert "90.6%" in bench_text and "96.1%" in bench_text, (
-        f"Expected V3 Round 10 real_wild Top-1/Top-3 metrics in Benchmarks tab: {bench_text[:800]}"
+    assert "92.2%" in bench_text and "96.9%" in bench_text, (
+        f"Expected V4 Round 12 real_wild Top-1/Top-3 metrics in Benchmarks tab: {bench_text[:800]}"
     )
     assert "100.0%" in bench_text, (
-        f"Expected V3 Round 10 synthetic_stress Top-1 metric in Benchmarks tab: {bench_text[:800]}"
+        f"Expected V4 Round 12 synthetic_stress Top-1 metric in Benchmarks tab: {bench_text[:800]}"
     )
-    # Also verify live served benchmark-summary.json exposes V3 Round 10 webcam_blur_gauntlet 97/100 verbatim
+    # Also verify live served benchmark-summary.json exposes V4 Round 12 metrics verbatim
     bs_live = page.evaluate("async () => (await fetch('./data/benchmark-summary.json')).json()")
-    r10_live = next(r for r in bs_live["rounds"] if r["round"] == 10)
-    assert r10_live["v2"]["real_wild_all"]["top1"] == 232 and r10_live["v2"]["real_wild_all"]["total"] == 256
-    assert r10_live["v2"]["webcam_blur_gauntlet"]["top1"] == 97 and r10_live["v2"]["webcam_blur_gauntlet"]["total"] == 100
-    assert r10_live["synthetic_stress"]["top1"] == 50 and r10_live["synthetic_stress"]["total"] == 50
+    r12_live = next(r for r in bs_live["rounds"] if r["round"] == 12)
+    assert r12_live["v2"]["real_wild_all"]["top1"] == 236 and r12_live["v2"]["real_wild_all"]["total"] == 256
+    assert r12_live["v2"]["webcam_blur_gauntlet"]["top1"] == 99 and r12_live["v2"]["webcam_blur_gauntlet"]["total"] == 100
+    assert r12_live["v2"]["look_alike_traps"]["combined"]["top1"] == 37 and r12_live["v2"]["look_alike_traps"]["combined"]["total"] == 37
+    assert r12_live["v2"]["multi_card"]["real_wild"]["matchedTotal"] == 48 and r12_live["v2"]["multi_card"]["real_wild"]["expectedTotal"] == 51
+    assert r12_live["v2"]["multi_card"]["synthetic_stress"]["matchedTotal"] == 30 and r12_live["v2"]["multi_card"]["synthetic_stress"]["expectedTotal"] == 30
+    assert r12_live["synthetic_stress"]["top1"] == 50 and r12_live["synthetic_stress"]["total"] == 50
     page.locator("#benchmarksCard").evaluate("e => e.scrollIntoView({ block: 'start' })")
     page.wait_for_timeout(200)
     page.screenshot(path=str(SCREENSHOTS / f"pwa-{label}-benchmarks.png"), full_page=False)
@@ -1122,7 +1626,9 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
 
     assert not page_errors, f"Uncaught page errors ({label}): {page_errors}"
     assert not local_404s, f"Local HTTP 4xx/5xx responses ({label}): {local_404s}"
-    # Surface ALL console errors strictly (excluding favicon)
+    # Surface ALL console errors & willReadFrequently warnings strictly (excluding favicon)
     real_console_errors = [e for e in console_errors if "favicon" not in e.lower()]
     assert not real_console_errors, f"Console errors ({label}): {real_console_errors}"
+    wrf_warnings = [w for w in console_warnings if "willreadfrequently" in w.lower()]
+    assert not wrf_warnings, f"willReadFrequently warnings ({label}): {wrf_warnings}"
     ctx.close()

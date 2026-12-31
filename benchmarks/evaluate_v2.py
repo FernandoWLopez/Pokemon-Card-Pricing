@@ -323,6 +323,10 @@ def _eval_single_entry(
     missed_quad = False
     ring_supported = False
     img_stats: dict[str, Any] = {}
+    nr_meta: dict[str, Any] = {}
+    ver_meta: dict[str, Any] = {}
+    marks_meta: dict[str, Any] = {}
+    qr_meta: dict[str, Any] = {}
 
     try:
         with Image.open(img_path) as raw:
@@ -341,6 +345,10 @@ def _eval_single_entry(
                 ocr_info = dict(res.get("ocr") or {})
                 warned = bool(res.get("lookAlikeWarning"))
                 warn_reason = res.get("lookAlikeReason")
+                nr_meta = dict(res.get("numberReader") or {})
+                ver_meta = dict(res.get("verifier") or {})
+                marks_meta = dict(res.get("marks") or {})
+                qr_meta = dict(res.get("quadRescue") or {})
     except Exception as exc:
         error_msg = f"{type(exc).__name__}: {exc}"
 
@@ -418,6 +426,10 @@ def _eval_single_entry(
         "elapsed_ms": elapsed_ms,
         "img_stats": img_stats,
         "ring_supported": ring_supported,
+        "nr_meta": nr_meta,
+        "ver_meta": ver_meta,
+        "marks_meta": marks_meta,
+        "qr_meta": qr_meta,
         "failure": failure_record,
     }
 
@@ -847,6 +859,21 @@ def main() -> int:
     all_failures.extend(multi_rw_fails)
     all_failures.extend(multi_ss_fails)
 
+    sr_vals = list(single_results.values())
+    v4_telemetry = {
+        "quadRescueTried": sum(1 for r in sr_vals if (r.get("qr_meta") or {}).get("tried")),
+        "quadRescueSwapped": sum(1 for r in sr_vals if (r.get("qr_meta") or {}).get("swapped")),
+        "numberReaderRan": sum(1 for r in sr_vals if (r.get("nr_meta") or {}).get("ran")),
+        "numberReaderAppliedFit": sum(1 for r in sr_vals if (r.get("nr_meta") or {}).get("appliedFit")),
+        "numberReaderAppliedFree": sum(1 for r in sr_vals if (r.get("nr_meta") or {}).get("appliedFree")),
+        "verifierGeneralRan": sum(1 for r in sr_vals if (r.get("ver_meta") or {}).get("ran") and (r.get("ver_meta") or {}).get("mode") == "general"),
+        "verifierSameArtworkRan": sum(1 for r in sr_vals if (r.get("ver_meta") or {}).get("ran") and (r.get("ver_meta") or {}).get("mode") == "same-artwork"),
+        "marksChecked": sum(1 for r in sr_vals if (r.get("marks_meta") or {}).get("checked")),
+        "marksFirstEdition": sum(1 for r in sr_vals if (r.get("marks_meta") or {}).get("firstEdition")),
+        "marksEcardBars": sum(1 for r in sr_vals if (r.get("marks_meta") or {}).get("ecardReading") == "bars"),
+        "marksEcardDotCode": sum(1 for r in sr_vals if (r.get("marks_meta") or {}).get("ecardReading") == "dot_code"),
+    }
+
     label = args.label or f"V2 Round {args.round} — {mode}"
     payload: dict[str, Any] = {
         "round": args.round,
@@ -860,6 +887,7 @@ def main() -> int:
         "sharpnessThresholdNorm480": args.sharpness_threshold,
         "blurryHardTags": sorted(BLURRY_HARD_TAGS),
         "ringAlignedParamSupported": ring_param_supported,
+        "v4Telemetry": v4_telemetry,
         "real_wild_all": rw_all_metrics,
         "real_wild_sharp": rw_sharp_metrics,
         "real_wild_blurry_hard": rw_hard_metrics,

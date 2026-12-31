@@ -1,0 +1,32 @@
+Third-Party Notices
+===================
+
+This project incorporates weights and configuration metadata from
+cardcorpus/pokemon-card-scanner (https://huggingface.co/cardcorpus/pokemon-card-scanner):
+
+  - models/number-reader.safetensors (quantized & converted to ONNX opset-14 in
+    docs/data/number-reader-i8.onnx.gz)
+  - models/number-reader.json (charset, strip dimensions, slot coordinates, and
+    denominator priors embedded in ml/number_reader.py and docs/js/number-reader.js)
+
+Copyright 2026 The CardCorpus Authors
+Licensed under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0)
+
+Modifications:
+  - Converted from PyTorch safetensors format to ONNX opset-14 (Conv+BatchNorm
+    folded, symmetric INT8 weight quantization with DequantizeLinear nodes,
+    compressed with gzip level 9) via ml/export_number_reader.py.
+  - Re-implemented inference preprocessing, consensus voting, and constrained
+    CTC forward log-likelihood scoring in pure Python/NumPy (ml/number_reader.py)
+    and zero-build ES6 JavaScript (docs/js/number-reader.js) using ONNX Runtime.
+
+No DINOv3-licensed weights (models/matcher.safetensors) or CC BY 4.0 index
+files (index/) from cardcorpus/pokemon-card-scanner are used or distributed.
+
+Trademarks:
+Pokémon and Pokémon character names are trademarks of Nintendo, Creatures and
+GAME FREAK. Card pictures and text are (c) The Pokémon Company, Nintendo,
+Creatures, GAME FREAK and, for older cards, Wizards of the Coast. This project
+is not produced, endorsed, sponsored or supported by, or affiliated with, any
+of them.

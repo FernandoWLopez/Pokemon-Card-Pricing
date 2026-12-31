@@ -1,5 +1,5 @@
 {
-  "version": "5.0.0",
+  "version": "6.0.0",
   "canonicalSize": {
     "width": 245,
     "height": 342
@@ -48,12 +48,36 @@
     "ringCropTriggerSharpnessBelow": 60.0,
     "ringCropTriggerVisBelow": 0.74,
     "ringCropWinMargin": 0.08,
+    "altCropTriggerZBelow": 5.3,
+    "altCropTriggerVisBelow": 0.76,
+    "altCropWinMarginZ": 99.0,
+    "altCropUnlockOcrNameMin": 0.55,
+    "altCropUnlockOcrNameMaxOrig": 0.25,
+    "altCropUnlockOcrMaxZDrop": 1.35,
+    "altCropUnlockMinZ": 3.5,
     "adapterEnabled": true,
     "adapterFile": "adapter-weights.bin.gz",
     "adapterAlphaSharpS": 0.30,
     "adapterAlphaBlurS": 1.0,
     "adapterAlphaSharpB": 0.90,
     "adapterAlphaBlurB": 1.0
+  },
+  "numberReader": {
+    "enabled": true,
+    "grid": "balanced",
+    "maxCandidates": 8,
+    "triggerScoreGap": 0.12,
+    "triggerVisualBelow": 0.80,
+    "votesGate": 5,
+    "numfitGate": -6.5,
+    "numfitScale": 5.0,
+    "abstainVotes": 10,
+    "abstainMargin": 0.8,
+    "fitSameSpeciesOnly": true,
+    "fitVisualGap": 0.08,
+    "fitWeight": 0.12,
+    "freeWeight": 0.18,
+    "freeVisualGap": 0.15
   },
   "verifier": {
     "enabled": true,
@@ -64,7 +88,17 @@
     "triggerVisualBelow": 0.72,
     "clearOcrSerialTop1": 0.95,
     "clearOcrSerialTop2Below": 0.50,
-    "minOkCandidates": 2
+    "minOkCandidates": 2,
+    "sameArtworkEnabled": true,
+    "sameArtworkMinSiblings": 2,
+    "sameArtworkMaxPrints": 5,
+    "sameArtworkScoreGap": 0.05,
+    "sameArtworkVisualGap": 0.06,
+    "sameArtworkMinMargin": 0.12,
+    "sameArtworkFallbackGeneral": true,
+    "sameArtworkCrnnFitSep": 0.35,
+    "sameArtworkWeight": 0.24,
+    "sameArtworkPoolSize": 6
   },
   "phash": {
     "fullWeight": 0.45,

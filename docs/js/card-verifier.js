@@ -33,6 +33,8 @@ export const VERIFIER_CONFIG = Object.freeze({
   maxShift: 2,
   fetchTimeoutMs: 2500,
   cacheMaxEntries: 500,
+  sameArtworkMode: false,
+  artKeep: 0.25,
 });
 
 const SNAKE_TO_CAMEL = {
@@ -51,7 +53,13 @@ const SNAKE_TO_CAMEL = {
   max_shift: 'maxShift',
   fetch_timeout_ms: 'fetchTimeoutMs',
   cache_max_entries: 'cacheMaxEntries',
+  same_artwork_mode: 'sameArtworkMode',
+  art_keep: 'artKeep',
 };
+
+const SAME_ART_WORK_WIDTH = 160;
+const SAME_ART_WORK_HEIGHT = 224;
+const SAME_ART_MAX_SHIFT = 3;
 
 const MICRO_OFFSETS = [
   [0, 0],
@@ -70,13 +78,25 @@ export function clearVerifierCache() {
 }
 
 function resolveConfig(override) {
-  if (!override) return { ...VERIFIER_CONFIG };
   const merged = { ...VERIFIER_CONFIG };
-  for (const [k, v] of Object.entries(override)) {
-    const canon = SNAKE_TO_CAMEL[k] || k;
-    if (canon in merged && v !== undefined && v !== null) {
-      merged[canon] = v;
+  let explicitW = false;
+  let explicitH = false;
+  let explicitShift = false;
+  if (override) {
+    for (const [k, v] of Object.entries(override)) {
+      const canon = SNAKE_TO_CAMEL[k] || k;
+      if (canon in merged && v !== undefined && v !== null) {
+        merged[canon] = v;
+        if (canon === 'workWidth') explicitW = true;
+        else if (canon === 'workHeight') explicitH = true;
+        else if (canon === 'maxShift') explicitShift = true;
+      }
     }
+  }
+  if (merged.sameArtworkMode) {
+    if (!explicitW) merged.workWidth = SAME_ART_WORK_WIDTH;
+    if (!explicitH) merged.workHeight = SAME_ART_WORK_HEIGHT;
+    if (!explicitShift) merged.maxShift = SAME_ART_MAX_SHIFT;
   }
   return merged;
 }
@@ -672,14 +692,14 @@ function findBestShift(qf, rf, wq, w, h, interiorBox, maxShift) {
   return [bestDx, bestDy];
 }
 
-function scoreZone(qf, rf, wq, w, h, box, dx, dy, tau, minMass, useCauchy, useChroma) {
+function scoreZone(qf, rf, wq, w, h, box, dx, dy, tau, minMass, useCauchy, useChroma, validArea = null) {
   const [x0, y0, x1, y1] = boxCoords(box, w, h);
   const qx0 = Math.max(x0, dx);
   const qy0 = Math.max(y0, dy);
   const qx1 = Math.min(x1, w + dx);
   const qy1 = Math.min(y1, h + dy);
   if (qx1 <= qx0 || qy1 <= qy0) return 0.5;
-  const area = Math.max(1, (y1 - y0) * (x1 - x0));
+  const area = Math.max(1, validArea !== null ? Number(validArea) : (y1 - y0) * (x1 - x0));
 
   const qGx = qf.gx;
   const qGy = qf.gy;
@@ -1040,11 +1060,22 @@ function neutralEntry(id, validMass) {
 /**
  * Verify Top-K candidate cards against a canonical query card canvas.
  *
+ * When `sameArtworkMode` is enabled (via `options.config.sameArtworkMode`,
+ * `options.config.same_artwork_mode`, or `options.sameArtworkMode`), defaults to
+ * 160x224 resolution, automatically prefers `queryCanvas._ocrCanvas` when attached,
+ * masks holo-dominated `artBox` pairs when differing fraction >= `artKeep` (0.25),
+ * reweights `absScore` to print-disambiguating regions, and uses worst-opponent
+ * min-margin pairwise aggregation.
+ *
  * @param {HTMLCanvasElement|OffscreenCanvas|ImageBitmap|HTMLImageElement|ImageData} queryCanvas
  * @param {Array<{ id: string, imageBase?: string }>} candidates
  * @param {{
  *   refCanvases?: Map<string, any>|Record<string, any>,
  *   refLoader?: (cand: object) => Promise<any>|any,
+ *   sameArtworkMode?: boolean,
+ *   same_artwork_mode?: boolean,
+ *   artKeep?: number,
+ *   art_keep?: number,
  *   config?: object,
  * }} [options={}]
  * @returns {Promise<Array<{
@@ -1061,7 +1092,17 @@ function neutralEntry(id, validMass) {
 export async function verifyCandidates(queryCanvas, candidates, options = {}) {
   if (!Array.isArray(candidates) || candidates.length === 0) return [];
 
-  const cfg = resolveConfig(options?.config);
+  const cfgOverride = options?.config ? { ...options.config } : {};
+  const optSameArt = options?.sameArtworkMode ?? options?.same_artwork_mode;
+  if (optSameArt !== undefined && optSameArt !== null && !('sameArtworkMode' in cfgOverride) && !('same_artwork_mode' in cfgOverride)) {
+    cfgOverride.sameArtworkMode = Boolean(optSameArt);
+  }
+  const optArtKeep = options?.artKeep ?? options?.art_keep;
+  if (optArtKeep !== undefined && optArtKeep !== null && !('artKeep' in cfgOverride) && !('art_keep' in cfgOverride)) {
+    cfgOverride.artKeep = Number(optArtKeep);
+  }
+
+  const cfg = resolveConfig(cfgOverride);
   const workW = Math.max(16, Math.round(cfg.workWidth));
   const workH = Math.max(16, Math.round(cfg.workHeight));
   const n = workW * workH;
@@ -1074,9 +1115,20 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
   const maxShift = Math.max(0, Math.round(cfg.maxShift));
   const timeoutMs = Math.max(200, Math.round(cfg.fetchTimeoutMs));
   const cacheMax = Math.max(1, Math.round(cfg.cacheMaxEntries));
+  const sameArt = Boolean(cfg.sameArtworkMode);
+  const artKeepThr = Number(cfg.artKeep);
 
   const interiorBox = [border, border, 1.0 - border, 1.0 - border];
-  const qRgba = sourceToRgba(queryCanvas);
+  let qRgba = null;
+  if (sameArt && queryCanvas && queryCanvas._ocrCanvas) {
+    const candRgba = sourceToRgba(queryCanvas._ocrCanvas);
+    if (candRgba && candRgba.width >= 8 && candRgba.height >= 8) {
+      qRgba = candRgba;
+    }
+  }
+  if (!qRgba) {
+    qRgba = sourceToRgba(queryCanvas);
+  }
   if (!qRgba || qRgba.width < 8 || qRgba.height < 8) {
     return candidates.map((c) => neutralEntry(String(c?.id || ''), 0.0));
   }
@@ -1105,6 +1157,26 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
 
   if (validMass < minMass) {
     return candidates.map((c) => neutralEntry(String(c?.id || ''), validMass));
+  }
+
+  const [ax0, ay0, ax1, ay1] = boxCoords(cfg.artBox, workW, workH);
+  let wqNonArt = null;
+  let nonArtIntArea = 1;
+  if (sameArt) {
+    wqNonArt = new Float32Array(wq);
+    for (let y = ay0; y < ay1; y++) {
+      const row = y * workW;
+      for (let x = ax0; x < ax1; x++) {
+        wqNonArt[row + x] = 0.0;
+      }
+    }
+    let cnt = 0;
+    for (let y = iy0; y < iy1; y++) {
+      for (let x = ix0; x < ix1; x++) {
+        if (!(x >= ax0 && x < ax1 && y >= ay0 && y < ay1)) cnt++;
+      }
+    }
+    nonArtIntArea = Math.max(1, cnt);
   }
 
   const qn = standardizeGlobal(qf, wInt, n);
@@ -1139,7 +1211,6 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
     shifts.push([dx, dy]);
 
     const artS = scoreZone(qf, rf, wq, workW, workH, cfg.artBox, dx, dy, tau, minMass, true, true);
-    const intS = scoreZone(qf, rf, wq, workW, workH, interiorBox, dx, dy, tau, minMass, true, true);
 
     const bestBand = (box) => {
       let bestV = -1.0;
@@ -1161,7 +1232,16 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
     const ftrR = bestBand(cfg.footerRightBox);
     const ftrS = 0.40 * ftrFull + 0.30 * ftrL + 0.30 * ftrR;
 
-    const absScore = 0.36 * artS + 0.24 * intS + 0.20 * bandS + 0.20 * ftrS;
+    let absScore;
+    if (sameArt) {
+      const nonArtIntS = scoreZone(
+        qf, rf, wqNonArt, workW, workH, interiorBox, dx, dy, tau, minMass, true, true, nonArtIntArea
+      );
+      absScore = nonArtIntS;
+    } else {
+      const intS = scoreZone(qf, rf, wq, workW, workH, interiorBox, dx, dy, tau, minMass, true, true);
+      absScore = 0.36 * artS + 0.24 * intS + 0.20 * bandS + 0.20 * ftrS;
+    }
     absScores.push(absScore);
     results.push({
       id: cid,
@@ -1212,6 +1292,8 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
     }));
 
     const advSum = new Float64Array(results.length);
+    const advMin = new Float64Array(results.length);
+    advMin.fill(Infinity);
     const advCnt = new Float64Array(results.length);
     const tauS = Math.max(tau * 3.0, 1e-4);
     const tauS2 = tauS * tauS;
@@ -1225,21 +1307,44 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
         const rj = aligned.get(j);
 
         let wSumIJ = 0;
-        for (let p = 0; p < n; p++) {
-          const bw = baseW[p];
-          if (bw === 0) {
-            wIJ[p] = 0;
-            continue;
+        let nArtValid = 0;
+        let nArtDiff = 0;
+        for (let y = 0; y < workH; y++) {
+          const inArtY = sameArt && y >= ay0 && y < ay1;
+          const row = y * workW;
+          for (let x = 0; x < workW; x++) {
+            const p = row + x;
+            const bw = baseW[p];
+            if (bw === 0) {
+              wIJ[p] = 0;
+              continue;
+            }
+            const dl = ri.lLoc[p] - rj.lLoc[p];
+            const dgx = ri.gx[p] - rj.gx[p];
+            const dgy = ri.gy[p] - rj.gy[p];
+            const dm = ri.gmag[p] - rj.gmag[p];
+            const d2 = 0.45 * dl * dl + 0.35 * (dgx * dgx + dgy * dgy) + 0.20 * dm * dm;
+            const softM = d2 / (d2 + tauS2);
+            if (inArtY && x >= ax0 && x < ax1) {
+              nArtValid++;
+              if (softM > 0.5) nArtDiff++;
+            }
+            const wt = bw * softM * softM;
+            wIJ[p] = wt;
+            wSumIJ += wt;
           }
-          const dl = ri.lLoc[p] - rj.lLoc[p];
-          const dgx = ri.gx[p] - rj.gx[p];
-          const dgy = ri.gy[p] - rj.gy[p];
-          const dm = ri.gmag[p] - rj.gmag[p];
-          const d2 = 0.45 * dl * dl + 0.35 * (dgx * dgx + dgy * dgy) + 0.20 * dm * dm;
-          const softM = d2 / (d2 + tauS2);
-          const wt = bw * softM * softM;
-          wIJ[p] = wt;
-          wSumIJ += wt;
+        }
+
+        // CardCorpus holo-art masking: zero out artBox when foil/art diffs dominate
+        if (sameArt && nArtValid > 0 && (nArtDiff / nArtValid) >= artKeepThr) {
+          for (let y = ay0; y < ay1; y++) {
+            const row = y * workW;
+            for (let x = ax0; x < ax1; x++) {
+              const p = row + x;
+              wSumIJ -= wIJ[p];
+              wIJ[p] = 0;
+            }
+          }
         }
 
         if (wSumIJ / totalArea < minMass) continue;
@@ -1269,16 +1374,20 @@ export async function verifyCandidates(queryCanvas, candidates, options = {}) {
         const margin = 0.55 * mCauchy + 0.45 * mNcc;
         advSum[i] += margin;
         advSum[j] -= margin;
+        if (margin < advMin[i]) advMin[i] = margin;
+        if (-margin < advMin[j]) advMin[j] = -margin;
         advCnt[i] += 1.0;
         advCnt[j] += 1.0;
       }
     }
 
+    const pairWeight = sameArt ? 0.18 : 0.28;
+    const absWeight = 1.0 - pairWeight;
     for (const i of validIdxs) {
       if (advCnt[i] > 0) {
-        const avgAdv = advSum[i] / advCnt[i];
-        const diffScore = 0.5 + 0.5 * Math.tanh(avgAdv * 2.5);
-        const combined = 0.72 * absScores[i] + 0.28 * diffScore;
+        const aggAdv = sameArt ? advMin[i] : (advSum[i] / advCnt[i]);
+        const diffScore = 0.5 + 0.5 * Math.tanh(aggAdv * 2.5);
+        const combined = absWeight * absScores[i] + pairWeight * diffScore;
         results[i].score = combined < 0 ? 0 : combined > 1 ? 1 : combined;
       }
     }
