@@ -37,15 +37,16 @@ import {
   scoreOcrName,
   scoreOcrSerial,
 } from './ocr-parser.js';
+import { verifyCandidates } from './card-verifier.js';
 
 const TRANSFORMERS_CDN_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.2/dist/transformers.min.js';
 const IDB_NAME = 'pokemon-card-scanner-index';
 const IDB_VERSION = 1;
 const IDB_STORE = 'blobs';
 
-// Mirrors ml/fusion_config.json v4.1.0 identically
+// Mirrors ml/fusion_config.json v5.0.0 identically
 const FUSION_CONFIG = {
-  version: '4.1.0',
+  version: '5.0.0',
   dinov2InputSize: 224,
   imagenetMean: [0.485, 0.456, 0.406],
   imagenetStd: [0.229, 0.224, 0.225],
@@ -56,12 +57,19 @@ const FUSION_CONFIG = {
     blurrySharpnessThreshold: 48.0,
     sharpRampLow: 20.0,
     sharpRampHigh: 62.0,
+    crispSharpnessLow: 65.0,
+    crispSharpnessHigh: 95.0,
     domainWeightsSharp: { sharp: 0.60, blur: 0.24, spatial: 0.16 },
+    domainWeightsCrisp: { sharp: 0.64, blur: 0.22, spatial: 0.14 },
     domainWeightsBlurry: { sharp: 0.12, blur: 0.48, spatial: 0.40 },
     spatialConfLow: 0.38,
     spatialConfHigh: 0.72,
     spatialConfMin: 0.12,
     spatialZFloor: -0.5,
+    discordantBlurLag: 1.6,
+    discordantBlurDamp: 0.30,
+    discordantSpatialLag: 1.6,
+    discordantSpatialDamp: 0.25,
     zSigmoidMid: 3.0,
     zSigmoidScale: 2.05,
     ttaCropFrac: 0.88,
@@ -78,6 +86,17 @@ const FUSION_CONFIG = {
     adapterAlphaSharpB: 0.90,
     adapterAlphaBlurB: 1.0,
   },
+  verifier: {
+    enabled: true,
+    maxPrints: 5,
+    weight: 0.24,
+    maxVisualToRun: 0.78,
+    triggerScoreGap: 0.10,
+    triggerVisualBelow: 0.72,
+    clearOcrSerialTop1: 0.95,
+    clearOcrSerialTop2Below: 0.50,
+    minOkCandidates: 2,
+  },
   phash: {
     fullWeight: 0.45,
     artworkWeight: 0.55,
@@ -92,6 +111,9 @@ const FUSION_CONFIG = {
     try180FlipTieMargin: 0.03,
     try180FlipTieMaxZ: 5.2,
     flipOrientGainMin: 0.045,
+    try90FlipMaxZ: 4.2,
+    try90FlipMaxOcrName: 0.35,
+    try90FlipWinMarginZ: 0.80,
   },
   ocrVisualGate: {
     fullPowerGap: 0.08,
@@ -863,8 +885,23 @@ function getDomainWeights(sharpnessScore) {
   const wb = v2.domainWeightsBlurry;
 
   let wS = wb.sharp + (ws.sharp - wb.sharp) * t;
-  let wB = state.embeddingsBlur ? (wb.blur + (ws.blur - wb.blur) * t) : 0;
-  let wSp = state.spatialLayout ? (wb.spatial + (ws.spatial - wb.spatial) * t) : 0;
+  let wB = wb.blur + (ws.blur - wb.blur) * t;
+  let wSp = wb.spatial + (ws.spatial - wb.spatial) * t;
+
+  const wc = v2.domainWeightsCrisp;
+  if (wc) {
+    const cLo = v2.crispSharpnessLow ?? 65.0;
+    const cHi = v2.crispSharpnessHigh ?? 95.0;
+    const ct = Math.max(0, Math.min(1, (sharpnessScore - cLo) / Math.max(cHi - cLo, 1e-4)));
+    if (ct > 0) {
+      wS += (wc.sharp - wS) * ct;
+      wB += (wc.blur - wB) * ct;
+      wSp += (wc.spatial - wSp) * ct;
+    }
+  }
+
+  if (!state.embeddingsBlur) wB = 0;
+  if (!state.spatialLayout) wSp = 0;
   const wSum = wS + wB + wSp;
   if (wSum <= 1e-8) return [1, 0, 0];
   return [wS / wSum, wB / wSum, wSp / wSum];
@@ -1045,10 +1082,12 @@ async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sha
 
   const sSharp = dotInt8Matrix(state.embeddings, state.embNorms, qCls, count, state.dim);
   const zSharp = znormActive(sSharp, excludePocket);
+  const pkt = state.isPocket;
 
+  const hasBlur = Boolean(state.embeddingsBlur && state.embBlurNorms && wB > 0);
   let sBlur;
   let zBlur;
-  if (state.embeddingsBlur && state.embBlurNorms && wB > 0) {
+  if (hasBlur) {
     sBlur = dotInt8Matrix(state.embeddingsBlur, state.embBlurNorms, qBlur, count, state.dim);
     zBlur = znormActive(sBlur, excludePocket);
   } else {
@@ -1059,19 +1098,19 @@ async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sha
   let wSEff = wS;
   let wBEff = wB;
   let wSpEff = wSp;
+  const hasSp = Boolean(state.spatialLayout && state.spatialNorms && wSp > 0);
   let sSpatial;
   let zSp;
-  if (state.spatialLayout && state.spatialNorms && wSp > 0) {
+  if (hasSp) {
     const qSp = computeSpatialFloat(enhancedCanon, state.spatialConfig);
     sSpatial = dotInt8Matrix(state.spatialLayout, state.spatialNorms, qSp, count, state.spatialDim);
-    let maxSp = -Infinity;
-    const pkt = state.isPocket;
+    let maxSpRaw = -Infinity;
     for (let i = 0; i < count; i++) {
       if (excludePocket && pkt && pkt[i]) continue;
-      if (sSpatial[i] > maxSp) maxSp = sSpatial[i];
+      if (sSpatial[i] > maxSpRaw) maxSpRaw = sSpatial[i];
     }
-    if (!Number.isFinite(maxSp)) maxSp = 0;
-    const spRamp = Math.max(0, Math.min(1, (maxSp - v2.spatialConfLow) / Math.max(v2.spatialConfHigh - v2.spatialConfLow, 1e-4)));
+    if (!Number.isFinite(maxSpRaw)) maxSpRaw = 0;
+    const spRamp = Math.max(0, Math.min(1, (maxSpRaw - v2.spatialConfLow) / Math.max(v2.spatialConfHigh - v2.spatialConfLow, 1e-4)));
     const spConf = v2.spatialConfMin + (1 - v2.spatialConfMin) * spRamp;
     wSpEff = wSp * spConf;
     const wTot = wSEff + wBEff + wSpEff;
@@ -1090,9 +1129,55 @@ async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sha
     zSp = new Float32Array(count);
   }
 
+  // Discordant-branch outlier protection (anchor-relative Huber damping; mirrors ml/recognizer.py verbatim)
+  const cLo = v2.crispSharpnessLow ?? 65.0;
+  const cHi = v2.crispSharpnessHigh ?? 95.0;
+  const crispT = Math.max(0, Math.min(1, (sharpnessScore - cLo) / Math.max(cHi - cLo, 1e-4)));
+  const blurLag = v2.discordantBlurLag ?? 1.6;
+  const blurDamp = v2.discordantBlurDamp ?? 1.0;
+  const spLag = v2.discordantSpatialLag ?? 1.6;
+  const spDamp = v2.discordantSpatialDamp ?? 1.0;
+
+  let maxB = -Infinity;
+  let maxSpZ = -Infinity;
+  const doBlurDamp = hasBlur && crispT > 0 && blurDamp < 1.0;
+  const doSpDamp = hasSp && spDamp < 1.0;
+  if (doBlurDamp || doSpDamp) {
+    for (let i = 0; i < count; i++) {
+      if (excludePocket && pkt && pkt[i]) continue;
+      if (doBlurDamp && zBlur[i] > maxB) maxB = zBlur[i];
+      if (doSpDamp && zSp[i] > maxSpZ) maxSpZ = zSp[i];
+    }
+  }
+  const hasMaxB = Number.isFinite(maxB);
+  const hasMaxSpZ = Number.isFinite(maxSpZ);
+  const blurScale = crispT * (1.0 - blurDamp);
+  const spScale = 1.0 - spDamp;
+
   const zRaw = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    zRaw[i] = wSEff * zSharp[i] + wBEff * zBlur[i] + wSpEff * zSp[i];
+    const zs = zSharp[i];
+    const zb = zBlur[i];
+    const zsp = zSp[i];
+
+    let zbEff = zb;
+    if (doBlurDamp && hasMaxB) {
+      const zbThresh = (zs < maxB ? zs : maxB) - blurLag;
+      if (zbThresh > 0 && zb < zbThresh) {
+        zbEff = zb + blurScale * (zbThresh - zb);
+      }
+    }
+
+    let zspEff = zsp;
+    if (doSpDamp && hasMaxSpZ) {
+      const zDino = hasBlur ? (zs > zb ? zs : zb) : zs;
+      const zspThresh = (zDino < maxSpZ ? zDino : maxSpZ) - spLag;
+      if (zspThresh > 0 && zsp < zspThresh) {
+        zspEff = zsp + spScale * (zspThresh - zsp);
+      }
+    }
+
+    zRaw[i] = wSEff * zs + wBEff * zbEff + wSpEff * zspEff;
   }
   const zVis = znormActive(zRaw, excludePocket);
   return { zVis, sSharp, sBlur, sSpatial };
@@ -1151,7 +1236,7 @@ export async function initScanner(onProgress) {
       const hasSpatialFile = Boolean(manifest.files?.spatialLayout);
       const wantAdapter = Boolean(FUSION_CONFIG.v2.adapterEnabled && FUSION_CONFIG.v2.adapterFile);
 
-      const cacheKey = `v2:${manifest.version}:${manifest.createdAt}:${manifest.count}:${wantAdapter ? 'adp1' : 'base'}`;
+      const cacheKey = `v3:${manifest.version}:${manifest.createdAt}:${manifest.count}:${FUSION_CONFIG.version}:${wantAdapter ? 'adp3' : 'base'}`;
       emitProgress('cache-check', 'Checking local IndexedDB cache...', 0.12, 'loading');
       const cached = await idbGet(cacheKey);
 
@@ -1249,6 +1334,8 @@ export function getScannerStatus() {
     hasBlurIndex: Boolean(state.embeddingsBlur),
     hasSpatialIndex: Boolean(state.spatialLayout),
     hasAdapter: Boolean(state.adapter),
+    adapterRank: state.adapter?.rank || 0,
+    fusionVersion: FUSION_CONFIG.version,
     error: state.error,
   };
 }
@@ -1362,6 +1449,26 @@ function rotateCanvas180(canvas) {
   ctx.drawImage(canvas, 0, 0);
   if (canvas._ocrCanvas) {
     out._ocrCanvas = rotateCanvas180(canvas._ocrCanvas);
+  }
+  return out;
+}
+
+function rotateCanvas90(canvas, deg) {
+  // deg === 90 matches PIL rotate(90, expand=True) (90 deg CCW); deg === 270 is 90 deg CW
+  const out = document.createElement('canvas');
+  out.width = canvas.height;
+  out.height = canvas.width;
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  if (deg === 90) {
+    ctx.translate(0, out.height);
+    ctx.rotate(-Math.PI / 2);
+  } else {
+    ctx.translate(out.width, 0);
+    ctx.rotate(Math.PI / 2);
+  }
+  ctx.drawImage(canvas, 0, 0);
+  if (canvas._ocrCanvas) {
+    out._ocrCanvas = rotateCanvas90(canvas._ocrCanvas, deg);
   }
   return out;
 }
@@ -1631,89 +1738,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
   const candidates = scored.slice(0, Math.max(1, topK));
 
   // 5. High-recall Look-Alike ambiguity detection (scans top-12 + catalog twins)
-  const la = FUSION_CONFIG.lookAlike;
-  let lookAlikeWarning = false;
-  let lookAlikeReason = null;
-
-  if (candidates.length >= 2) {
-    const c1 = candidates[0];
-    const c2 = candidates[1];
-    const v1 = c1.signals.visual;
-    const v2 = c2.signals.visual;
-    const b1 = basePokemonName(c1.name);
-
-    let sameSpeciesRival = null;
-    for (let k = 1; k < Math.min(12, scored.length); k++) {
-      const ck = scored[k];
-      if (ck.id === c1.id) continue;
-      const sameBase = Boolean(b1 && basePokemonName(ck.name) === b1);
-      const tokOverlap = !sameBase && wholeSpeciesOverlap(b1, ck.name);
-      if (!sameBase && !tokOverlap) continue;
-      const vk = ck.signals.visual;
-      if (useDinov2) {
-        if (sameBase && vk >= la.sameNameVisualMin && ((v1 - vk) <= la.sameNameVisualGap || (c1.score - ck.score) <= la.sameNameScoreGap)) {
-          sameSpeciesRival = ck;
-          break;
-        }
-        if (tokOverlap && vk >= la.sameNameVisualMin && (v1 - vk) <= la.speciesTokenGap) {
-          sameSpeciesRival = ck;
-          break;
-        }
-      } else if (sameBase && (c1.score - ck.score) <= la.sameNameScoreGap) {
-        sameSpeciesRival = ck;
-        break;
-      }
-    }
-
-    let catalogTwin = null;
-    if (!sameSpeciesRival && useDinov2 && b1 && state.idToIdx && state.speciesLookup) {
-      const idx1 = state.idToIdx.get(c1.id);
-      const peers = state.speciesLookup.get(b1);
-      if (idx1 !== undefined && peers && peers.length > 1) {
-        const off1 = idx1 * dim;
-        const n1 = state.embNorms[idx1];
-        let bestSim = -1;
-        let bestPeer = -1;
-        for (let p = 0; p < peers.length; p++) {
-          const j = peers[p];
-          if (j === idx1) continue;
-          const offJ = j * dim;
-          let dot = 0;
-          for (let d = 0; d < dim; d++) dot += state.embeddings[off1 + d] * state.embeddings[offJ + d];
-          const cos = dot / (n1 * state.embNorms[j]);
-          if (cos > bestSim) {
-            bestSim = cos;
-            bestPeer = j;
-          }
-        }
-        if (bestSim >= la.catalogTwinCosine && bestPeer >= 0) {
-          const tr = state.meta[bestPeer];
-          catalogTwin = { id: tr[0], name: tr[1], localId: tr[2], setName: tr[4] };
-        }
-      }
-    }
-
-    if (sameSpeciesRival) {
-      lookAlikeWarning = true;
-      if (c1.signals.ocrSerial >= 0.95 && sameSpeciesRival.signals.ocrSerial < 0.5) {
-        lookAlikeReason = `Near-identical artwork (${c1.name}: ${c1.setName} #${c1.localId} vs ${sameSpeciesRival.setName} #${sameSpeciesRival.localId}); disambiguated via OCR serial ${ocrInfo.normalizedSerial}.`;
-      } else {
-        lookAlikeReason = `Multiple look-alike printings of ${c1.name} detected (${c1.setName} #${c1.localId} vs ${sameSpeciesRival.setName} #${sameSpeciesRival.localId}). Verify the set symbol and card number at the bottom.`;
-      }
-    } else if (catalogTwin) {
-      lookAlikeWarning = true;
-      lookAlikeReason = `${c1.name} (${c1.setName} #${c1.localId}) has a visually close reprint/promo (${catalogTwin.setName} #${catalogTwin.localId}). Verify set symbol & card number.`;
-    } else if (useDinov2 && (v2 - v1) >= la.visualTensionMargin) {
-      lookAlikeWarning = true;
-      lookAlikeReason = `Visual/OCR tension between ${c1.name} #${c1.localId} and ${c2.name} #${c2.localId}. Verify set symbol & card number.`;
-    } else if (
-      (useDinov2 && v1 >= la.visualMinHigh && (v1 - v2) <= la.visualTopMargin) ||
-      (c1.score - c2.score) <= la.scoreTopMargin * 0.62
-    ) {
-      lookAlikeWarning = true;
-      lookAlikeReason = `Top candidates are visually very close (${c1.name} #${c1.localId} vs ${c2.name} #${c2.localId}). Double-check card number & set symbol.`;
-    }
-  }
+  const { lookAlikeWarning, lookAlikeReason } = computeLookAlike(scored.slice(0, 12), ocrInfo, useDinov2);
 
   const rankMs = performance.now() - tRank0;
   const totalMs = performance.now() - t0;
@@ -1740,10 +1765,121 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
   };
 }
 
+function computeLookAlike(rankedList, ocrInfo, useDinov2) {
+  const la = FUSION_CONFIG.lookAlike;
+  const dim = state.dim;
+  if (!Array.isArray(rankedList) || rankedList.length < 2) {
+    return { lookAlikeWarning: false, lookAlikeReason: null };
+  }
+
+  const c1 = rankedList[0];
+  const c2 = rankedList[1];
+  const v1 = c1.signals.visual;
+  const v2 = c2.signals.visual;
+  const b1 = basePokemonName(c1.name);
+
+  let sameSpeciesRival = null;
+  for (let k = 1; k < Math.min(12, rankedList.length); k++) {
+    const ck = rankedList[k];
+    if (ck.id === c1.id) continue;
+    const sameBase = Boolean(b1 && basePokemonName(ck.name) === b1);
+    const tokOverlap = !sameBase && wholeSpeciesOverlap(b1, ck.name);
+    if (!sameBase && !tokOverlap) continue;
+    const vk = ck.signals.visual;
+    if (useDinov2) {
+      if (sameBase && vk >= la.sameNameVisualMin && ((v1 - vk) <= la.sameNameVisualGap || (c1.score - ck.score) <= la.sameNameScoreGap)) {
+        sameSpeciesRival = ck;
+        break;
+      }
+      if (tokOverlap && vk >= la.sameNameVisualMin && (v1 - vk) <= la.speciesTokenGap) {
+        sameSpeciesRival = ck;
+        break;
+      }
+    } else if (sameBase && (c1.score - ck.score) <= la.sameNameScoreGap) {
+      sameSpeciesRival = ck;
+      break;
+    }
+  }
+
+  let catalogTwin = null;
+  if (!sameSpeciesRival && useDinov2 && b1 && state.idToIdx && state.speciesLookup) {
+    const idx1 = state.idToIdx.get(c1.id);
+    const peers = state.speciesLookup.get(b1);
+    if (idx1 !== undefined && peers && peers.length > 1) {
+      const off1 = idx1 * dim;
+      const n1 = state.embNorms[idx1];
+      let bestSim = -1;
+      let bestPeer = -1;
+      for (let p = 0; p < peers.length; p++) {
+        const j = peers[p];
+        if (j === idx1) continue;
+        const offJ = j * dim;
+        let dot = 0;
+        for (let d = 0; d < dim; d++) dot += state.embeddings[off1 + d] * state.embeddings[offJ + d];
+        const cos = dot / (n1 * state.embNorms[j]);
+        if (cos > bestSim) {
+          bestSim = cos;
+          bestPeer = j;
+        }
+      }
+      if (bestSim >= la.catalogTwinCosine && bestPeer >= 0) {
+        const tr = state.meta[bestPeer];
+        catalogTwin = { id: tr[0], name: tr[1], localId: tr[2], setName: tr[4] };
+      }
+    }
+  }
+
+  if (sameSpeciesRival) {
+    if (c1.signals.ocrSerial >= 0.95 && sameSpeciesRival.signals.ocrSerial < 0.5) {
+      return {
+        lookAlikeWarning: true,
+        lookAlikeReason: `Near-identical artwork (${c1.name}: ${c1.setName} #${c1.localId} vs ${sameSpeciesRival.setName} #${sameSpeciesRival.localId}); disambiguated via OCR serial ${ocrInfo?.normalizedSerial || ''}.`,
+      };
+    }
+    return {
+      lookAlikeWarning: true,
+      lookAlikeReason: `Multiple look-alike printings of ${c1.name} detected (${c1.setName} #${c1.localId} vs ${sameSpeciesRival.setName} #${sameSpeciesRival.localId}). Verify the set symbol and card number at the bottom.`,
+    };
+  }
+  if (catalogTwin) {
+    return {
+      lookAlikeWarning: true,
+      lookAlikeReason: `${c1.name} (${c1.setName} #${c1.localId}) has a visually close reprint/promo (${catalogTwin.setName} #${catalogTwin.localId}). Verify set symbol & card number.`,
+    };
+  }
+  if (useDinov2 && (v2 - v1) >= la.visualTensionMargin) {
+    return {
+      lookAlikeWarning: true,
+      lookAlikeReason: `Visual/OCR tension between ${c1.name} #${c1.localId} and ${c2.name} #${c2.localId}. Verify set symbol & card number.`,
+    };
+  }
+  if (
+    (useDinov2 && v1 >= la.visualMinHigh && (v1 - v2) <= la.visualTopMargin) ||
+    (c1.score - c2.score) <= la.scoreTopMargin * 0.62
+  ) {
+    return {
+      lookAlikeWarning: true,
+      lookAlikeReason: `Top candidates are visually very close (${c1.name} #${c1.localId} vs ${c2.name} #${c2.localId}). Double-check card number & set symbol.`,
+    };
+  }
+  return { lookAlikeWarning: false, lookAlikeReason: null };
+}
+
 /**
  * Identifies a single straightened card crop (canonical ~245x342 canvas).
  * @param {HTMLCanvasElement|HTMLImageElement|ImageBitmap} cropCanvas
- * @param {{ topK?: number, useOcr?: boolean, forcePhashOnly?: boolean, includePocket?: boolean, qualityMetrics?: object|null, ringCrop?: HTMLCanvasElement|null }} [options]
+ * @param {{
+ *   topK?: number,
+ *   useOcr?: boolean,
+ *   forcePhashOnly?: boolean,
+ *   allow180Flip?: boolean,
+ *   allow90Flip?: boolean,
+ *   useVerifier?: boolean,
+ *   verifierOptions?: object,
+ *   includePocket?: boolean,
+ *   qualityMetrics?: object|null,
+ *   ringCrop?: HTMLCanvasElement|null
+ * }} [options]
  */
 export async function identifyCard(cropCanvas, options = {}) {
   if (!state.indexLoaded) {
@@ -1753,12 +1889,17 @@ export async function identifyCard(cropCanvas, options = {}) {
   const topK = options.topK ?? FUSION_CONFIG.retrieval.defaultTopK;
   const useOcr = options.useOcr !== false;
   const forcePhashOnly = Boolean(options.forcePhashOnly);
+  const allow180Flip = options.allow180Flip !== false;
+  const allow90Flip = options.allow90Flip !== false;
+  const useVerifier = options.useVerifier !== false;
   const excludePocket = options.includePocket !== undefined
     ? !options.includePocket
     : Boolean(FUSION_CONFIG.excludePocketByDefault);
   const qualityMetrics = options.qualityMetrics || null;
   const v2 = FUSION_CONFIG.v2;
+  const useDinov2 = state.modelReady && !forcePhashOnly;
 
+  let winningCanvas = canvas;
   let res = await rankSingleOrientation(canvas, {
     topK,
     useOcr,
@@ -1766,10 +1907,11 @@ export async function identifyCard(cropCanvas, options = {}) {
     excludePocket,
     qualityMetrics,
   });
+  let bestZ0180 = res.candidates.length > 0 ? Number(res.candidates[0].signals.zVisual ?? 0) : 0;
 
   // Optional _ringCrop fallback view check when quad was blurry or borderline
   const altRing = options.ringCrop || cropCanvas?._ringCrop || canvas._ringCrop || null;
-  if (altRing && state.modelReady && !forcePhashOnly && res.candidates.length > 0) {
+  if (altRing && useDinov2 && res.candidates.length > 0) {
     const sig0 = res.candidates[0].signals;
     const sh0 = Number(res.quality?.sharpnessScore ?? 100);
     if (sh0 < v2.ringCropTriggerSharpnessBelow || sig0.visual < v2.ringCropTriggerVisBelow) {
@@ -1792,6 +1934,8 @@ export async function identifyCard(cropCanvas, options = {}) {
         if (zRing >= zOrig + v2.ringCropWinMargin || ringUnlockedOcr) {
           mergeTimings(res, resRing);
           res = resRing;
+          winningCanvas = ringCanvas;
+          if (zRing > bestZ0180) bestZ0180 = zRing;
         } else {
           mergeTimings(resRing, res);
         }
@@ -1800,7 +1944,7 @@ export async function identifyCard(cropCanvas, options = {}) {
   }
 
   // Automatic 180-degree flip check using apples-to-apples orientation scoring (0.80*visual + 0.20*phash)
-  if (state.modelReady && !forcePhashOnly && res.candidates.length > 0) {
+  if (allow180Flip && useDinov2 && res.candidates.length > 0) {
     const sig0 = res.candidates[0].signals;
     const scoreGap = res.candidates.length >= 2 ? (res.candidates[0].score - res.candidates[1].score) : 1.0;
     const origInvCue = hasUpsideDownCue(res.ocr.rawSerial) && !res.ocr.rawName;
@@ -1815,11 +1959,13 @@ export async function identifyCard(cropCanvas, options = {}) {
       Number(sig0.zVisual ?? 0) < (FUSION_CONFIG.retrieval.try180FlipTieMaxZ ?? 5.2);
 
     if (origInvCue || lowConfNoOcr || symTieNoOcr) {
-      const flipped = rotateCanvas180(canvas);
+      const flipped = rotateCanvas180(winningCanvas);
       const resFlip = await rankSingleOrientation(flipped, { topK, useOcr, forcePhashOnly, excludePocket });
       if (resFlip.candidates.length > 0) {
         const f0 = resFlip.candidates[0];
         const orig0 = res.candidates[0];
+        const zFlip = Number(f0.signals.zVisual ?? 0);
+        if (zFlip > bestZ0180) bestZ0180 = zFlip;
         const flipInvCue = hasUpsideDownCue(resFlip.ocr.rawSerial) && !resFlip.ocr.rawName;
         const orientOrig = 0.80 * orig0.signals.visual + 0.20 * orig0.signals.phash;
         const orientFlip = 0.80 * f0.signals.visual + 0.20 * f0.signals.phash;
@@ -1837,11 +1983,132 @@ export async function identifyCard(cropCanvas, options = {}) {
 
         if (strongOrientWin || (unlockedOcr && !flipInvCue)) {
           mergeTimings(res, resFlip);
-          return resFlip;
+          res = resFlip;
+          winningCanvas = flipped;
+        } else {
+          mergeTimings(resFlip, res);
         }
       }
     }
   }
 
+  // Selective 90/270 orientation rescue (only when low-confidence AND no OCR name/serial)
+  if (allow90Flip && useDinov2 && res.candidates.length > 0) {
+    const sig0 = res.candidates[0].signals;
+    const retCfg = FUSION_CONFIG.retrieval;
+    const maxZ90 = retCfg.try90FlipMaxZ ?? 4.2;
+    const maxOcrName90 = retCfg.try90FlipMaxOcrName ?? 0.35;
+    const winMargin90 = retCfg.try90FlipWinMarginZ ?? 0.80;
+    if (bestZ0180 < maxZ90 && sig0.ocrSerial === 0 && sig0.ocrName < maxOcrName90) {
+      let bestSideRes = null;
+      let bestSideCanvas = null;
+      let bestSideZ = -Infinity;
+      for (const deg of [90, 270]) {
+        const rotCanvas = rotateCanvas90(winningCanvas, deg);
+        const resRot = await rankSingleOrientation(rotCanvas, { topK, useOcr, forcePhashOnly, excludePocket });
+        mergeTimings(resRot, res);
+        if (resRot.candidates.length > 0) {
+          const zR = Number(resRot.candidates[0].signals.zVisual ?? 0);
+          if (zR > bestSideZ) {
+            bestSideZ = zR;
+            bestSideRes = resRot;
+            bestSideCanvas = rotCanvas;
+          }
+        }
+      }
+      if (bestSideRes && bestSideCanvas && bestSideZ >= bestZ0180 + winMargin90) {
+        bestSideRes.timingsMs = { ...res.timingsMs };
+        res = bestSideRes;
+        winningCanvas = bestSideCanvas;
+      }
+    }
+  }
+
+  // CardCorpus-inspired glare-masked Top-5 visual verifier (smart-gated, offline-safe no-op)
+  const verCfg = FUSION_CONFIG.verifier || {};
+  const verEnabled = Boolean(verCfg.enabled ?? true) && useVerifier;
+  const verWeight = Number(verCfg.weight ?? 0.24);
+  const verMaxPrints = Math.max(2, Math.round(verCfg.maxPrints ?? 5));
+  const verMaxVis = Number(verCfg.maxVisualToRun ?? 0.78);
+  const verGap = Number(verCfg.triggerScoreGap ?? 0.10);
+  const verVisBelow = Number(verCfg.triggerVisualBelow ?? 0.72);
+  const verClearOcr1 = Number(verCfg.clearOcrSerialTop1 ?? 0.95);
+  const verClearOcr2 = Number(verCfg.clearOcrSerialTop2Below ?? 0.50);
+  const verMinOk = Math.max(2, Math.round(verCfg.minOkCandidates ?? 2));
+
+  let verifierMeta = { ran: false, weight: 0.0, countOk: 0 };
+  const cands = res.candidates || [];
+  if (verEnabled && useDinov2 && cands.length >= 2 && verWeight > 0) {
+    const c0 = cands[0];
+    const c1 = cands[1];
+    const vis0 = Number(c0.signals.visual ?? 0);
+    const clearOcrWin =
+      Number(c0.signals.ocrSerial ?? 0) >= verClearOcr1 &&
+      Number(c1.signals.ocrSerial ?? 0) < verClearOcr2;
+    const shouldVerify = !clearOcrWin && (vis0 < verMaxVis) && (
+      ((c0.score - c1.score) <= verGap) ||
+      Boolean(res.lookAlikeWarning) ||
+      (vis0 < verVisBelow)
+    );
+    if (shouldVerify) {
+      const tVer0 = performance.now();
+      const winCanon = ensureCanonicalCanvas(winningCanvas);
+      const verTargets = cands.slice(0, verMaxPrints);
+      let verResults = [];
+      try {
+        const userVerOpts = options.verifierOptions || {};
+        verResults = await verifyCandidates(winCanon, verTargets, {
+          ...userVerOpts,
+          config: { maxPrints: verMaxPrints, ...(userVerOpts.config || {}) },
+        });
+      } catch (_) {
+        verResults = [];
+      }
+      const verMs = performance.now() - tVer0;
+      res.timingsMs.verify = Math.round(verMs * 100) / 100;
+      res.timingsMs.total = Math.round(((res.timingsMs.total || 0) + verMs) * 100) / 100;
+
+      const okList = verResults.filter((v) => v && v.ok);
+      const countOk = okList.length;
+      verifierMeta = { ran: true, weight: 0.0, countOk };
+
+      if (countOk >= verMinOk) {
+        const verById = new Map(verResults.map((v) => [v.id, v]));
+        if (verById.get(c0.id)?.ok && verById.get(c1.id)?.ok) {
+          const oldTop1Id = c0.id;
+          const meanOk = okList.reduce((acc, v) => acc + Number(v.score), 0) / countOk;
+          for (const c of verTargets) {
+            const vr = verById.get(c.id);
+            if (vr && vr.ok) {
+              const vSc = Number(vr.score);
+              c.signals.verifier = Math.round(vSc * 100000) / 100000;
+              c.score = Math.round(((1.0 - verWeight) * c.score + verWeight * vSc) * 100000) / 100000;
+            } else if (vr) {
+              c.score = Math.round(((1.0 - verWeight) * c.score + verWeight * meanOk) * 100000) / 100000;
+            }
+          }
+          verTargets.sort((a, b) => b.score - a.score);
+          res.candidates = verTargets.concat(cands.slice(verMaxPrints));
+          verifierMeta.weight = verWeight;
+
+          const newC0 = res.candidates[0];
+          if (newC0.id !== oldTop1Id) {
+            const wasWarned = Boolean(res.lookAlikeWarning);
+            const laNext = computeLookAlike(res.candidates, res.ocr || {}, useDinov2);
+            if (laNext.lookAlikeWarning) {
+              res.lookAlikeWarning = true;
+              res.lookAlikeReason = laNext.lookAlikeReason;
+            } else if (wasWarned) {
+              const newC1 = res.candidates[1];
+              res.lookAlikeWarning = true;
+              res.lookAlikeReason = `Close candidates refined by visual verifier (${newC0.name} ${newC0.setName} #${newC0.localId} vs ${newC1.name} ${newC1.setName} #${newC1.localId}). Verify set symbol & card number.`;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  res.verifier = verifierMeta;
   return res;
 }

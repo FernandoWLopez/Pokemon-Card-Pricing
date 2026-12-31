@@ -23,10 +23,11 @@ import argparse
 import gzip
 import json
 import math
+import os
 import re
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import onnxruntime as ort
@@ -59,6 +60,7 @@ from ml.spatial_layout import (
     dequantize_spatial_matrix,
 )
 from ml.train_adapter import adapter_forward, load_adapter_weights_gz
+from ml.verifier import verify_candidates
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "docs" / "data"
@@ -146,6 +148,7 @@ class CardRecognizer:
         data_dir: Path = DATA_DIR,
         model_path: Path | None = None,
         intra_threads: int = 4,
+        adapter_path: Path | str | None = None,
     ):
         self.data_dir = Path(data_dir)
         self.config = load_fusion_config()
@@ -200,15 +203,29 @@ class CardRecognizer:
         # 4. 28-byte multi-zone pHash + 2x2 color index
         self.phash_index: np.ndarray = self._load_phash()
 
-        # 5. Optional V2 Contrastive Blur/Webcam Residual Adapter (< 200 KB gzipped)
+        # 5. Optional V2/V3 Contrastive Blur/Webcam Residual Adapter (supports env POKEVAULT_ADAPTER_PATH)
         self.adapter_weights: dict[str, Any] | None = None
-        if bool(v2_cfg.get("adapterEnabled", False)):
+        self.adapter_path: Path | None = None
+        env_adapter = os.environ.get("POKEVAULT_ADAPTER_PATH")
+        override_raw = adapter_path if adapter_path is not None else env_adapter
+        if override_raw is not None:
+            override_str = str(override_raw).strip()
+            if override_str.lower() not in ("", "none", "off", "false", "0"):
+                cand_path = Path(override_str)
+                if not cand_path.is_absolute():
+                    cand_path = ROOT_DIR / cand_path
+                if not cand_path.exists():
+                    raise FileNotFoundError(f"Requested adapter weights not found: {cand_path}")
+                self.adapter_weights = load_adapter_weights_gz(cand_path)
+                self.adapter_path = cand_path
+        elif bool(v2_cfg.get("adapterEnabled", False)):
             adapter_name = str(v2_cfg.get("adapterFile", "adapter-weights.bin.gz"))
-            adapter_path = self.data_dir / adapter_name
-            if not adapter_path.exists():
-                adapter_path = ROOT_DIR / "ml" / ".cache" / adapter_name
-            if adapter_path.exists():
-                self.adapter_weights = load_adapter_weights_gz(adapter_path)
+            default_path = self.data_dir / adapter_name
+            if not default_path.exists():
+                default_path = ROOT_DIR / "ml" / ".cache" / adapter_name
+            if default_path.exists():
+                self.adapter_weights = load_adapter_weights_gz(default_path)
+                self.adapter_path = default_path
 
         # Precompute Pocket boolean mask (2,321 digital-only TCG Pocket cards)
         self.is_pocket_mask: np.ndarray = np.array(
@@ -351,7 +368,7 @@ class CardRecognizer:
         return out
 
     def _get_domain_weights(self, sharpness_score: float) -> tuple[float, float, float]:
-        """Compute sharpness-adaptive `(w_sharp, w_blur, w_spatial)` weights."""
+        """Compute sharpness-adaptive `(w_sharp, w_blur, w_spatial)` weights (blurry -> sharp -> crisp)."""
         v2 = self.config.get("v2", {})
         low = float(v2.get("sharpRampLow", 20.0))
         high = float(v2.get("sharpRampHigh", 62.0))
@@ -363,6 +380,17 @@ class CardRecognizer:
         w_s = float(wb["sharp"]) + (float(ws["sharp"]) - float(wb["sharp"])) * t
         w_b = float(wb["blur"]) + (float(ws["blur"]) - float(wb["blur"])) * t
         w_sp = float(wb["spatial"]) + (float(ws["spatial"]) - float(wb["spatial"])) * t
+
+        # Optional smooth sharp-regime tilt on crisp shots (sharpnessScore >= crispSharpnessLow)
+        wc = v2.get("domainWeightsCrisp")
+        if isinstance(wc, dict):
+            c_lo = float(v2.get("crispSharpnessLow", 65.0))
+            c_hi = float(v2.get("crispSharpnessHigh", 95.0))
+            ct = max(0.0, min(1.0, (sharpness_score - c_lo) / max(c_hi - c_lo, 1e-4)))
+            if ct > 0.0:
+                w_s = w_s + (float(wc["sharp"]) - w_s) * ct
+                w_b = w_b + (float(wc["blur"]) - w_b) * ct
+                w_sp = w_sp + (float(wc["spatial"]) - w_sp) * ct
 
         # Graceful fallback if blur or spatial index is unavailable
         if self.embeddings_blur_f32 is None:
@@ -383,7 +411,7 @@ class CardRecognizer:
         w_sp: float,
         sharpness_score: float = 100.0,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Run 1x DINOv2 forward pass (+ contrastive adapter) + self-gated spatial layout."""
+        """Run 1x DINOv2 forward pass (+ contrastive adapter) + discordant-protected multi-domain fusion."""
         v2 = self.config.get("v2", {})
         q_cls, q_patch, q_blur = self.embed_image_dual(enhanced_canon)
 
@@ -407,7 +435,8 @@ class CardRecognizer:
         s_sharp = (self.embeddings_f32 @ q_cls).astype(np.float32)
         z_sharp = _znorm_active(s_sharp, active_mask)
 
-        if self.embeddings_blur_f32 is not None and w_b > 0.0:
+        has_blur = self.embeddings_blur_f32 is not None and w_b > 0.0
+        if has_blur:
             s_blur = (self.embeddings_blur_f32 @ q_blur).astype(np.float32)
             z_blur = _znorm_active(s_blur, active_mask)
         else:
@@ -415,14 +444,15 @@ class CardRecognizer:
             z_blur = np.zeros(self.count, dtype=np.float32)
 
         w_s_eff, w_b_eff, w_sp_eff = w_s, w_b, w_sp
-        if self.spatial_f32 is not None and w_sp > 0.0:
+        has_sp = self.spatial_f32 is not None and w_sp > 0.0
+        if has_sp:
             q_sp = compute_spatial_float(enhanced_canon, config=self.spatial_config)
             s_spatial = (self.spatial_f32 @ q_sp).astype(np.float32)
-            max_sp = float(s_spatial[active_mask].max()) if np.any(active_mask) else 0.0
+            max_sp_raw = float(s_spatial[active_mask].max()) if np.any(active_mask) else 0.0
             sp_lo = float(v2.get("spatialConfLow", 0.38))
             sp_hi = float(v2.get("spatialConfHigh", 0.72))
             sp_min = float(v2.get("spatialConfMin", 0.12))
-            sp_conf = sp_min + (1.0 - sp_min) * max(0.0, min(1.0, (max_sp - sp_lo) / max(sp_hi - sp_lo, 1e-4)))
+            sp_conf = sp_min + (1.0 - sp_min) * max(0.0, min(1.0, (max_sp_raw - sp_lo) / max(sp_hi - sp_lo, 1e-4)))
             w_sp_eff = w_sp * sp_conf
             w_tot = w_s_eff + w_b_eff + w_sp_eff
             if w_tot > 1e-8:
@@ -436,7 +466,31 @@ class CardRecognizer:
             s_spatial = np.zeros(self.count, dtype=np.float32)
             z_spatial = np.zeros(self.count, dtype=np.float32)
 
-        z_raw = w_s_eff * z_sharp + w_b_eff * z_blur + w_sp_eff * z_spatial
+        # Discordant-branch outlier protection (anchor-relative Huber damping; leaves gallery background untouched)
+        c_lo = float(v2.get("crispSharpnessLow", 65.0))
+        c_hi = float(v2.get("crispSharpnessHigh", 95.0))
+        crisp_t = max(0.0, min(1.0, (sharpness_score - c_lo) / max(c_hi - c_lo, 1e-4)))
+
+        z_blur_eff = z_blur
+        blur_damp = float(v2.get("discordantBlurDamp", 1.0))
+        if has_blur and crisp_t > 0.0 and blur_damp < 1.0 and np.any(active_mask):
+            max_b = float(z_blur[active_mask].max())
+            blur_lag = float(v2.get("discordantBlurLag", 1.6))
+            zb_thresh = np.minimum(z_sharp, max_b) - blur_lag
+            ex_b = np.where(zb_thresh > 0.0, np.maximum(0.0, zb_thresh - z_blur), 0.0)
+            z_blur_eff = (z_blur + (crisp_t * (1.0 - blur_damp)) * ex_b).astype(np.float32)
+
+        z_spatial_eff = z_spatial
+        sp_damp = float(v2.get("discordantSpatialDamp", 1.0))
+        if has_sp and sp_damp < 1.0 and np.any(active_mask):
+            max_sp_z = float(z_spatial[active_mask].max())
+            sp_lag = float(v2.get("discordantSpatialLag", 1.6))
+            z_dino = np.maximum(z_sharp, z_blur) if has_blur else z_sharp
+            zsp_thresh = np.minimum(z_dino, max_sp_z) - sp_lag
+            ex_sp = np.where(zsp_thresh > 0.0, np.maximum(0.0, zsp_thresh - z_spatial), 0.0)
+            z_spatial_eff = (z_spatial + (1.0 - sp_damp) * ex_sp).astype(np.float32)
+
+        z_raw = w_s_eff * z_sharp + w_b_eff * z_blur_eff + w_sp_eff * z_spatial_eff
         z_vis = _znorm_active(z_raw, active_mask)
         return z_vis, s_sharp, s_blur, s_spatial
 
@@ -653,90 +707,9 @@ class CardRecognizer:
         candidates = scored[: max(1, top_k)]
 
         # 5. High-recall Look-Alike / Reprint Ambiguity Detection (scans top-12 + catalog twins)
-        la_cfg = self.config["lookAlike"]
-        look_alike_warning = False
-        look_alike_reason: str | None = None
-
-        if len(candidates) >= 2:
-            c1 = candidates[0]
-            c2 = candidates[1]
-            v1 = c1["signals"]["visual"]
-            v2 = c2["signals"]["visual"]
-            b1 = base_pokemon_name(c1["name"])
-
-            same_species_rival = None
-            tok_gap = float(la_cfg.get("speciesTokenGap", 0.12))
-            for ck in scored[1:12]:
-                if ck["id"] == c1["id"]:
-                    continue
-                bk = base_pokemon_name(ck["name"])
-                same_base = bool(b1 and bk == b1)
-                tok_overlap = (not same_base) and _whole_species_overlap(b1, ck["name"])
-                if not same_base and not tok_overlap:
-                    continue
-                vk = ck["signals"]["visual"]
-                if not force_phash_only:
-                    if same_base and vk >= float(la_cfg["sameNameVisualMin"]) and (
-                        (v1 - vk) <= float(la_cfg["sameNameVisualGap"])
-                        or (c1["score"] - ck["score"]) <= float(la_cfg["sameNameScoreGap"])
-                    ):
-                        same_species_rival = ck
-                        break
-                    if tok_overlap and vk >= float(la_cfg["sameNameVisualMin"]) and (v1 - vk) <= tok_gap:
-                        same_species_rival = ck
-                        break
-                elif same_base and (c1["score"] - ck["score"]) <= float(la_cfg["sameNameScoreGap"]):
-                    same_species_rival = ck
-                    break
-
-            catalog_twin = None
-            if same_species_rival is None and not force_phash_only and b1:
-                twin_thr = float(la_cfg.get("catalogTwinCosine", 0.82))
-                idx1 = self._id_to_idx.get(c1["id"])
-                peers = [j for j in self._species_lookup.get(b1, []) if j != idx1]
-                if idx1 is not None and peers:
-                    sims = self.embeddings_f32[peers] @ self.embeddings_f32[idx1]
-                    best_k = int(np.argmax(sims))
-                    if float(sims[best_k]) >= twin_thr:
-                        tr = self.meta[peers[best_k]]
-                        catalog_twin = {"id": tr[0], "name": tr[1], "localId": tr[2], "setName": tr[4]}
-
-            if same_species_rival is not None:
-                look_alike_warning = True
-                if c1["signals"]["ocrSerial"] >= 0.95 and same_species_rival["signals"]["ocrSerial"] < 0.5:
-                    look_alike_reason = (
-                        f"Near-identical artwork ({c1['name']}: {c1['setName']} #{c1['localId']} vs "
-                        f"{same_species_rival['setName']} #{same_species_rival['localId']}); "
-                        f"disambiguated via OCR serial {ocr_full['normalizedSerial']}."
-                    )
-                else:
-                    look_alike_reason = (
-                        f"Multiple look-alike printings of {c1['name']} detected "
-                        f"({c1['setName']} #{c1['localId']} vs {same_species_rival['setName']} #{same_species_rival['localId']}). "
-                        f"Verify the set symbol and card number at the bottom."
-                    )
-            elif catalog_twin is not None:
-                look_alike_warning = True
-                look_alike_reason = (
-                    f"{c1['name']} ({c1['setName']} #{c1['localId']}) has a visually close reprint/promo "
-                    f"({catalog_twin['setName']} #{catalog_twin['localId']}). Verify set symbol & card number."
-                )
-            elif not force_phash_only and (v2 - v1) >= float(la_cfg.get("visualTensionMargin", 0.02)):
-                look_alike_warning = True
-                look_alike_reason = (
-                    f"Visual/OCR tension between {c1['name']} #{c1['localId']} and "
-                    f"{c2['name']} #{c2['localId']}. Verify set symbol & card number."
-                )
-            elif (
-                not force_phash_only
-                and v1 >= float(la_cfg["visualMinHigh"])
-                and (v1 - v2) <= float(la_cfg["visualTopMargin"])
-            ) or ((c1["score"] - c2["score"]) <= float(la_cfg["scoreTopMargin"]) * 0.62):
-                look_alike_warning = True
-                look_alike_reason = (
-                    f"Top candidates are visually very close ({c1['name']} #{c1['localId']} vs "
-                    f"{c2['name']} #{c2['localId']}). Double-check card number & set symbol."
-                )
+        look_alike_warning, look_alike_reason = self._compute_look_alike(
+            scored[:12], ocr_full, force_phash_only=force_phash_only
+        )
 
         t_rank_ms = (time.perf_counter() - t_rank0) * 1000.0
         t_total_ms = (time.perf_counter() - t0) * 1000.0
@@ -762,6 +735,93 @@ class CardRecognizer:
             },
         }
 
+    def _compute_look_alike(
+        self,
+        ranked_list: list[dict[str, Any]],
+        ocr_info: dict[str, Any],
+        force_phash_only: bool,
+    ) -> tuple[bool, str | None]:
+        """High-recall Look-Alike / Reprint Ambiguity Detection (shared pre/post verifier)."""
+        la_cfg = self.config["lookAlike"]
+        if len(ranked_list) < 2:
+            return False, None
+
+        c1 = ranked_list[0]
+        c2 = ranked_list[1]
+        v1 = c1["signals"]["visual"]
+        v2 = c2["signals"]["visual"]
+        b1 = base_pokemon_name(c1["name"])
+
+        same_species_rival = None
+        tok_gap = float(la_cfg.get("speciesTokenGap", 0.12))
+        for ck in ranked_list[1:12]:
+            if ck["id"] == c1["id"]:
+                continue
+            bk = base_pokemon_name(ck["name"])
+            same_base = bool(b1 and bk == b1)
+            tok_overlap = (not same_base) and _whole_species_overlap(b1, ck["name"])
+            if not same_base and not tok_overlap:
+                continue
+            vk = ck["signals"]["visual"]
+            if not force_phash_only:
+                if same_base and vk >= float(la_cfg["sameNameVisualMin"]) and (
+                    (v1 - vk) <= float(la_cfg["sameNameVisualGap"])
+                    or (c1["score"] - ck["score"]) <= float(la_cfg["sameNameScoreGap"])
+                ):
+                    same_species_rival = ck
+                    break
+                if tok_overlap and vk >= float(la_cfg["sameNameVisualMin"]) and (v1 - vk) <= tok_gap:
+                    same_species_rival = ck
+                    break
+            elif same_base and (c1["score"] - ck["score"]) <= float(la_cfg["sameNameScoreGap"]):
+                same_species_rival = ck
+                break
+
+        catalog_twin = None
+        if same_species_rival is None and not force_phash_only and b1:
+            twin_thr = float(la_cfg.get("catalogTwinCosine", 0.82))
+            idx1 = self._id_to_idx.get(c1["id"])
+            peers = [j for j in self._species_lookup.get(b1, []) if j != idx1]
+            if idx1 is not None and peers:
+                sims = self.embeddings_f32[peers] @ self.embeddings_f32[idx1]
+                best_k = int(np.argmax(sims))
+                if float(sims[best_k]) >= twin_thr:
+                    tr = self.meta[peers[best_k]]
+                    catalog_twin = {"id": tr[0], "name": tr[1], "localId": tr[2], "setName": tr[4]}
+
+        if same_species_rival is not None:
+            if c1["signals"]["ocrSerial"] >= 0.95 and same_species_rival["signals"]["ocrSerial"] < 0.5:
+                return True, (
+                    f"Near-identical artwork ({c1['name']}: {c1['setName']} #{c1['localId']} vs "
+                    f"{same_species_rival['setName']} #{same_species_rival['localId']}); "
+                    f"disambiguated via OCR serial {ocr_info.get('normalizedSerial', '')}."
+                )
+            return True, (
+                f"Multiple look-alike printings of {c1['name']} detected "
+                f"({c1['setName']} #{c1['localId']} vs {same_species_rival['setName']} #{same_species_rival['localId']}). "
+                f"Verify the set symbol and card number at the bottom."
+            )
+        if catalog_twin is not None:
+            return True, (
+                f"{c1['name']} ({c1['setName']} #{c1['localId']}) has a visually close reprint/promo "
+                f"({catalog_twin['setName']} #{catalog_twin['localId']}). Verify set symbol & card number."
+            )
+        if not force_phash_only and (v2 - v1) >= float(la_cfg.get("visualTensionMargin", 0.02)):
+            return True, (
+                f"Visual/OCR tension between {c1['name']} #{c1['localId']} and "
+                f"{c2['name']} #{c2['localId']}. Verify set symbol & card number."
+            )
+        if (
+            not force_phash_only
+            and v1 >= float(la_cfg["visualMinHigh"])
+            and (v1 - v2) <= float(la_cfg["visualTopMargin"])
+        ) or ((c1["score"] - c2["score"]) <= float(la_cfg["scoreTopMargin"]) * 0.62):
+            return True, (
+                f"Top candidates are visually very close ({c1['name']} #{c1['localId']} vs "
+                f"{c2['name']} #{c2['localId']}). Double-check card number & set symbol."
+            )
+        return False, None
+
     @staticmethod
     def _merge_timings(primary: dict[str, Any], secondary: dict[str, Any]) -> None:
         for key in ("total", "embed", "ocr", "rank"):
@@ -776,11 +836,14 @@ class CardRecognizer:
         use_ocr: bool = True,
         force_phash_only: bool = False,
         allow_180_flip: bool = True,
+        allow_90_flip: bool = True,
+        use_verifier: bool = True,
+        verifier_ref_loader: Callable[[Any], Any] | dict[str, Any] | None = None,
         include_pocket: bool | None = None,
         quality_metrics: dict[str, Any] | None = None,
         ring_crop: Image.Image | None = None,
     ) -> dict[str, Any]:
-        """Identify a single straightened ~245x342 card crop, matching CONTRACTS.md + V2 quality/TTA."""
+        """Identify a single straightened ~245x342 card crop (V3: multi-domain + 90/180/270 + Top-5 verifier)."""
         k = int(top_k or self.config["retrieval"]["defaultTopK"])
         exclude_pocket = (
             (not include_pocket)
@@ -789,6 +852,7 @@ class CardRecognizer:
         )
         v2 = self.config.get("v2", {})
 
+        winning_crop: Image.Image = crop_pil
         res = self._rank_once(
             crop_pil,
             top_k=k,
@@ -797,6 +861,7 @@ class CardRecognizer:
             exclude_pocket=exclude_pocket,
             quality_metrics=quality_metrics,
         )
+        best_z_0_180 = float(res["candidates"][0]["signals"].get("zVisual", 0.0)) if res["candidates"] else 0.0
 
         # Optional ring_crop fallback check when quad was blurry or borderline
         alt_ring = ring_crop
@@ -830,6 +895,8 @@ class CardRecognizer:
                     if z_ring >= z_orig + ring_margin or ring_unlocked_ocr:
                         self._merge_timings(res, res_ring)
                         res = res_ring
+                        winning_crop = alt_ring
+                        best_z_0_180 = max(best_z_0_180, z_ring)
                     else:
                         self._merge_timings(res_ring, res)
 
@@ -859,9 +926,9 @@ class CardRecognizer:
                 and float(sig0.get("zVisual", 0.0)) < tie_max_z
             )
             if orig_inv_cue or low_conf_no_ocr or symmetric_tie_no_ocr:
-                flipped = crop_pil.rotate(180)
-                if hasattr(crop_pil, "info") and isinstance(crop_pil.info.get("ocr_crop"), Image.Image):
-                    flipped.info["ocr_crop"] = crop_pil.info["ocr_crop"].rotate(180)
+                flipped = winning_crop.rotate(180)
+                if hasattr(winning_crop, "info") and isinstance(winning_crop.info.get("ocr_crop"), Image.Image):
+                    flipped.info["ocr_crop"] = winning_crop.info["ocr_crop"].rotate(180)
                 res_flip = self._rank_once(
                     flipped,
                     top_k=k,
@@ -872,6 +939,7 @@ class CardRecognizer:
                 if res_flip["candidates"]:
                     f0 = res_flip["candidates"][0]
                     orig0 = res["candidates"][0]
+                    best_z_0_180 = max(best_z_0_180, float(f0["signals"].get("zVisual", 0.0)))
                     flip_inv_cue = has_upside_down_cue(res_flip["ocr"]["rawSerial"]) and not res_flip["ocr"]["rawName"]
                     orient_orig = 0.80 * orig0["signals"]["visual"] + 0.20 * orig0["signals"]["phash"]
                     orient_flip = 0.80 * f0["signals"]["visual"] + 0.20 * f0["signals"]["phash"]
@@ -890,8 +958,145 @@ class CardRecognizer:
                     )
                     if strong_orient_win or (unlocked_ocr and not flip_inv_cue):
                         self._merge_timings(res, res_flip)
-                        return res_flip
+                        res = res_flip
+                        winning_crop = flipped
+                    else:
+                        self._merge_timings(res_flip, res)
 
+        # Selective 90°/270° orientation rescue (only when low-confidence AND no OCR name/serial)
+        if allow_90_flip and not force_phash_only and res["candidates"]:
+            sig0 = res["candidates"][0]["signals"]
+            ret_cfg = self.config["retrieval"]
+            max_z_90 = float(ret_cfg.get("try90FlipMaxZ", 4.2))
+            max_ocr_name_90 = float(ret_cfg.get("try90FlipMaxOcrName", 0.35))
+            win_margin_90 = float(ret_cfg.get("try90FlipWinMarginZ", 0.80))
+            if (
+                best_z_0_180 < max_z_90
+                and sig0["ocrSerial"] == 0.0
+                and sig0["ocrName"] < max_ocr_name_90
+            ):
+                best_side_res: dict[str, Any] | None = None
+                best_side_crop: Image.Image | None = None
+                best_side_z = -1e9
+                for deg in (90, 270):
+                    rot_crop = winning_crop.rotate(deg, expand=True)
+                    if hasattr(winning_crop, "info") and isinstance(winning_crop.info.get("ocr_crop"), Image.Image):
+                        rot_crop.info["ocr_crop"] = winning_crop.info["ocr_crop"].rotate(deg, expand=True)
+                    res_rot = self._rank_once(
+                        rot_crop,
+                        top_k=k,
+                        use_ocr=use_ocr,
+                        force_phash_only=force_phash_only,
+                        exclude_pocket=exclude_pocket,
+                    )
+                    self._merge_timings(res_rot, res)
+                    if res_rot["candidates"]:
+                        z_r = float(res_rot["candidates"][0]["signals"].get("zVisual", 0.0))
+                        if z_r > best_side_z:
+                            best_side_z = z_r
+                            best_side_res = res_rot
+                            best_side_crop = rot_crop
+                if best_side_res is not None and best_side_crop is not None and best_side_z >= best_z_0_180 + win_margin_90:
+                    best_side_res["timingsMs"] = dict(res["timingsMs"])
+                    res = best_side_res
+                    winning_crop = best_side_crop
+
+        # CardCorpus-inspired glare-masked Top-5 visual verifier (smart-gated, zero-cost on easy/high-SNR/OCR wins)
+        ver_cfg = self.config.get("verifier", {})
+        ver_enabled = bool(ver_cfg.get("enabled", True)) and bool(use_verifier)
+        ver_weight = float(ver_cfg.get("weight", 0.24))
+        ver_max_prints = max(2, int(ver_cfg.get("maxPrints", 5)))
+        ver_max_vis = float(ver_cfg.get("maxVisualToRun", 0.78))
+        ver_gap = float(ver_cfg.get("triggerScoreGap", 0.10))
+        ver_vis_below = float(ver_cfg.get("triggerVisualBelow", 0.72))
+        ver_clear_ocr1 = float(ver_cfg.get("clearOcrSerialTop1", 0.95))
+        ver_clear_ocr2 = float(ver_cfg.get("clearOcrSerialTop2Below", 0.50))
+        ver_min_ok = max(2, int(ver_cfg.get("minOkCandidates", 2)))
+
+        verifier_meta: dict[str, Any] = {"ran": False, "weight": 0.0, "countOk": 0}
+        cands = res.get("candidates") or []
+        if ver_enabled and not force_phash_only and len(cands) >= 2 and ver_weight > 0.0:
+            c0 = cands[0]
+            c1 = cands[1]
+            vis0 = float(c0["signals"].get("visual", 0.0))
+            clear_ocr_win = (
+                float(c0["signals"].get("ocrSerial", 0.0)) >= ver_clear_ocr1
+                and float(c1["signals"].get("ocrSerial", 0.0)) < ver_clear_ocr2
+            )
+            should_verify = (
+                (not clear_ocr_win)
+                and (vis0 < ver_max_vis)
+                and (
+                    ((float(c0["score"]) - float(c1["score"])) <= ver_gap)
+                    or bool(res.get("lookAlikeWarning"))
+                    or (vis0 < ver_vis_below)
+                )
+            )
+            if should_verify:
+                t_ver0 = time.perf_counter()
+                win_rgb = winning_crop.convert("RGB")
+                if win_rgb.size != (CANONICAL_W, CANONICAL_H):
+                    win_canon = win_rgb.resize((CANONICAL_W, CANONICAL_H), Image.Resampling.BICUBIC)
+                else:
+                    win_canon = win_rgb
+                ver_targets = cands[:ver_max_prints]
+                try:
+                    ver_results = verify_candidates(
+                        win_canon,
+                        ver_targets,
+                        ref_loader=verifier_ref_loader,
+                        config={"maxPrints": ver_max_prints},
+                    )
+                except Exception:
+                    ver_results = []
+                ver_ms = (time.perf_counter() - t_ver0) * 1000.0
+                res["timingsMs"]["verify"] = round(ver_ms, 2)
+                res["timingsMs"]["total"] = round(float(res["timingsMs"].get("total", 0.0)) + ver_ms, 2)
+
+                count_ok = sum(1 for v in ver_results if v.get("ok"))
+                verifier_meta = {"ran": True, "weight": 0.0, "countOk": count_ok}
+
+                if count_ok >= ver_min_ok:
+                    ver_by_id = {v["id"]: v for v in ver_results}
+                    if ver_by_id.get(c0["id"], {}).get("ok") and ver_by_id.get(c1["id"], {}).get("ok"):
+                        old_top1_id = c0["id"]
+                        ok_scores = [float(v["score"]) for v in ver_results if v.get("ok")]
+                        mean_ok = sum(ok_scores) / len(ok_scores)
+                        for c in ver_targets:
+                            vr = ver_by_id.get(c["id"])
+                            if vr and vr.get("ok"):
+                                v_sc = float(vr["score"])
+                                c["signals"]["verifier"] = round(v_sc, 5)
+                                c["score"] = round((1.0 - ver_weight) * float(c["score"]) + ver_weight * v_sc, 5)
+                            elif vr is not None:
+                                c["score"] = round((1.0 - ver_weight) * float(c["score"]) + ver_weight * mean_ok, 5)
+
+                        ver_targets.sort(key=lambda x: x["score"], reverse=True)
+                        res["candidates"] = ver_targets + cands[ver_max_prints:]
+                        verifier_meta["weight"] = ver_weight
+
+                        new_c0 = res["candidates"][0]
+                        if new_c0["id"] != old_top1_id:
+                            was_warned = bool(res.get("lookAlikeWarning"))
+                            la_warn, la_reason = self._compute_look_alike(
+                                res["candidates"],
+                                res.get("ocr") or {},
+                                force_phash_only=force_phash_only,
+                            )
+                            if la_warn:
+                                res["lookAlikeWarning"] = True
+                                res["lookAlikeReason"] = la_reason
+                            elif was_warned:
+                                new_c1 = res["candidates"][1]
+                                res["lookAlikeWarning"] = True
+                                res["lookAlikeReason"] = (
+                                    f"Close candidates refined by visual verifier "
+                                    f"({new_c0['name']} {new_c0['setName']} #{new_c0['localId']} vs "
+                                    f"{new_c1['name']} {new_c1['setName']} #{new_c1['localId']}). "
+                                    f"Verify set symbol & card number."
+                                )
+
+        res["verifier"] = verifier_meta
         return res
 
     def search_catalog(self, query: str, limit: int = 20, include_pocket: bool = False) -> list[dict[str, Any]]:
@@ -960,6 +1165,7 @@ def identify_card(
     top_k: int = 5,
     use_ocr: bool = True,
     force_phash_only: bool = False,
+    use_verifier: bool = True,
     include_pocket: bool | None = None,
     quality_metrics: dict[str, Any] | None = None,
     ring_crop: Image.Image | None = None,
@@ -969,6 +1175,7 @@ def identify_card(
         top_k=top_k,
         use_ocr=use_ocr,
         force_phash_only=force_phash_only,
+        use_verifier=use_verifier,
         include_pocket=include_pocket,
         quality_metrics=quality_metrics,
         ring_crop=ring_crop,

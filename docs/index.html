@@ -175,16 +175,29 @@
                     </label>
                   </div>
                 </div>
+
+                <!-- Hardware Optical/Digital Zoom Controls (unhidden automatically when supported) -->
+                <div class="camera-zoom-wrap" id="cameraZoomWrap" hidden>
+                  <div class="camera-toolbar" style="padding:8px 14px;gap:10px;">
+                    <label for="cameraZoomSlider" class="muted-note" style="margin:0;white-space:nowrap;">Zoom</label>
+                    <input type="range" id="cameraZoomSlider" min="1" max="1" step="0.1" value="1" aria-label="Camera zoom" style="flex:1;min-width:0;" />
+                    <span id="cameraZoomValue" class="muted-note" style="margin:0;min-width:3.2ch;text-align:right;">1.0×</span>
+                  </div>
+                </div>
               </div>
 
               <!-- Compact Batch Upload / Drag-Drop / Paste Strip -->
               <div class="upload-strip" id="dropZone">
                 <input type="file" id="batchFileInput" accept="image/*" multiple hidden />
+                <input type="file" id="nativeHdCameraInput" accept="image/*" capture="environment" hidden />
                 <div class="upload-strip-info">
                   <strong>Batch Upload / Drop / Paste</strong>
                   <span>Single cards or multi-card binder pages · Ctrl+V supported</span>
                 </div>
                 <div class="upload-strip-actions">
+                  <button class="btn btn-secondary btn-sm" id="nativeHdCameraBtn" type="button" title="Take full-resolution still with native camera">
+                    HD Photo
+                  </button>
                   <button class="btn btn-secondary btn-sm" id="uploadTriggerBtn" type="button">
                     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     Select Images

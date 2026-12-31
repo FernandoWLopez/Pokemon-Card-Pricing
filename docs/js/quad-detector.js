@@ -22,6 +22,7 @@ import { measureImageQuality } from './image-enhance.js';
 export const CANONICAL_W = 245;
 export const CANONICAL_H = 342;
 const CARD_ASPECT = CANONICAL_W / CANONICAL_H;
+const OCR_HI_RES_MIN_WIDTH = 260;
 
 const COARSE_WORK_MAX_SIDE = 160;
 const RING_TRUST_TRIM_FRAC = 0.08;
@@ -793,7 +794,7 @@ function maybeExtractSlabInnerQuad(srcCanvas, quadOrig, warpedCanvas) {
   const hEst = 0.5 * (dist(quadOrig[0], quadOrig[3]) + dist(quadOrig[1], quadOrig[2]));
   if (hEst < 40) return { quad: quadOrig, canvas: warpedCanvas };
   const aspect = wEst / hEst;
-  if (aspect < 0.50 || aspect > 0.71) return { quad: quadOrig, canvas: warpedCanvas };
+  if (aspect < 0.50 || aspect > 0.69) return { quad: quadOrig, canvas: warpedCanvas };
 
   const W = warpedCanvas.width;
   const H = warpedCanvas.height;
@@ -912,6 +913,25 @@ function maybeExtractSlabInnerQuad(srcCanvas, quadOrig, warpedCanvas) {
     v0 = 0.26 * H; v1 = 0.925 * H;
   }
 
+  // Aspect sanity: prevent outer slab acrylic bevel from inflating inner card width (>0.78 aspect)
+  let innerWOrig = (u1 - u0) * (wEst / W);
+  const innerHOrig = (v1 - v0) * (hEst / H);
+  if (innerHOrig > 1e-6 && innerWOrig / innerHOrig > 0.78) {
+    const u0In = argmaxRange(gx, Math.floor(0.09 * W), Math.floor(0.18 * W), 8, 0.115 * W);
+    const u1In = argmaxRange(gx, Math.floor(0.82 * W), Math.floor(0.91 * W), 8, 0.885 * W);
+    if (u1In - u0In >= 0.65 * W) {
+      u0 = u0In;
+      u1 = u1In;
+    }
+    innerWOrig = (u1 - u0) * (wEst / W);
+    if (innerWOrig / innerHOrig > 0.78) {
+      const targetUSpan = (innerHOrig * CARD_ASPECT) * (W / Math.max(wEst, 1e-6));
+      const uMid = 0.5 * (u0 + u1);
+      u0 = Math.max(0.05 * W, uMid - 0.5 * targetUSpan);
+      u1 = Math.min(0.95 * W, uMid + 0.5 * targetUSpan);
+    }
+  }
+
   const coeffs = solvePerspectiveCoeffs(quadOrig, W, H);
   if (!coeffs) return { quad: quadOrig, canvas: warpedCanvas };
   const innerQuad = [
@@ -939,7 +959,8 @@ function isTightCardScan(rgba, grad, w, h, origRatio, medR, medG, medB) {
   };
   const topMed = edgeMed(0, 0, w, 4);
   const botMed = edgeMed(0, Math.max(0, h - 4), w, h);
-  if (Math.hypot(topMed[0] - botMed[0], topMed[1] - botMed[1], topMed[2] - botMed[2]) > 58) {
+  const tbDiff = Math.hypot(topMed[0] - botMed[0], topMed[1] - botMed[1], topMed[2] - botMed[2]);
+  if (tbDiff > 75) {
     return false;
   }
   const yOut0 = Math.max(2, Math.floor(0.07 * h)), yOut1 = Math.min(h - 2, Math.floor(0.93 * h));
@@ -968,6 +989,9 @@ function isTightCardScan(rgba, grad, w, h, origRatio, medR, medG, medB) {
   const stdG = Math.sqrt(Math.max(0, sumG2 / cnt - (sumG / cnt) ** 2));
   const stdB = Math.sqrt(Math.max(0, sumB2 / cnt - (sumB / cnt) ** 2));
   const ringStd = (stdR + stdG + stdB) / 3;
+  if (tbDiff > 58) {
+    return ringGrad >= 18 && ringDist >= 65 && ringStd >= 38;
+  }
   return ringGrad >= 11 && ringDist >= 32 && ringStd >= 28;
 }
 
@@ -1177,7 +1201,7 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
   masks.push(erode3(locPure, workW, workH));
   masks.push(erode3(locCombo, workW, workH));
 
-  const minAreaFrac = (isCoarse && assumeSingleCard) ? 0.045 : (assumeSingleCard ? 0.020 : 0.018);
+  const minAreaFrac = assumeSingleCard ? 0.045 : 0.018;
   const minAreaPx = Math.max(isCoarse ? 70 : 200, Math.floor(workArea * minAreaFrac));
   const minW = isCoarse ? 10 : 16;
   const minH = isCoarse ? 14 : 22;
@@ -1287,7 +1311,7 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
       }
 
       if (score >= 0.46) {
-        candidates.push({ score, quad: ordered, areaFrac });
+        candidates.push({ score, quad: ordered, areaFrac, wasRotated });
       }
     }
   }
@@ -1308,6 +1332,15 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
     for (let k = 0; k < kept.length; k++) {
       const existing = kept[k];
       const iou = quadBBoxIoU(cand.quad, existing.quad);
+      const candPolyArea = polygonArea(cand.quad);
+      const existPolyArea = polygonArea(existing.quad);
+      const perpOuterUpgrade =
+        assumeSingleCard &&
+        !ringAligned &&
+        cand.wasRotated !== existing.wasRotated &&
+        cand.score >= 0.62 &&
+        candPolyArea / workArea <= 0.78 &&
+        candPolyArea >= existPolyArea * 1.65;
       const countOtherOverlaps = () => {
         let c = 0;
         for (let j = 0; j < kept.length; j++) {
@@ -1316,7 +1349,10 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
         return c;
       };
       if (iou > 0.40) {
-        if (cand.areaFrac > existing.areaFrac * 1.55 && cand.score >= existing.score - 0.12 && countOtherOverlaps() === 0) {
+        if (
+          ((cand.areaFrac > existing.areaFrac * 1.55 && cand.score >= existing.score - 0.12) || perpOuterUpgrade) &&
+          countOtherOverlaps() === 0
+        ) {
           kept[k] = cand;
         }
         dup = true;
@@ -1326,13 +1362,43 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
         dup = true;
         break;
       }
-      if (quadCenterInside(existing.quad, cand.quad) && existing.areaFrac < cand.areaFrac * 0.65 && cand.score >= existing.score - 0.12) {
+      if (
+        quadCenterInside(existing.quad, cand.quad) &&
+        ((existing.areaFrac < cand.areaFrac * 0.65 && cand.score >= existing.score - 0.12) || perpOuterUpgrade)
+      ) {
         if (countOtherOverlaps() === 0) kept[k] = cand;
         dup = true;
         break;
       }
     }
     if (!dup) kept.push(cand);
+  }
+
+  // Single-card perpendicular inner-box containment promotion (mirrors ml/quad_detector.py verbatim)
+  if (assumeSingleCard && !ringAligned && kept.length >= 2) {
+    const k0 = kept[0];
+    const paf0 = polygonArea(k0.quad) / workArea;
+    let bestOuterIdx = -1;
+    let bestOuterScore = -1;
+    for (let i = 1; i < kept.length; i++) {
+      const kk = kept[i];
+      const pafk = polygonArea(kk.quad) / workArea;
+      if (
+        kk.wasRotated !== k0.wasRotated &&
+        kk.score >= 0.62 &&
+        pafk >= paf0 * 1.65 &&
+        pafk <= 0.78 &&
+        quadCenterInside(k0.quad, kk.quad) &&
+        kk.score > bestOuterScore
+      ) {
+        bestOuterScore = kk.score;
+        bestOuterIdx = i;
+      }
+    }
+    if (bestOuterIdx > 0) {
+      const [promoted] = kept.splice(bestOuterIdx, 1);
+      kept.unshift(promoted);
+    }
   }
 
   if (!assumeSingleCard && kept.length >= 3) {
@@ -1372,6 +1438,7 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
     score: item.score,
     areaFrac: item.areaFrac,
     source: sourceTag,
+    wasRotated: Boolean(item.wasRotated),
     quad: item.quad.map(([x, y]) => [
       Math.max(0, Math.min(origW, x * sx)),
       Math.max(0, Math.min(origH, y * sy)),
@@ -1381,7 +1448,7 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
   return { keptWork: kept, keptOrig, tightScan, workW, workH, grad, chroma };
 }
 
-function selectMultiscaleKept(normalKept, coarseKept, origW, origH, assumeSingleCard, quality) {
+function selectMultiscaleKept(normalKept, coarseKept, origW, origH, assumeSingleCard, quality, ringAligned = false) {
   if (!normalKept.length) return coarseKept;
   if (!coarseKept.length) return normalKept;
 
@@ -1398,6 +1465,23 @@ function selectMultiscaleKept(normalKept, coarseKept, origW, origH, assumeSingle
 
   if (n.score < 0.55 && c.score >= 0.46) return coarseKept;
 
+  if (!ringAligned) {
+    const origArea = Math.max(1, origW * origH);
+    const nPaf = polygonArea(n.quad) / origArea;
+    for (const item of coarseKept) {
+      const cPaf = polygonArea(item.quad) / origArea;
+      if (
+        Boolean(item.wasRotated) !== Boolean(n.wasRotated) &&
+        item.score >= 0.64 &&
+        cPaf >= nPaf * 1.70 &&
+        cPaf <= 0.78 &&
+        quadCenterInside(n.quad, item.quad)
+      ) {
+        return [item];
+      }
+    }
+  }
+
   if (quality.isBlurry) {
     const cMetrics = quadMetricsOrig(c.quad, origW, origH);
     if (n.areaFrac < 0.14 && c.areaFrac >= 0.16 && c.score >= 0.55) return coarseKept;
@@ -1413,6 +1497,10 @@ function selectMultiscaleKept(normalKept, coarseKept, origW, origH, assumeSingle
   }
 
   return normalKept;
+}
+
+function quadAvgWidth(q) {
+  return 0.5 * (dist(q[0], q[1]) + dist(q[3], q[2]));
 }
 
 /**
@@ -1456,7 +1544,7 @@ export async function detectCardsInCanvas(source, options = {}) {
     cctx.imageSmoothingEnabled = true;
     cctx.imageSmoothingQuality = 'high';
     cctx.drawImage(srcCanvas, 0, 0, CANONICAL_W, CANONICAL_H);
-    if (origW >= 320) {
+    if (origW >= OCR_HI_RES_MIN_WIDTH) {
       const hiCanvas = document.createElement('canvas');
       hiCanvas.width = CANONICAL_W * 2;
       hiCanvas.height = CANONICAL_H * 2;
@@ -1469,7 +1557,7 @@ export async function detectCardsInCanvas(source, options = {}) {
     return [{
       quad: fullQuad,
       cropCanvas,
-      previewDataUrl: cropCanvas.toDataURL('image/jpeg', 0.85),
+      previewDataUrl: (cropCanvas._ocrCanvas || cropCanvas).toDataURL('image/jpeg', 0.90),
       confidence: conf,
       source: 'tight-scan',
     }];
@@ -1482,23 +1570,44 @@ export async function detectCardsInCanvas(source, options = {}) {
       return makeFullFrameResult(0.92);
     }
     const [bx1, by1, bx2, by2] = quadBBox(keptW[0].quad);
+    const sc0 = keptW[0].score;
     const a0 = keptW[0].areaFrac;
-    const w0 = (bx2 - bx1) / workW;
-    const h0 = (by2 - by1) / workH;
+    const rot0 = Boolean(keptW[0].wasRotated);
+    const pxW0 = bx2 - bx1;
+    const pxH0 = by2 - by1;
+    const w0 = pxW0 / workW;
+    const h0 = pxH0 / workH;
     const cx0 = (bx1 + bx2) * 0.5 / workW;
     const cy0 = (by1 + by2) * 0.5 / workH;
     if (a0 < 0.55 && cx0 >= 0.34 && cx0 <= 0.66 && cy0 <= 0.45 && w0 >= 0.64) {
       return makeFullFrameResult(0.90);
     }
-    if (keptW.length === 1 && (a0 < 0.22 || (a0 < 0.45 && cx0 >= 0.34 && cx0 <= 0.66 && cy0 >= 0.16 && cy0 <= 0.58 && w0 > h0))) {
+    const isStrongPortraitCard =
+      a0 >= 0.08 &&
+      sc0 >= 0.95 &&
+      !rot0 &&
+      pxH0 > pxW0 * 1.15 &&
+      cx0 >= 0.34 &&
+      cx0 <= 0.66;
+    if (
+      keptW.length === 1 &&
+      !isStrongPortraitCard &&
+      (a0 < 0.22 || (a0 < 0.45 && cx0 >= 0.34 && cx0 <= 0.66 && cy0 >= 0.16 && cy0 <= 0.58 && w0 > h0))
+    ) {
       return makeFullFrameResult(0.88);
     }
   }
 
-  // Pass 2: Coarse Pyramid Pass (160px, relaxed edgeSup=0.18) ONLY when blurry or normal pass weak/empty
+  // Pass 2: Coarse Pyramid Pass (160px, relaxed edgeSup=0.18) when blurry, weak/empty, or suspicious inner box
   const normalKept = normalPass.keptOrig;
   const normalTopConf = normalKept.length > 0 ? normalKept[0].score : 0;
-  const needCoarse = Boolean(quality.isBlurry) || normalKept.length === 0 || normalTopConf < 0.55;
+  let suspiciousInner = false;
+  if (assumeSingleCard && !ringAligned && normalKept.length > 0) {
+    const nPaf = polygonArea(normalKept[0].quad) / Math.max(1, origW * origH);
+    const nRot = Boolean(normalKept[0].wasRotated);
+    suspiciousInner = nPaf < 0.22 || (nRot && nPaf < 0.36);
+  }
+  const needCoarse = Boolean(quality.isBlurry) || normalKept.length === 0 || normalTopConf < 0.55 || suspiciousInner;
 
   let kept;
   if (needCoarse) {
@@ -1513,7 +1622,7 @@ export async function detectCardsInCanvas(source, options = {}) {
       true,
       ringAligned
     );
-    kept = selectMultiscaleKept(normalKept, coarsePass.keptOrig, origW, origH, assumeSingleCard, quality);
+    kept = selectMultiscaleKept(normalKept, coarsePass.keptOrig, origW, origH, assumeSingleCard, quality, ringAligned);
   } else {
     kept = normalKept;
   }
@@ -1522,10 +1631,6 @@ export async function detectCardsInCanvas(source, options = {}) {
   if (ringAligned) {
     const ringQuad = buildRingTrustQuad(origW, origH);
     const ringQuadRounded = ringQuad.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
-    const ringCanvas = warpCardQuad(srcCanvas, ringQuad, CANONICAL_W, CANONICAL_H);
-    if (dist(ringQuad[0], ringQuad[1]) >= 300) {
-      ringCanvas._ocrCanvas = warpCardQuad(srcCanvas, ringQuad, CANONICAL_W * 2, CANONICAL_H * 2);
-    }
 
     let accepted = null;
     for (const item of kept) {
@@ -1543,10 +1648,14 @@ export async function detectCardsInCanvas(source, options = {}) {
     }
 
     if (!accepted) {
+      const ringCanvas = warpCardQuad(srcCanvas, ringQuad, CANONICAL_W, CANONICAL_H);
+      if (quadAvgWidth(ringQuad) >= OCR_HI_RES_MIN_WIDTH) {
+        ringCanvas._ocrCanvas = warpCardQuad(srcCanvas, ringQuad, CANONICAL_W * 2, CANONICAL_H * 2);
+      }
       return [{
         quad: ringQuadRounded,
         cropCanvas: ringCanvas,
-        previewDataUrl: ringCanvas.toDataURL('image/jpeg', 0.85),
+        previewDataUrl: (ringCanvas._ocrCanvas || ringCanvas).toDataURL('image/jpeg', 0.90),
         confidence: RING_TRUST_FALLBACK_CONF,
         source: 'ring-trust',
       }];
@@ -1555,18 +1664,22 @@ export async function detectCardsInCanvas(source, options = {}) {
     const rawCrop = warpCardQuad(srcCanvas, accepted.quad, CANONICAL_W, CANONICAL_H);
     const { quad: qFinal, canvas: cropCanvas } = maybeExtractSlabInnerQuad(srcCanvas, accepted.quad, rawCrop);
     const qRounded = qFinal.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
-    if (dist(qFinal[0], qFinal[1]) >= 300) {
+    if (quadAvgWidth(qFinal) >= OCR_HI_RES_MIN_WIDTH) {
       cropCanvas._ocrCanvas = warpCardQuad(srcCanvas, qFinal, CANONICAL_W * 2, CANONICAL_H * 2);
     }
     const confVal = Math.round(Math.min(0.99, accepted.score) * 1000) / 1000;
     const outObj = {
       quad: qRounded,
       cropCanvas,
-      previewDataUrl: cropCanvas.toDataURL('image/jpeg', 0.85),
+      previewDataUrl: (cropCanvas._ocrCanvas || cropCanvas).toDataURL('image/jpeg', 0.90),
       confidence: confVal,
       source: accepted.source,
     };
     if (confVal < RING_ALT_CROP_CONF_THRESHOLD) {
+      const ringCanvas = warpCardQuad(srcCanvas, ringQuad, CANONICAL_W, CANONICAL_H);
+      if (quadAvgWidth(ringQuad) >= OCR_HI_RES_MIN_WIDTH) {
+        ringCanvas._ocrCanvas = warpCardQuad(srcCanvas, ringQuad, CANONICAL_W * 2, CANONICAL_H * 2);
+      }
       outObj._ringCrop = ringCanvas;
     }
     return [outObj];
@@ -1593,13 +1706,13 @@ export async function detectCardsInCanvas(source, options = {}) {
       const rawCrop = warpCardQuad(srcCanvas, item.quad, CANONICAL_W, CANONICAL_H);
       const { quad: qFinal, canvas: cropCanvas } = maybeExtractSlabInnerQuad(srcCanvas, item.quad, rawCrop);
       const qRounded = qFinal.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
-      if (dist(qFinal[0], qFinal[1]) >= 300) {
+      if (quadAvgWidth(qFinal) >= OCR_HI_RES_MIN_WIDTH) {
         cropCanvas._ocrCanvas = warpCardQuad(srcCanvas, qFinal, CANONICAL_W * 2, CANONICAL_H * 2);
       }
       return {
         quad: qRounded,
         cropCanvas,
-        previewDataUrl: cropCanvas.toDataURL('image/jpeg', 0.85),
+        previewDataUrl: (cropCanvas._ocrCanvas || cropCanvas).toDataURL('image/jpeg', 0.90),
         confidence: Math.round(Math.min(0.99, item.score) * 1000) / 1000,
         source: item.source,
       };
@@ -1610,13 +1723,13 @@ export async function detectCardsInCanvas(source, options = {}) {
   const fb = smartFallbackQuad(origW, origH, normalPass.grad, normalPass.chroma, normalPass.workW, normalPass.workH);
   const fbQuad = fb.quad.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
   const fbCanvas = warpCardQuad(srcCanvas, fbQuad, CANONICAL_W, CANONICAL_H);
-  if (dist(fbQuad[0], fbQuad[1]) >= 300) {
+  if (quadAvgWidth(fbQuad) >= OCR_HI_RES_MIN_WIDTH) {
     fbCanvas._ocrCanvas = warpCardQuad(srcCanvas, fbQuad, CANONICAL_W * 2, CANONICAL_H * 2);
   }
   return [{
     quad: fbQuad,
     cropCanvas: fbCanvas,
-    previewDataUrl: fbCanvas.toDataURL('image/jpeg', 0.85),
+    previewDataUrl: (fbCanvas._ocrCanvas || fbCanvas).toDataURL('image/jpeg', 0.90),
     confidence: fb.confidence,
     source: 'fallback',
   }];

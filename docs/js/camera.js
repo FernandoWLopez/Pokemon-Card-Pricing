@@ -6,8 +6,11 @@
  *  - Ring-edge contrast (card alignment presence check)
  *  - Glare ratio (overexposed specular highlight warning)
  *
- * Captures via Lucky-Imaging Burst (8 frames over ~500ms), selecting the single sharpest,
- * lowest-glare frame, and safely requests continuous autofocus/exposure/white-balance.
+ * V3 Hardware Capture Pipeline:
+ *  - 4K -> 1080p -> unconstrained stream cascade + continuous AF/AE/AWB controls
+ *  - Hardware optical/digital zoom detection & user-controlled clamping via getZoomCapabilities() / setZoom()
+ *  - Path 1: Full-sensor still capture via ImageCapture.takePhoto() with exact 2.5:3.5 ring FOV mapping
+ *  - Path 2: Deterministic 8-frame Lucky-Imaging burst + top-4 sub-pixel stacking via image-enhance.js fuseBurstFrames()
  */
 
 const SAMPLE_W = 160;
@@ -15,12 +18,30 @@ const SAMPLE_H = 224; // exact 2.5:3.5 ratio (160 / 224 = 0.7143)
 const SAMPLE_INTERVAL_MS = 200; // ~5 Hz
 const AUTO_CAPTURE_STREAK = 3; // ~600ms steady lock
 const AUTO_CAPTURE_COOLDOWN_MS = 2500;
-const MAX_UPLOAD_LONG_EDGE = 1800;
+const MAX_UPLOAD_LONG_EDGE = 2400;
 const BURST_FRAME_COUNT = 8;
-const BURST_DURATION_MS = 490;
+const BURST_DURATION_MS = 500;
+const BURST_TOP_STACK_COUNT = 4;
+const STILL_CAPTURE_TIMEOUT_MS = 2500;
 const BLUR_SHARPNESS_HARD_MIN = 55;
 const BLUR_SHARPNESS_SOFT_MIN = 80;
 const BLUR_TENENGRAD_SOFT_MIN = 220;
+
+function defaultZoomCapabilities() {
+  return { supported: false, min: 1, max: 1, step: 0.1, current: 1 };
+}
+
+function withTimeout(promise, ms, label = 'operation') {
+  let timerId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = window.setTimeout(() => {
+      reject(new Error(`${label} timed out after ${ms}ms`));
+    }, ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timerId !== null) window.clearTimeout(timerId);
+  });
+}
 
 export class GreenRingCamera {
   /**
@@ -52,6 +73,7 @@ export class GreenRingCamera {
     this.facingMode = 'environment';
     this.torchOn = false;
     this.torchSupported = false;
+    this.zoomCaps = defaultZoomCapabilities();
     this.autoCapture = false;
     this.active = false;
     this.qualityState = 'idle'; // 'idle' | 'searching' | 'aligning' | 'locked' | 'glare' | 'blurry' | 'capturing'
@@ -80,29 +102,47 @@ export class GreenRingCamera {
       return false;
     }
 
-    const constraints = {
-      video: {
-        facingMode: { ideal: this.facingMode },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
+    const constraintAttempts = [
+      {
+        video: {
+          facingMode: { ideal: this.facingMode },
+          width: { ideal: 3840 },
+          height: { ideal: 2160 },
+        },
+        audio: false,
       },
-      audio: false,
-    };
+      {
+        video: {
+          facingMode: { ideal: this.facingMode },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+        audio: false,
+      },
+      { video: true, audio: false },
+    ];
 
-    try {
-      this.stream = await navigator.mediaDevices.getUserMedia(constraints);
-    } catch (err) {
-      // Fallback to unconstrained video if exact rear camera fails on desktop
+    let lastErr = null;
+    for (const constraints of constraintAttempts) {
       try {
-        this.stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      } catch (err2) {
-        const msg =
-          err2?.name === 'NotAllowedError'
-            ? 'Camera permission denied. Allow camera access or use Upload / Drag & Drop / Ctrl+V below.'
-            : 'No camera detected on this device. Use Photo Upload, Drag & Drop, or Ctrl+V Paste below.';
-        this._showFallback(msg);
-        return false;
+        this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+          break;
+        }
       }
+    }
+
+    if (!this.stream) {
+      const msg =
+        lastErr?.name === 'NotAllowedError' || lastErr?.name === 'PermissionDeniedError'
+          ? 'Camera permission denied. Allow camera access or use Upload / Drag & Drop / Ctrl+V below.'
+          : 'No camera detected on this device. Use Photo Upload, Drag & Drop, or Ctrl+V Paste below.';
+      this._showFallback(msg);
+      return false;
     }
 
     this.videoEl.setAttribute('playsinline', '');
@@ -121,6 +161,7 @@ export class GreenRingCamera {
     this.torchOn = false;
     await this._applyContinuousControls();
     this._detectTorchSupport();
+    this._detectZoomCapabilities();
     this._hideFallback();
     this.active = true;
     this.lockStreak = 0;
@@ -130,6 +171,56 @@ export class GreenRingCamera {
 
     this.sampleTimer = window.setInterval(() => this._sampleFrame(), SAMPLE_INTERVAL_MS);
     return true;
+  }
+
+  getZoomCapabilities() {
+    return { ...this.zoomCaps };
+  }
+
+  async setZoom(level) {
+    if (
+      !this.active ||
+      !this.track ||
+      !this.zoomCaps?.supported ||
+      typeof this.track.applyConstraints !== 'function'
+    ) {
+      return null;
+    }
+    const num = Number(level);
+    if (!Number.isFinite(num)) return null;
+    const clamped = Math.max(this.zoomCaps.min, Math.min(this.zoomCaps.max, num));
+    try {
+      await this.track.applyConstraints({ advanced: [{ zoom: clamped }] });
+      this.zoomCaps.current = clamped;
+      return clamped;
+    } catch {
+      return null;
+    }
+  }
+
+  _detectZoomCapabilities() {
+    this.zoomCaps = defaultZoomCapabilities();
+    try {
+      const caps = this.track?.getCapabilities?.();
+      const z = caps && typeof caps === 'object' ? caps.zoom : null;
+      if (z && typeof z === 'object') {
+        const min = Number(z.min);
+        const max = Number(z.max);
+        if (Number.isFinite(min) && Number.isFinite(max) && max > min) {
+          const rawStep = Number(z.step);
+          const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : 0.1;
+          const settingsZoom = Number(this.track?.getSettings?.()?.zoom);
+          const defaultZoom = min <= 1 && max >= 1 ? 1 : min;
+          const current = Number.isFinite(settingsZoom)
+            ? Math.max(min, Math.min(max, settingsZoom))
+            : defaultZoom;
+          this.zoomCaps = { supported: true, min, max, step, current };
+        }
+      }
+    } catch {
+      this.zoomCaps = defaultZoomCapabilities();
+    }
+    return this.getZoomCapabilities();
   }
 
   async _applyContinuousControls() {
@@ -176,6 +267,8 @@ export class GreenRingCamera {
     }
     this.active = false;
     this.torchOn = false;
+    this.torchSupported = false;
+    this.zoomCaps = defaultZoomCapabilities();
     this.lockStreak = 0;
     this.blurStreak = 0;
     this._capturingBurst = false;
@@ -206,10 +299,11 @@ export class GreenRingCamera {
   }
 
   /**
-   * Lucky-Imaging Burst Capture (default: 8 frames over ~490ms):
-   * Captures a small buffer of raw 2.5:3.5 ring crops (with ~10% outer margin so
-   * quad-detector can refine corners), scores each by (Laplacian + Tenengrad)
-   * penalized by glareRatio, and emits the single sharpest frame.
+   * V3 Capture Pipeline:
+   *  - Path 1: Hardware full-sensor still via ImageCapture.takePhoto() (when supported & preferStill !== false),
+   *    mapping exact 2.5:3.5 ring FOV from rendered <video> to full sensor resolution (up to 2400px).
+   *  - Path 2: Deterministic 8-frame Lucky-Imaging burst (~500ms) -> keep top 4 sharpest low-glare frames ->
+   *    safe sub-pixel stacking via image-enhance.js fuseBurstFrames() with automatic single-frame fallback.
    */
   async captureFrame(sourceLabel = 'camera-manual', opts = {}) {
     if (!this.active || !this.videoEl || this.videoEl.videoWidth < 32) return null;
@@ -221,12 +315,25 @@ export class GreenRingCamera {
 
     this._capturingBurst = true;
     if (this.shutterBtnEl) this.shutterBtnEl.disabled = true;
-    if (burstCount > 1) {
-      this._setRingState('capturing', 'Picking sharpest frame…');
-    }
 
     const buffer = [];
+    const topEntries = [];
     try {
+      // Path 1: Hardware full-sensor still capture via ImageCapture.takePhoto()
+      const stillCanvas = await this._tryTakePhotoStill(sourceLabel, opts);
+      if (stillCanvas) {
+        return stillCanvas;
+      }
+
+      if (!this.active || !this.videoEl || this.videoEl.videoWidth < 32) {
+        return null;
+      }
+
+      // Path 2: Deterministic 8-Frame Lucky-Imaging Burst + Sub-Pixel Stacking
+      if (burstCount > 1) {
+        this._setRingState('capturing', 'Picking sharpest frames…');
+      }
+
       for (let i = 0; i < burstCount; i++) {
         if (!this.active || !this.videoEl || this.videoEl.readyState < 2 || this.videoEl.videoWidth < 32) {
           break;
@@ -238,6 +345,8 @@ export class GreenRingCamera {
         outCanvas.width = Math.max(120, Math.round(roi.w * scale));
         outCanvas.height = Math.max(168, Math.round(roi.h * scale));
         const ctx = outCanvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(
           this.videoEl,
           roi.x,
@@ -275,55 +384,293 @@ export class GreenRingCamera {
         }
       }
 
-      if (!buffer.length || !this.active) return null;
-
-      let best = buffer[0];
-      for (let i = 1; i < buffer.length; i++) {
-        if (buffer[i].score > best.score) best = buffer[i];
+      if (!buffer.length || !this.active) {
+        for (const entry of buffer) {
+          entry.canvas.width = 0;
+          entry.canvas.height = 0;
+        }
+        buffer.length = 0;
+        return null;
       }
 
-      const bestCanvas = best.canvas;
-      const bestMetrics = {
+      const totalCaptured = buffer.length;
+      buffer.sort((a, b) => b.score - a.score);
+
+      const keepCount = Math.min(BURST_TOP_STACK_COUNT, buffer.length);
+      for (let i = 0; i < keepCount; i++) {
+        topEntries.push(buffer[i]);
+      }
+      // Free bottom frames immediately to keep mobile memory lean
+      for (let i = keepCount; i < buffer.length; i++) {
+        buffer[i].canvas.width = 0;
+        buffer[i].canvas.height = 0;
+      }
+      buffer.length = 0;
+
+      const best = topEntries[0];
+      let resultCanvas = best.canvas;
+      let usedStack = false;
+      let framesUsed = 1;
+      let qualityMetrics = {
         ...best.metrics,
-        burstFrames: buffer.length,
+        burstFrames: totalCaptured,
         burstScore: Math.round(best.score),
+        framesUsed: 1,
       };
 
-      // Release non-winning canvases immediately to keep mobile memory lean
+      if (topEntries.length >= 2) {
+        const fuseFn = await this._loadBurstFuser(opts);
+        if (typeof fuseFn === 'function') {
+          this._setRingState('capturing', 'Stacking sharpest frames…');
+          try {
+            const topCanvases = topEntries.map((e) => e.canvas);
+            const topMetrics = topEntries.map((e) => e.metrics);
+            const stackOpts = { maxOutLong: 1200, maxShiftPx: 10 };
+            const fused =
+              typeof opts.fuseBurstFrames === 'function' && opts.fuseBurstFrames.length === 2
+                ? await fuseFn(topCanvases, stackOpts)
+                : await fuseFn(topCanvases, topMetrics, stackOpts);
+            const fusedCount = Number(fused?.framesUsed ?? 0);
+            if (
+              fused &&
+              fused.canvas &&
+              fused.canvas.width >= 32 &&
+              fused.canvas.height >= 32 &&
+              Number.isFinite(fusedCount) &&
+              fusedCount >= 2
+            ) {
+              resultCanvas = fused.canvas;
+              usedStack = true;
+              framesUsed = fusedCount;
+              const stackedQuality = analyzeCanvasQuality(resultCanvas);
+              qualityMetrics = {
+                ...(stackedQuality || best.metrics),
+                burstFrames: totalCaptured,
+                burstScore: Math.round(best.score),
+                framesUsed,
+                stacked: true,
+              };
+            } else if (fused?.canvas && fused.canvas !== best.canvas) {
+              fused.canvas.width = 0;
+              fused.canvas.height = 0;
+            }
+          } catch {
+            // Fall back cleanly to single sharpest burst frame
+          }
+        }
+      }
+
+      // Release all non-winning canvases immediately
+      for (const entry of topEntries) {
+        if (entry.canvas !== resultCanvas) {
+          entry.canvas.width = 0;
+          entry.canvas.height = 0;
+        }
+      }
+      topEntries.length = 0;
+
+      if (!this.active) {
+        resultCanvas.width = 0;
+        resultCanvas.height = 0;
+        return null;
+      }
+
+      this._triggerShutterFlash();
+      this._vibrate(30);
+
+      if (typeof this.onCapture === 'function') {
+        this.onCapture(resultCanvas, {
+          source: sourceLabel,
+          assumeSingleCard: true,
+          ringAligned: true,
+          qualityMetrics,
+          captureMeta: {
+            method: usedStack ? 'burst-stack' : 'burst-best',
+            framesUsed,
+            burstCaptured: totalCaptured,
+            width: resultCanvas.width,
+            height: resultCanvas.height,
+          },
+        });
+      }
+      return resultCanvas;
+    } finally {
       for (const entry of buffer) {
-        if (entry.canvas !== bestCanvas) {
+        if (entry?.canvas) {
           entry.canvas.width = 0;
           entry.canvas.height = 0;
         }
       }
       buffer.length = 0;
-
-      // Visual shutter flash + subtle mobile haptic
-      this._triggerShutterFlash();
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        try {
-          navigator.vibrate(30);
-        } catch {
-          // ignore
+      for (const entry of topEntries) {
+        if (entry?.canvas) {
+          entry.canvas.width = 0;
+          entry.canvas.height = 0;
         }
       }
-
-      if (typeof this.onCapture === 'function') {
-        this.onCapture(bestCanvas, {
-          source: sourceLabel,
-          assumeSingleCard: true,
-          ringAligned: true,
-          qualityMetrics: bestMetrics,
-        });
-      }
-      return bestCanvas;
-    } finally {
+      topEntries.length = 0;
       this._capturingBurst = false;
       if (this.shutterBtnEl && this.active) {
         this.shutterBtnEl.disabled = false;
       }
       if (this.active) {
         this._setRingState('searching', 'Center card in ring');
+      }
+    }
+  }
+
+  async _tryTakePhotoStill(sourceLabel, opts = {}) {
+    const ImageCaptureCtor =
+      (typeof window !== 'undefined' && window.ImageCapture) ||
+      (typeof globalThis !== 'undefined' && globalThis.ImageCapture) ||
+      null;
+    if (
+      opts.preferStill === false ||
+      typeof ImageCaptureCtor !== 'function' ||
+      !this.track ||
+      this.track.readyState === 'ended'
+    ) {
+      return null;
+    }
+
+    this._setRingState('capturing', 'Snapping HD photo…');
+
+    let decoded = null;
+    try {
+      const ic = new ImageCaptureCtor(this.track);
+      if (!ic || typeof ic.takePhoto !== 'function') return null;
+
+      const timeoutMs = Math.max(500, Number(opts.stillTimeoutMs) || STILL_CAPTURE_TIMEOUT_MS);
+      const blob = await withTimeout(
+        Promise.resolve().then(() => ic.takePhoto()),
+        timeoutMs,
+        'ImageCapture.takePhoto'
+      );
+      if (!blob || !this.active) return null;
+
+      decoded = await this._decodeBlobSource(blob);
+      if (!decoded || decoded.width < 32 || decoded.height < 32 || !this.active) {
+        return null;
+      }
+
+      const stillRoi = this._computeStillRingRect(decoded.width, decoded.height, 0.10);
+      const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(stillRoi.w, stillRoi.h));
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = Math.max(120, Math.round(stillRoi.w * scale));
+      outCanvas.height = Math.max(168, Math.round(stillRoi.h * scale));
+      const ctx = outCanvas.getContext('2d');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(
+        decoded.source,
+        stillRoi.x,
+        stillRoi.y,
+        stillRoi.w,
+        stillRoi.h,
+        0,
+        0,
+        outCanvas.width,
+        outCanvas.height
+      );
+
+      const qualityMetrics = analyzeCanvasQuality(outCanvas);
+      this._triggerShutterFlash();
+      this._vibrate(30);
+
+      if (typeof this.onCapture === 'function') {
+        this.onCapture(outCanvas, {
+          source: 'camera-still-hd',
+          assumeSingleCard: true,
+          ringAligned: true,
+          qualityMetrics,
+          captureMeta: {
+            method: 'takePhoto',
+            width: outCanvas.width,
+            height: outCanvas.height,
+            sensorWidth: decoded.width,
+            sensorHeight: decoded.height,
+            trigger: sourceLabel,
+          },
+        });
+      }
+      return outCanvas;
+    } catch {
+      // Unsupported or failed on this device/browser — fall through silently to burst path
+      return null;
+    } finally {
+      if (decoded && typeof decoded.cleanup === 'function') {
+        try {
+          decoded.cleanup();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  async _decodeBlobSource(blob) {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(blob);
+        if (bitmap && bitmap.width >= 32 && bitmap.height >= 32) {
+          return {
+            source: bitmap,
+            width: bitmap.width,
+            height: bitmap.height,
+            cleanup: () => bitmap.close(),
+          };
+        }
+        if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+      } catch {
+        // Fall through to <img> decoding
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = url;
+      });
+      if (img.naturalWidth < 32 || img.naturalHeight < 32) {
+        URL.revokeObjectURL(url);
+        return null;
+      }
+      return {
+        source: img,
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+        cleanup: () => URL.revokeObjectURL(url),
+      };
+    } catch {
+      URL.revokeObjectURL(url);
+      return null;
+    }
+  }
+
+  async _loadBurstFuser(opts = {}) {
+    if (typeof opts.fuseBurstFrames === 'function') {
+      return opts.fuseBurstFrames;
+    }
+    try {
+      const mod = await import('./image-enhance.js');
+      if (typeof mod?.fuseBurstFrames === 'function') {
+        return mod.fuseBurstFrames;
+      }
+    } catch {
+      // Graceful fallback when fuseBurstFrames is unavailable
+    }
+    return null;
+  }
+
+  _vibrate(ms = 30) {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // ignore
       }
     }
   }
@@ -350,6 +697,7 @@ export class GreenRingCamera {
 
   _showFallback(message) {
     this.active = false;
+    this.zoomCaps = defaultZoomCapabilities();
     if (this.fallbackEl) {
       this.fallbackEl.hidden = false;
       const msgEl = this.fallbackEl.querySelector('[data-camera-fallback-msg]');
@@ -415,6 +763,44 @@ export class GreenRingCamera {
     const w = Math.min(vw - x, ringW + padW * 2);
     const h = Math.min(vh - y, ringH + padH * 2);
 
+    return { x, y, w, h };
+  }
+
+  /**
+   * Maps the rendered 2.5:3.5 alignment ring from live <video> coordinates into
+   * full-sensor still dimensions (accounting for preview-vs-sensor aspect ratio differences
+   * as well as CSS object-fit: cover cropping).
+   */
+  _computeStillRingRect(stillW, stillH, padFraction = 0.10) {
+    const vw = this.videoEl.videoWidth || stillW;
+    const vh = this.videoEl.videoHeight || stillH;
+    const videoRoi = this._computeVideoRingRect(padFraction);
+    const nx = videoRoi.x / vw;
+    const ny = videoRoi.y / vh;
+    const nw = videoRoi.w / vw;
+    const nh = videoRoi.h / vh;
+
+    const videoAspect = vw / vh;
+    const stillAspect = stillW / stillH;
+    let frameW = stillW;
+    let frameH = stillH;
+    let frameX = 0;
+    let frameY = 0;
+
+    if (videoAspect > stillAspect) {
+      // Video preview is wider than full sensor (e.g. 16:9 preview from 4:3 sensor)
+      frameH = stillW / videoAspect;
+      frameY = (stillH - frameH) / 2;
+    } else if (videoAspect < stillAspect) {
+      // Video preview is taller than full sensor
+      frameW = stillH * videoAspect;
+      frameX = (stillW - frameW) / 2;
+    }
+
+    const x = Math.max(0, Math.min(stillW - 1, frameX + nx * frameW));
+    const y = Math.max(0, Math.min(stillH - 1, frameY + ny * frameH));
+    const w = Math.max(1, Math.min(stillW - x, nw * frameW));
+    const h = Math.max(1, Math.min(stillH - y, nh * frameH));
     return { x, y, w, h };
   }
 
@@ -506,7 +892,13 @@ export class GreenRingCamera {
       this.statusPillEl.dataset.ringState = visualState;
     }
     if (typeof this.onStateChange === 'function') {
-      this.onStateChange({ active: this.active, quality: state, message, metrics });
+      this.onStateChange({
+        active: this.active,
+        quality: state,
+        message,
+        metrics,
+        zoom: this.getZoomCapabilities(),
+      });
     }
   }
 }

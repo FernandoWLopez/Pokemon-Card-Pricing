@@ -5,7 +5,7 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v2';
+const CACHE_NAME = 'pokevault-static-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -23,6 +23,7 @@ const CORE_ASSETS = [
   './js/image-enhance.js',
   './js/quad-detector.js',
   './js/ocr-parser.js',
+  './js/card-verifier.js',
   './js/scanner-engine.js',
 ];
 

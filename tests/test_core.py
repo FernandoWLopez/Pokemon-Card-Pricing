@@ -301,10 +301,10 @@ def test_binary_index_manifest_and_decode_parity():
     phash_path = DATA / "phash-index.bin.gz"
     assert all(p.is_file() for p in (meta_path, emb_path, blur_path, spatial_path, phash_path))
 
-    # V2 lean disk guardrail: docs/data/ < 20 MB (actual ~17.79 MB)
+    # V3 lean disk guardrail: docs/data/ <= 19.5 MB (actual ~17.98 MiB / 18.85 MB)
     total_data_bytes = sum(p.stat().st_size for p in DATA.rglob("*") if p.is_file())
-    assert total_data_bytes < 20 * 1024 * 1024, (
-        f"docs/data/ exceeds V2 20 MB guardrail: {total_data_bytes / (1024 * 1024):.2f} MB"
+    assert total_data_bytes <= int(19.5 * 1024 * 1024), (
+        f"docs/data/ exceeds V3 19.5 MiB guardrail: {total_data_bytes / (1024 * 1024):.2f} MiB"
     )
 
     # Meta tuple contract
@@ -340,14 +340,15 @@ def test_v2_adapter_weights_binary_integrity():
     adapter_path = DATA / "adapter-weights.bin.gz"
     assert adapter_path.is_file(), "Missing docs/data/adapter-weights.bin.gz"
     comp_size = adapter_path.stat().st_size
-    assert comp_size < 1024 * 1024, f"Adapter exceeds 1 MB cap: {comp_size} bytes"
+    assert comp_size <= 500 * 1024, f"Adapter exceeds 500 KB cap: {comp_size} bytes"
 
     raw = gzip.decompress(adapter_path.read_bytes())
     assert len(raw) >= 32
     magic, ver, in_dim, rank, out_dim, flags, alpha_s, alpha_b = struct.unpack_from("<IIIIIIff", raw, 0)
     assert magic == 0x41445032, f"Bad adapter magic: {hex(magic)}"
     assert ver == 1, f"Unexpected adapter version: {ver}"
-    assert (in_dim, rank, out_dim) == (768, 128, 384), f"Unexpected dims: {(in_dim, rank, out_dim)}"
+    assert (in_dim, out_dim) == (768, 384), f"Unexpected input/output dims: {(in_dim, out_dim)}"
+    assert rank == 256, f"Expected promoted V3 rank-256 ADP2 adapter, got rank={rank}"
     assert math.isfinite(alpha_s) and math.isfinite(alpha_b) and alpha_s > 0 and alpha_b > 0
 
     off = 32
@@ -421,6 +422,62 @@ def test_v2_zero_leakage_and_git_size_cap():
             continue
         wt_bytes += p.stat().st_size
     assert wt_bytes < 25 * 1024 * 1024, f"Estimated git-tracked repo exceeds 25 MB: {wt_bytes / (1024 * 1024):.2f} MiB"
+
+
+def test_v3_fusion_config_modules_and_zero_leakage():
+    fusion_cfg = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
+    assert fusion_cfg.get("version") == "5.0.0", f"Expected fusion_config v5.0.0, got {fusion_cfg.get('version')}"
+    assert fusion_cfg.get("v2", {}).get("adapterEnabled") is True
+    assert fusion_cfg.get("verifier", {}).get("enabled") is True
+
+    # Required V3 Python & JS verifier exports
+    py_ver = (ROOT / "ml" / "verifier.py").read_text(encoding="utf-8")
+    for sym in ("VERIFIER_CONFIG", "def verify_candidates(", "def clear_verifier_cache("):
+        assert sym in py_ver, f"Missing {sym!r} in ml/verifier.py"
+
+    js_ver = (JS / "card-verifier.js").read_text(encoding="utf-8")
+    for sym in (
+        "export const VERIFIER_CONFIG",
+        "export async function verifyCandidates(",
+        "export function clearVerifierCache(",
+    ):
+        assert sym in js_ver, f"Missing {sym!r} in docs/js/card-verifier.js"
+
+    # Required burst fusion exports
+    py_enh = (ROOT / "ml" / "enhance.py").read_text(encoding="utf-8")
+    assert "def fuse_burst_frames(" in py_enh, "Missing fuse_burst_frames in ml/enhance.py"
+    js_enh = (JS / "image-enhance.js").read_text(encoding="utf-8")
+    assert "export function fuseBurstFrames(" in js_enh, "Missing fuseBurstFrames in docs/js/image-enhance.js"
+
+    # Service worker caches card-verifier.js
+    sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
+    assert "./js/card-verifier.js" in sw_src, "docs/sw.js must precache ./js/card-verifier.js"
+
+    # V3 adapter training zero-leakage verification vs benchmarks/held_out_ids.json (394 IDs)
+    held_out = set(json.loads((ROOT / "benchmarks" / "held_out_ids.json").read_text(encoding="utf-8")))
+    assert len(held_out) == 394, f"Expected 394 held-out IDs, got {len(held_out)}"
+
+    rep_text = (ROOT / "ml" / "adapter_v3_report.json").read_text(encoding="utf-8")
+    rep = json.loads(rep_text)
+    zl = rep.get("zeroLeakage", {})
+    assert zl.get("heldOutIdsCount") == 394
+    assert zl.get("allBenchmarkIdsExcluded") == 394
+    assert zl.get("trainValOverlap") == 0
+    assert zl.get("trainHeldOutOverlap") == 0
+    assert zl.get("valHeldOutOverlap") == 0
+    assert zl.get("hashMod5Excluded") is True
+    assert zl.get("pocketCardsExcluded") is True
+    assert rep.get("binaryFormat", {}).get("hidden") == 256
+    assert rep.get("binaryFormat", {}).get("magic") == "ADP2"
+    assert int(rep.get("candidateSizeBytes", 9999999)) <= 500 * 1024
+
+    # Ensure no held-out card IDs appear anywhere in adapter_v3_report.json
+    rep_ids = set(re.findall(r"\b[a-z]{1,6}[0-9.]*-[A-Za-z0-9]+\b", rep_text))
+    assert not (rep_ids & held_out), f"Held-out IDs leaked into adapter_v3_report.json: {sorted(rep_ids & held_out)}"
+
+    # Confirm V3 trainer explicitly enforces held-out exclusions
+    tv3_src = (ROOT / "ml" / "train_adapter_v3.py").read_text(encoding="utf-8")
+    assert "held_out_ids" in tv3_src and "is_held_out_test_card" in tv3_src
 
 
 # ---------------------------------------------------------------------------
@@ -560,3 +617,7 @@ def test_no_forbidden_dependencies_or_endpoints():
         if p.is_file() and p.suffix in {".js", ".html", ".css", ".json"}:
             txt = p.read_text(encoding="utf-8", errors="ignore")
             assert "api.pokemontcg.io" not in txt, f"Forbidden api.pokemontcg.io reference in {p}"
+            if p.suffix == ".js":
+                code_only = _strip_js_comments(txt)
+                assert "tcgcsv.com" not in code_only, f"Forbidden browser tcgcsv.com fetch in {p}"
+                assert "pokemontcg.io" not in code_only, f"Forbidden pokemontcg.io reference in {p}"

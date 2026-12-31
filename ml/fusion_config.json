@@ -1,5 +1,5 @@
 {
-  "version": "4.1.0",
+  "version": "5.0.0",
   "canonicalSize": {
     "width": 245,
     "height": 342
@@ -14,10 +14,17 @@
     "blurrySharpnessThreshold": 48.0,
     "sharpRampLow": 20.0,
     "sharpRampHigh": 62.0,
+    "crispSharpnessLow": 65.0,
+    "crispSharpnessHigh": 95.0,
     "domainWeightsSharp": {
       "sharp": 0.60,
       "blur": 0.24,
       "spatial": 0.16
+    },
+    "domainWeightsCrisp": {
+      "sharp": 0.64,
+      "blur": 0.22,
+      "spatial": 0.14
     },
     "domainWeightsBlurry": {
       "sharp": 0.12,
@@ -28,6 +35,10 @@
     "spatialConfHigh": 0.72,
     "spatialConfMin": 0.12,
     "spatialZFloor": -0.5,
+    "discordantBlurLag": 1.6,
+    "discordantBlurDamp": 0.30,
+    "discordantSpatialLag": 1.6,
+    "discordantSpatialDamp": 0.25,
     "zSigmoidMid": 3.0,
     "zSigmoidScale": 2.05,
     "ttaCropFrac": 0.88,
@@ -43,6 +54,17 @@
     "adapterAlphaBlurS": 1.0,
     "adapterAlphaSharpB": 0.90,
     "adapterAlphaBlurB": 1.0
+  },
+  "verifier": {
+    "enabled": true,
+    "maxPrints": 5,
+    "weight": 0.24,
+    "maxVisualToRun": 0.78,
+    "triggerScoreGap": 0.10,
+    "triggerVisualBelow": 0.72,
+    "clearOcrSerialTop1": 0.95,
+    "clearOcrSerialTop2Below": 0.50,
+    "minOkCandidates": 2
   },
   "phash": {
     "fullWeight": 0.45,
@@ -63,7 +85,10 @@
     "try180FlipBelowPhash": 0.72,
     "try180FlipTieMargin": 0.03,
     "try180FlipTieMaxZ": 5.2,
-    "flipOrientGainMin": 0.045
+    "flipOrientGainMin": 0.045,
+    "try90FlipMaxZ": 4.2,
+    "try90FlipMaxOcrName": 0.35,
+    "try90FlipWinMarginZ": 0.80
   },
   "ocrVisualGate": {
     "fullPowerGap": 0.08,

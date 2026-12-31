@@ -16,6 +16,7 @@ import {
   GreenRingCamera,
   wireBatchImageInputs,
   analyzeCanvasQuality,
+  imageBlobToCanvas,
 } from './camera.js';
 import {
   fetchCardPricing,
@@ -377,6 +378,30 @@ function initCameraAndInputs() {
   const switchBtnEl = document.getElementById('switchCameraBtn');
   const shutterBtnEl = document.getElementById('shutterBtn');
   const fallbackEl = document.getElementById('cameraFallback');
+  const zoomWrapEl = document.getElementById('cameraZoomWrap');
+  const zoomSliderEl = document.getElementById('cameraZoomSlider');
+  const zoomValueEl = document.getElementById('cameraZoomValue');
+
+  let lastZoomReq = null;
+  const syncCameraZoomUI = (active, zoom) => {
+    if (!zoomWrapEl || !zoomSliderEl) return;
+    if (active && zoom && zoom.supported && zoom.max > zoom.min) {
+      const wasHidden = zoomWrapEl.hidden;
+      zoomWrapEl.hidden = false;
+      zoomSliderEl.min = String(zoom.min);
+      zoomSliderEl.max = String(zoom.max);
+      zoomSliderEl.step = String(zoom.step || 0.1);
+      if (wasHidden || document.activeElement !== zoomSliderEl) {
+        zoomSliderEl.value = String(zoom.current);
+        if (zoomValueEl) {
+          zoomValueEl.textContent = `${Number(zoom.current).toFixed(1)}×`;
+        }
+      }
+    } else {
+      zoomWrapEl.hidden = true;
+      lastZoomReq = null;
+    }
+  };
 
   state.camera = new GreenRingCamera({
     videoEl,
@@ -390,16 +415,18 @@ function initCameraAndInputs() {
       processInputImages([
         {
           canvas,
-          filename: 'camera-capture.jpg',
+          filename: meta.source === 'camera-still-hd' ? 'camera-still-hd.jpg' : 'camera-capture.jpg',
           source: meta.source,
           assumeSingleCard: true,
           ringAligned: Boolean(meta.ringAligned),
           qualityMetrics: meta.qualityMetrics || null,
+          captureMeta: meta.captureMeta || null,
         },
       ]);
     },
-    onStateChange: ({ active, metrics }) => {
+    onStateChange: ({ active, metrics, zoom }) => {
       syncCameraButtonState();
+      syncCameraZoomUI(active, zoom);
       if (metricsBadgeEl) {
         if (active && metrics) {
           metricsBadgeEl.hidden = false;
@@ -411,6 +438,24 @@ function initCameraAndInputs() {
       }
     },
   });
+
+  const applyZoomFromSlider = async () => {
+    if (!zoomSliderEl) return;
+    const target = Number(zoomSliderEl.value);
+    if (!Number.isFinite(target) || target === lastZoomReq) return;
+    lastZoomReq = target;
+    if (zoomValueEl) {
+      zoomValueEl.textContent = `${target.toFixed(1)}×`;
+    }
+    const applied = await state.camera?.setZoom(target);
+    if (applied != null) {
+      if (zoomValueEl) zoomValueEl.textContent = `${Number(applied).toFixed(1)}×`;
+    } else {
+      lastZoomReq = null;
+    }
+  };
+  zoomSliderEl?.addEventListener('input', applyZoomFromSlider);
+  zoomSliderEl?.addEventListener('change', applyZoomFromSlider);
 
   state.camera.setAutoCapture(Boolean(state.settings.autoCapture));
 
@@ -447,6 +492,36 @@ function initCameraAndInputs() {
   const triggerUpload = () => fileInputEl?.click();
   document.getElementById('uploadTriggerBtn')?.addEventListener('click', triggerUpload);
   document.getElementById('heroUploadBtn')?.addEventListener('click', triggerUpload);
+
+  const nativeHdInputEl = document.getElementById('nativeHdCameraInput');
+  document.getElementById('nativeHdCameraBtn')?.addEventListener('click', () => {
+    nativeHdInputEl?.click();
+  });
+  nativeHdInputEl?.addEventListener('change', async (ev) => {
+    const files = Array.from(ev.target.files || []).filter(
+      (f) => f && (!f.type || f.type.startsWith('image/'))
+    );
+    nativeHdInputEl.value = '';
+    if (!files.length) return;
+    const loaded = [];
+    for (const file of files) {
+      try {
+        const canvas = await imageBlobToCanvas(file);
+        loaded.push({
+          canvas,
+          filename: file.name || 'native-hd-camera.jpg',
+          source: 'native-hd-camera',
+          assumeSingleCard: true,
+          ringAligned: true,
+        });
+      } catch (err) {
+        console.warn('[camera] Could not decode native HD photo:', file.name, err);
+      }
+    }
+    if (loaded.length) {
+      processInputImages(loaded);
+    }
+  });
 
   wireBatchImageInputs({
     fileInputEl,
