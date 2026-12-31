@@ -570,17 +570,19 @@ def test_v4_fusion_config_modules_sw_and_notice():
     js_ver = (JS / "card-verifier.js").read_text(encoding="utf-8")
     assert "sameArtworkMode" in js_ver and "same_artwork_mode" in js_ver
 
-    # 5. Service worker merges V4 + Claude PR #2/#3 cleanly
+    # 5. Service worker merges V4/V5 + Claude PR #2/#3/#5 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v7';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v8';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
         "./js/card-verifier.js",
         "./css/intro.css",
-        "./js/intro.js?v=3",
     ):
         assert f"'{asset}'" in sw_src, f"docs/sw.js must precache {asset}"
+    assert re.search(r"'\./js/intro\.js\?v=\d+'", sw_src), (
+        "docs/sw.js must precache './js/intro.js?v=<n>'"
+    )
     assert ".endsWith('.mp4')" in sw_src
 
     # 6. Apache-2.0 NOTICE attribution
@@ -634,6 +636,406 @@ def test_v4_fusion_config_modules_sw_and_notice():
         _chk(f"synthetic_stress.{k}", r12["synthetic_stress"][k], bs_r12["synthetic_stress"][k])
     _chk("real_wild.byTag", r12["real_wild_all"]["byTag"], bs_r12["real_wild"]["byTag"])
     assert not diffs, f"benchmark-summary.json differs from v2_round_12.json: {diffs}"
+
+
+def test_v5_finish_bitmask_refine_siblings_and_gold_guard():
+    """V5 audit: finish bitmask, iconic pairs, refine_card_match, contextual siblings, gold-hue guard & JS contracts."""
+    from PIL import Image, ImageDraw
+    from ml.enhance import QUALITY_THRESHOLDS, enhance_for_recognition, measure_image_quality
+
+    # 1. card-finishes.bin.gz integrity, manifest registration & 19.5 MiB data cap
+    fin_path = DATA / "card-finishes.bin.gz"
+    assert fin_path.is_file(), "Missing docs/data/card-finishes.bin.gz"
+    fin_gz_size = fin_path.stat().st_size
+    assert fin_gz_size <= 16_000, f"card-finishes.bin.gz exceeds 16 KB cap: {fin_gz_size} bytes"
+
+    fin_raw = gzip.decompress(fin_path.read_bytes())
+    assert len(fin_raw) == 22127, f"card-finishes raw length {len(fin_raw)} != 22127"
+    fin_arr = np.frombuffer(fin_raw, dtype=np.uint8)
+    assert int(np.sum((fin_arr & 0x07) == 0)) == 0, "Found cards with no normal/holo/reverse finish bit set"
+    assert int(np.sum((fin_arr & 0xC0) != 0)) == 0, "Found cards with undefined upper bitmask flags set"
+
+    manifest = json.loads((DATA / "index-manifest.json").read_text(encoding="utf-8"))
+    assert manifest.get("files", {}).get("cardFinishes") == "data/card-finishes.bin.gz", (
+        f"Missing or mismatched files.cardFinishes in index-manifest.json: {manifest.get('files')}"
+    )
+    assert manifest.get("sizesBytes", {}).get("cardFinishes") == fin_gz_size, (
+        f"sizesBytes.cardFinishes ({manifest.get('sizesBytes', {}).get('cardFinishes')}) != actual ({fin_gz_size})"
+    )
+
+    total_data_bytes = sum(p.stat().st_size for p in DATA.rglob("*") if p.is_file())
+    assert total_data_bytes <= int(19.5 * 1024 * 1024), (
+        f"docs/data/ exceeds 19.5 MiB guardrail: {total_data_bytes / (1024 * 1024):.2f} MiB"
+    )
+
+    # 2. Iconic finish bitmask exact verification (aligned 1-to-1 with cards-meta.json.gz)
+    BIT_NORMAL = 1 << 0
+    BIT_HOLOFOIL = 1 << 1
+    BIT_REVERSE_HOLOFOIL = 1 << 2
+    BIT_FIRST_EDITION = 1 << 3
+    BIT_PROMO = 1 << 4
+    BIT_FULL_ART_OR_ULTRA = 1 << 5
+
+    meta = json.loads(gzip.decompress((DATA / "cards-meta.json.gz").read_bytes()).decode("utf-8"))
+    assert len(meta) == len(fin_raw) == 22127
+    id_to_idx = {str(row[0]): i for i, row in enumerate(meta)}
+
+    expected_iconic_masks = {
+        "base2-13": BIT_HOLOFOIL | BIT_FIRST_EDITION,
+        "base2-29": BIT_NORMAL | BIT_FIRST_EDITION,
+        "base3-5": BIT_HOLOFOIL | BIT_FIRST_EDITION,
+        "base3-20": BIT_NORMAL | BIT_FIRST_EDITION,
+        "base5-8": BIT_HOLOFOIL | BIT_FIRST_EDITION,
+        "base5-25": BIT_NORMAL | BIT_FIRST_EDITION,
+        "ecard1-27": BIT_HOLOFOIL | BIT_REVERSE_HOLOFOIL,
+        "ecard1-63": BIT_NORMAL | BIT_REVERSE_HOLOFOIL,
+        "bwp-BW38": BIT_HOLOFOIL | BIT_PROMO | BIT_FULL_ART_OR_ULTRA,
+        "bw4-51": BIT_HOLOFOIL | BIT_FULL_ART_OR_ULTRA,
+        "base1-4": BIT_HOLOFOIL | BIT_FIRST_EDITION,
+        "sv03-223": BIT_HOLOFOIL | BIT_FULL_ART_OR_ULTRA,
+        "sv03-125": BIT_HOLOFOIL | BIT_FULL_ART_OR_ULTRA,
+    }
+    for cid, exp_mask in expected_iconic_masks.items():
+        assert cid in id_to_idx, f"Iconic card {cid} missing from cards-meta.json.gz"
+        actual_mask = int(fin_arr[id_to_idx[cid]])
+        assert actual_mask == exp_mask, (
+            f"Iconic bitmask mismatch for {cid}: got 0b{actual_mask:06b} ({actual_mask}), "
+            f"expected 0b{exp_mask:06b} ({exp_mask})"
+        )
+
+    for holo_id, normal_id in (
+        ("base2-13", "base2-29"),
+        ("base3-5", "base3-20"),
+        ("base5-8", "base5-25"),
+        ("ecard1-27", "ecard1-63"),
+    ):
+        hm = int(fin_arr[id_to_idx[holo_id]])
+        nm = int(fin_arr[id_to_idx[normal_id]])
+        assert (hm & BIT_HOLOFOIL) and not (hm & BIT_NORMAL), f"{holo_id} must be holo-only (no normal bit)"
+        assert (nm & BIT_NORMAL) and not (nm & BIT_HOLOFOIL), f"{normal_id} must be normal-only (no holo bit)"
+
+    # 3. ml/recognizer.py static contract + full behavioral verification (CI-safe without onnxruntime/requests)
+    py_rec_src = (ROOT / "ml" / "recognizer.py").read_text(encoding="utf-8")
+    for sym in (
+        "FINISH_NORMAL = 1",
+        "FINISH_HOLOFOIL = 2",
+        "FINISH_REVERSE_HOLOFOIL = 4",
+        "FINISH_FIRST_EDITION = 8",
+        "FINISH_PROMO = 16",
+        "FINISH_FULL_ART_OR_ULTRA = 32",
+        "def compute_suggested_finish(",
+        "def species_root_name(",
+        "def inject_contextual_siblings(",
+        "def refine_card_match(",
+    ):
+        assert sym in py_rec_src, f"Missing {sym!r} in ml/recognizer.py"
+
+    try:
+        import ml.recognizer as rec_mod
+    except ImportError:
+        rec_mod = None
+
+    if rec_mod is not None:
+        assert (
+            rec_mod.FINISH_NORMAL,
+            rec_mod.FINISH_HOLOFOIL,
+            rec_mod.FINISH_REVERSE_HOLOFOIL,
+            rec_mod.FINISH_FIRST_EDITION,
+            rec_mod.FINISH_PROMO,
+            rec_mod.FINISH_FULL_ART_OR_ULTRA,
+        ) == (1, 2, 4, 8, 16, 32)
+
+        # compute_suggested_finish
+        assert rec_mod.compute_suggested_finish({"firstEdition": True}, BIT_HOLOFOIL | BIT_FIRST_EDITION) == "1stEditionHolofoil"
+        assert rec_mod.compute_suggested_finish({"firstEdition": True}, BIT_NORMAL | BIT_FIRST_EDITION) == "1stEditionNormal"
+        assert rec_mod.compute_suggested_finish({"ecardReading": "bars"}, BIT_NORMAL | BIT_REVERSE_HOLOFOIL) == "reverseHolofoil"
+        assert rec_mod.compute_suggested_finish(None, BIT_HOLOFOIL) == "holofoil"
+        assert rec_mod.compute_suggested_finish(None, BIT_NORMAL) == "normal"
+
+        # species_root_name
+        for variant in (
+            "Charizard",
+            "Charizard ex",
+            "Mega Charizard X ex",
+            "Mega Charizard Y ex",
+            "M Charizard-EX",
+            "Dark Charizard",
+        ):
+            assert rec_mod.species_root_name(variant) == "charizard", f"Unexpected root for {variant!r}"
+        for variant in ("Magikarp", "Shining Magikarp", "Misty's Magikarp"):
+            assert rec_mod.species_root_name(variant) == "magikarp", f"Unexpected root for {variant!r}"
+        assert rec_mod.species_root_name("Team Rocket's Dark Gyarados") == "gyarados"
+        assert rec_mod.species_root_name("Alolan Vulpix VSTAR") == "vulpix"
+        assert rec_mod.species_root_name("") == ""
+        assert rec_mod.species_root_name("   ") == ""
+
+        # CardRecognizer init loads finishes bitmask without touching ONNX runtime
+        rec = rec_mod.CardRecognizer()
+        assert rec._ort_session is None, "CardRecognizer() must stay lazy and not spin up ORT session"
+        assert rec.finishes is not None and len(rec.finishes) == 22127
+
+        def _make_cand(cid: str, score: float, visual: float | None = None) -> dict:
+            idx = rec._id_to_idx[cid]
+            row = rec.meta[idx]
+            vis = score if visual is None else visual
+            return {
+                "id": row[0],
+                "name": row[1],
+                "localId": row[2],
+                "setId": row[3],
+                "setName": row[4],
+                "setOfficial": row[5],
+                "imageBase": row[6],
+                "score": score,
+                "finishMask": int(rec.finishes[idx]),
+                "signals": {
+                    "visual": vis,
+                    "phash": 0.5,
+                    "color": 0.5,
+                    "ocrName": 0.0,
+                    "ocrSerial": 0.0,
+                },
+            }
+
+        # refine_card_match: empty filter preserves original ranking & look-alike warning
+        base_pair = {
+            "candidates": [_make_cand("base2-13", 0.78), _make_cand("base2-29", 0.78)],
+            "_shortlist": [_make_cand("base2-13", 0.78), _make_cand("base2-29", 0.78)],
+            "lookAlikeWarning": True,
+            "lookAlikeReason": "Venomoth Holo vs Non-Holo twin",
+            "marks": {"checked": True, "firstEdition": False, "ecardReading": None},
+        }
+        empty_ref = rec.refine_card_match(base_pair, serial="", finish="any")
+        assert [c["id"] for c in empty_ref["candidates"]] == ["base2-13", "base2-29"]
+        assert empty_ref["candidates"][0]["score"] == pytest.approx(0.78, abs=1e-5)
+        assert empty_ref["refinedBy"] == {"serial": "", "finish": "any", "setHint": ""}
+        assert empty_ref["lookAlikeWarning"] is True
+        assert empty_ref["suggestedFinish"] == "holofoil"
+
+        # refine_card_match: iconic Holo vs Non-Holo disambiguation (Venomoth & Skarmory)
+        holo_ref = rec.refine_card_match(base_pair, finish="holofoil")
+        assert holo_ref["candidates"][0]["id"] == "base2-13"
+        assert holo_ref["suggestedFinish"] == "holofoil"
+        assert holo_ref["candidates"][0]["signals"]["refineFinish"] > 0.0
+        assert holo_ref["candidates"][1]["signals"]["refineFinish"] < 0.0
+
+        normal_ref = rec.refine_card_match(base_pair, finish="normal")
+        assert normal_ref["candidates"][0]["id"] == "base2-29"
+        assert normal_ref["suggestedFinish"] == "normal"
+        assert normal_ref["candidates"][0]["signals"]["refineFinish"] > 0.0
+        assert normal_ref["candidates"][1]["signals"]["refineFinish"] < 0.0
+
+        first_ed_pair = {**base_pair, "marks": {"checked": True, "firstEdition": True, "ecardReading": None}}
+        assert rec.refine_card_match(first_ed_pair, finish="holofoil")["suggestedFinish"] == "1stEditionHolofoil"
+        assert rec.refine_card_match(first_ed_pair, finish="normal")["suggestedFinish"] == "1stEditionNormal"
+
+        ecard_pair = {
+            "candidates": [_make_cand("ecard1-27", 0.76), _make_cand("ecard1-63", 0.76)],
+            "_shortlist": [_make_cand("ecard1-27", 0.76), _make_cand("ecard1-63", 0.76)],
+            "marks": {"checked": True, "firstEdition": False, "ecardReading": None},
+        }
+        assert rec.refine_card_match(ecard_pair, finish="holofoil")["candidates"][0]["id"] == "ecard1-27"
+        assert rec.refine_card_match(ecard_pair, finish="normal")["candidates"][0]["id"] == "ecard1-63"
+
+        # refine_card_match: partial serial & exact serial catalog rescue
+        partial_ref = rec.refine_card_match(base_pair, serial="29")
+        assert partial_ref["candidates"][0]["id"] == "base2-29"
+        assert partial_ref["refinedBy"]["serial"] == "29"
+        assert partial_ref["candidates"][0]["signals"]["refineSerial"] >= 0.85
+
+        zekrom_only_promo = {
+            "candidates": [_make_cand("bwp-BW38", 0.79)],
+            "_shortlist": [_make_cand("bwp-BW38", 0.79)],
+        }
+        rescued_exact = rec.refine_card_match(zekrom_only_promo, serial="51/99")
+        assert rescued_exact["candidates"][0]["id"] == "bw4-51"
+        assert rescued_exact["candidates"][0]["signals"]["refineSerial"] == 1.0
+
+        zekrom_only_set = {
+            "candidates": [_make_cand("bw4-51", 0.79)],
+            "_shortlist": [_make_cand("bw4-51", 0.79)],
+        }
+        rescued_promo = rec.refine_card_match(zekrom_only_set, serial="BW38")
+        assert rescued_promo["candidates"][0]["id"] == "bwp-BW38"
+        assert rescued_promo["candidates"][0]["signals"]["refineSerial"] == 1.0
+
+        # inject_contextual_siblings: Top-1 invariance, strong-slot preservation, weak-slot replacement,
+        # relatedSiblings Top-6, matchContext, topK cap, zero duplicates
+        sib_scan = {
+            "candidates": [
+                _make_cand("base2-13", 0.88, visual=0.88),  # Top-1 Venomoth
+                _make_cand("base1-4", 0.84, visual=0.83),   # Strong unrelated (gap 0.05 vis / 0.04 score -> keep)
+                _make_cand("base3-5", 0.70, visual=0.68),   # Weak unrelated (gap 0.20 vis / 0.18 score -> replace)
+                _make_cand("base5-8", 0.65, visual=0.64),   # Weak unrelated -> replace
+                _make_cand("base2-13", 0.60, visual=0.60),  # Intentional duplicate of Top-1
+            ],
+            "_shortlist": [
+                _make_cand("base2-13", 0.88, visual=0.88),
+                _make_cand("base2-29", 0.79, visual=0.82),
+            ],
+        }
+        out_sib = rec.inject_contextual_siblings(sib_scan, top_k=5)
+        cands = out_sib["candidates"]
+        rel = out_sib["relatedSiblings"]
+
+        assert len(cands) <= 5
+        assert len({c["id"] for c in cands}) == len(cands), f"Duplicate IDs in candidates: {[c['id'] for c in cands]}"
+        # Top-1 invariance
+        assert cands[0]["id"] == "base2-13"
+        assert cands[0]["score"] == 0.88
+        assert cands[0]["matchContext"] == "top"
+        # Strong-slot preservation
+        assert cands[1]["id"] == "base1-4"
+        assert cands[1]["matchContext"] == "visual"
+        # Weak-slot replacement with Venomoth siblings
+        valid_sib_ctx = {"same-artwork", "same-name", "same-species"}
+        assert "base3-5" not in [c["id"] for c in cands]
+        assert "base5-8" not in [c["id"] for c in cands]
+        assert len(cands) >= 4
+        for replaced in cands[2:]:
+            assert rec_mod.species_root_name(replaced["name"]) == "venomoth", f"Expected Venomoth sibling, got {replaced}"
+            assert replaced["matchContext"] in valid_sib_ctx
+        # relatedSiblings Top-6 contract
+        assert 1 <= len(rel) <= 6
+        assert "base2-13" not in [r["id"] for r in rel]
+        assert "base2-29" in [r["id"] for r in rel]
+        for r in rel:
+            assert r["relation"] in valid_sib_ctx and r["matchContext"] == r["relation"]
+            assert rec_mod.species_root_name(r["name"]) == "venomoth"
+
+        # topK cap enforcement
+        cap_scan = {
+            "candidates": [
+                _make_cand("base2-13", 0.88, visual=0.88),
+                _make_cand("base3-5", 0.68, visual=0.66),
+                _make_cand("base5-8", 0.64, visual=0.62),
+                _make_cand("base1-4", 0.60, visual=0.58),
+            ]
+        }
+        capped = rec.inject_contextual_siblings(cap_scan, top_k=3)
+        assert len(capped["candidates"]) == 3
+        assert capped["candidates"][0]["id"] == "base2-13"
+
+        # Empty & unknown edge cases
+        empty_sib = rec.inject_contextual_siblings({"candidates": []})
+        assert empty_sib["candidates"] == [] and empty_sib["relatedSiblings"] == []
+
+        blank_name_sib = rec.inject_contextual_siblings({
+            "candidates": [
+                {"id": "unknown-1", "name": "", "score": 0.80, "signals": {"visual": 0.80}},
+                {"id": "unknown-2", "name": "Mystery", "score": 0.50, "signals": {"visual": 0.50}},
+            ]
+        })
+        assert blank_name_sib["candidates"][0]["matchContext"] == "top"
+        assert blank_name_sib["candidates"][1]["matchContext"] == "visual"
+        assert blank_name_sib["relatedSiblings"] == []
+
+        unknown_species_sib = rec.inject_contextual_siblings({
+            "candidates": [
+                {"id": "fake-1", "name": "Zyxwvutmon", "score": 0.85, "signals": {"visual": 0.85}},
+                {"id": "fake-2", "name": "Othermon", "score": 0.50, "signals": {"visual": 0.50}},
+            ]
+        })
+        assert unknown_species_sib["candidates"][0]["id"] == "fake-1"
+        assert unknown_species_sib["candidates"][0]["matchContext"] == "top"
+        assert unknown_species_sib["candidates"][1]["matchContext"] == "visual"
+        assert unknown_species_sib["relatedSiblings"] == []
+
+    # 4. ml/enhance.py Gold-hue guard, uniform dark lift & cool-blue cast correction
+    for key in ("goldP99RMin", "goldP99GMin", "goldP99BMax", "goldWarmExcessMin"):
+        assert key in QUALITY_THRESHOLDS, f"Missing {key} in QUALITY_THRESHOLDS"
+
+    # 4a. Bright synthetic warm gold metallic card: Gold-hue guard leaves RGB warm gold (no blue bleaching)
+    gold_img = Image.new("RGB", (245, 342), (225, 190, 62))
+    gdraw = ImageDraw.Draw(gold_img)
+    gdraw.rectangle((8, 8, 236, 333), outline=(240, 210, 80), width=14)
+    gdraw.rectangle((26, 48, 218, 175), fill=(170, 130, 38), outline=(242, 212, 84), width=4)
+    gold_orig = np.asarray(gold_img, dtype=np.float32)
+    gold_enh = np.asarray(enhance_for_recognition(gold_img), dtype=np.float32)
+    assert np.array_equal(gold_orig, gold_enh), (
+        "Gold-hue guard must leave bright warm gold card untouched instead of bleaching blue toward silver"
+    )
+    assert float(gold_enh[:, :, 2].mean()) < 75.0
+    assert float(gold_enh[:, :, 0].mean()) > float(gold_enh[:, :, 1].mean()) > float(gold_enh[:, :, 2].mean()) + 80.0
+
+    # 4b. Dark gold card (need_dark=True & raw_need_cast=True & is_gold_palette=True):
+    #     Gold-hue guard suppresses per-channel cast stretch so blue is NOT bleached toward silver
+    dark_gold = Image.new("RGB", (245, 342), (56, 46, 12))
+    dgdraw = ImageDraw.Draw(dark_gold)
+    dgdraw.rectangle((10, 10, 234, 42), fill=(225, 190, 58))
+    dg_q = measure_image_quality(dark_gold)
+    assert dg_q["isDark"] is True
+    dg_orig = np.asarray(dark_gold, dtype=np.float32)
+    dg_enh = np.asarray(enhance_for_recognition(dark_gold, quality=dg_q), dtype=np.float32)
+    # Without gold guard, per-channel stretch would bleach gold highlight B=58 -> ~153; with guard it stays < 75
+    foil_patch_enh = dg_enh[14:38, 14:230]
+    assert float(foil_patch_enh[:, :, 2].mean()) < 75.0, (
+        f"Dark gold foil highlight bleached blue toward silver: mean RGB={foil_patch_enh.mean(axis=(0, 1))}"
+    )
+    assert float(foil_patch_enh[:, :, 0].mean()) > float(foil_patch_enh[:, :, 1].mean()) > float(foil_patch_enh[:, :, 2].mean()) + 100.0
+    dg_warm_excess = float((dg_enh[:, :, 0].mean() + dg_enh[:, :, 1].mean()) * 0.5 - dg_enh[:, :, 2].mean())
+    assert dg_warm_excess > 35.0, f"Dark gold card lost warm excess: {dg_warm_excess:.2f}"
+    assert float(dg_enh[:, :, 2].mean()) <= float(dg_orig[:, :, 2].mean()) + 5.0
+
+    # 4c. Dark colored card (no cast): uniform dark lift preserves hue ratio R:G:B
+    dark_card = Image.new("RGB", (245, 342), (72, 42, 20))
+    dcdraw = ImageDraw.Draw(dark_card)
+    dcdraw.rectangle((24, 44, 220, 178), fill=(92, 58, 32))
+    dcdraw.rectangle((24, 196, 220, 310), fill=(52, 28, 12))
+    dc_q = measure_image_quality(dark_card)
+    assert dc_q["isDark"] is True
+    dc_orig = np.asarray(dark_card, dtype=np.float32)
+    dc_enh = np.asarray(enhance_for_recognition(dark_card, quality=dc_q), dtype=np.float32)
+    orig_rgb = dc_orig.mean(axis=(0, 1))
+    enh_rgb = dc_enh.mean(axis=(0, 1))
+    assert float(enh_rgb.mean()) > float(orig_rgb.mean()) + 20.0, "Dark card brightness did not lift"
+    assert enh_rgb[0] > enh_rgb[1] > enh_rgb[2], f"Dark lift scrambled channel hue order: {enh_rgb}"
+    orig_rg_ratio = float(orig_rgb[0] / max(orig_rgb[1], 1.0))
+    enh_rg_ratio = float(enh_rgb[0] / max(enh_rgb[1], 1.0))
+    assert abs(enh_rg_ratio - orig_rg_ratio) < 0.25, (
+        f"Uniform dark lift distorted R/G hue ratio: orig={orig_rg_ratio:.3f}, enh={enh_rg_ratio:.3f}"
+    )
+
+    # 4d. Cool-blue cast card: white-balance cast correction STILL triggers and reduces blue excess
+    cool_card = Image.new("RGB", (245, 342), (95, 145, 205))
+    ccdraw = ImageDraw.Draw(cool_card)
+    ccdraw.rectangle((14, 14, 230, 328), outline=(115, 175, 230), width=12)
+    ccdraw.rectangle((30, 56, 214, 176), fill=(70, 115, 170))
+    ccdraw.rectangle((30, 265, 214, 295), fill=(20, 30, 45))
+    cool_orig = np.asarray(cool_card, dtype=np.float32)
+    cool_enh = np.asarray(enhance_for_recognition(cool_card), dtype=np.float32)
+    orig_r, orig_b = float(cool_orig[:, :, 0].mean()), float(cool_orig[:, :, 2].mean())
+    enh_r, enh_b = float(cool_enh[:, :, 0].mean()), float(cool_enh[:, :, 2].mean())
+    assert enh_r > orig_r + 20.0, f"Cool-blue cast did not lift depressed red channel: {orig_r:.1f} -> {enh_r:.1f}"
+    assert (enh_b - enh_r) < (orig_b - orig_r) - 20.0, (
+        f"Cool-blue cast bias did not shrink: orig B-R={orig_b - orig_r:.1f}, enh B-R={enh_b - enh_r:.1f}"
+    )
+
+    # 5. Static JS contract assertions (lightweight CI safe: zero Node/ORT required)
+    js_se = (JS / "scanner-engine.js").read_text(encoding="utf-8")
+    for sym in (
+        "export function refineCardMatch(",
+        "export function injectContextualSiblings(",
+        "export function speciesRootName(",
+        "export function computeSuggestedFinish(",
+        "hasFinishBitmask:",
+    ):
+        assert sym in js_se, f"Missing {sym!r} in docs/js/scanner-engine.js"
+
+    js_enh = (JS / "image-enhance.js").read_text(encoding="utf-8")
+    for sym in ("goldP99RMin", "goldP99GMin", "goldP99BMax", "goldWarmExcessMin"):
+        assert sym in js_enh, f"Missing gold-hue guard constant {sym!r} in docs/js/image-enhance.js"
+
+    js_app = (JS / "app.js").read_text(encoding="utf-8")
+    for hook in (
+        "data-refine-bar",
+        "data-refine-status",
+        "refine-serial",
+        "refine-finish",
+        "refine-apply",
+        "refine-clear",
+    ):
+        assert hook in js_app, f"Missing inline Refine Match hook {hook!r} in docs/js/app.js"
 
 
 # ---------------------------------------------------------------------------

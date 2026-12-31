@@ -1632,3 +1632,312 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     wrf_warnings = [w for w in console_warnings if "willreadfrequently" in w.lower()]
     assert not wrf_warnings, f"willReadFrequently warnings ({label}): {wrf_warnings}"
     ctx.close()
+
+
+def test_v5_finish_bitmask_refine_siblings_and_gold_guard_browser(docs_server: str, browser, tmp_path: Path):
+    """V5 live-browser check: card-finishes bitmask, refineCardMatch, inline Refine Match UI/focus,
+    injectContextualSiblings, speciesRootName, and image-enhance.js Gold-hue guard."""
+    # --- Part 1: Direct module runtime verification in real Chromium ---
+    ctx = browser.new_context(viewport={"width": 1280, "height": 840})
+    page = ctx.new_page()
+    console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+
+    page.route(
+        f"{docs_server}/__harness_v5.html",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="text/html; charset=utf-8",
+            body="""<!doctype html><meta charset="utf-8"><script type="module">
+              import {
+                initScanner,
+                getScannerStatus,
+                refineCardMatch,
+                injectContextualSiblings,
+                speciesRootName,
+                computeSuggestedFinish,
+              } from '/js/scanner-engine.js';
+              import {
+                enhanceForRecognition,
+                measureImageQuality,
+                QUALITY_THRESHOLDS,
+              } from '/js/image-enhance.js';
+              window.__v5 = {
+                initScanner,
+                getScannerStatus,
+                refineCardMatch,
+                injectContextualSiblings,
+                speciesRootName,
+                computeSuggestedFinish,
+                enhanceForRecognition,
+                measureImageQuality,
+                QUALITY_THRESHOLDS,
+              };
+            </script>""",
+        ),
+    )
+    page.goto(f"{docs_server}/__harness_v5.html", wait_until="networkidle")
+    mod_res = page.evaluate(
+        """async () => {
+          const v5 = window.__v5;
+          await v5.initScanner();
+          const status = v5.getScannerStatus();
+
+          // 1. refineCardMatch: Holo vs Non-Holo disambiguation + serial rescue + empty filter
+          const base2Holo = {
+            id: 'base2-13', name: 'Venomoth', localId: '13', setId: 'base2',
+            setName: 'Jungle', setOfficial: 64, imageBase: 'https://assets.tcgdex.net/en/base/base2/13',
+            score: 0.78, signals: { visual: 0.78, phash: 0.5, color: 0.5, ocrName: 0, ocrSerial: 0 }
+          };
+          const base2Norm = {
+            id: 'base2-29', name: 'Venomoth', localId: '29', setId: 'base2',
+            setName: 'Jungle', setOfficial: 64, imageBase: 'https://assets.tcgdex.net/en/base/base2/29',
+            score: 0.78, signals: { visual: 0.78, phash: 0.5, color: 0.5, ocrName: 0, ocrSerial: 0 }
+          };
+          const mockScan = {
+            candidates: [base2Holo, base2Norm],
+            _shortlist: [base2Holo, base2Norm],
+            lookAlikeWarning: true,
+            lookAlikeReason: 'Venomoth twin',
+            marks: { checked: true, firstEdition: false, ecardReading: null },
+          };
+          const refEmpty = v5.refineCardMatch(mockScan, { serial: '', finish: 'any' });
+          const refHolo = v5.refineCardMatch(mockScan, { finish: 'holofoil' });
+          const refNorm = v5.refineCardMatch(mockScan, { finish: 'normal' });
+          const refFirstEdNorm = v5.refineCardMatch(
+            { ...mockScan, marks: { checked: true, firstEdition: true, ecardReading: null } },
+            { finish: 'normal' },
+          );
+          const refPartialSerial = v5.refineCardMatch(mockScan, { serial: '29' });
+          const refExactRescue = v5.refineCardMatch(
+            {
+              candidates: [{
+                id: 'bwp-BW38', name: 'Zekrom-EX', localId: 'BW38', setId: 'bwp',
+                setName: 'BW Black Star Promos', setOfficial: 101,
+                imageBase: 'https://assets.tcgdex.net/en/bw/bwp/BW38',
+                score: 0.79, signals: { visual: 0.79 }
+              }],
+              _shortlist: [],
+            },
+            { serial: '51/99' },
+          );
+
+          // 2. speciesRootName + injectContextualSiblings
+          const roots = {
+            megaCharizardX: v5.speciesRootName('Mega Charizard X ex'),
+            mistysMagikarp: v5.speciesRootName("Misty's Magikarp"),
+            shiningMagikarp: v5.speciesRootName('Shining Magikarp'),
+            empty: v5.speciesRootName(''),
+          };
+          const sibInput = {
+            candidates: [
+              { id: 'base2-13', name: 'Venomoth', localId: '13', setId: 'base2', setName: 'Jungle', setOfficial: 64, imageBase: '', score: 0.88, signals: { visual: 0.88 } },
+              { id: 'base1-4', name: 'Charizard', localId: '4', setId: 'base1', setName: 'Base Set', setOfficial: 102, imageBase: '', score: 0.84, signals: { visual: 0.83 } },
+              { id: 'base3-5', name: 'Gengar', localId: '5', setId: 'base3', setName: 'Fossil', setOfficial: 62, imageBase: '', score: 0.70, signals: { visual: 0.68 } },
+              { id: 'base5-8', name: 'Dark Gyarados', localId: '8', setId: 'base5', setName: 'Team Rocket', setOfficial: 82, imageBase: '', score: 0.65, signals: { visual: 0.64 } },
+              { id: 'base2-13', name: 'Venomoth', localId: '13', setId: 'base2', setName: 'Jungle', setOfficial: 64, imageBase: '', score: 0.60, signals: { visual: 0.60 } },
+            ],
+            _shortlist: [
+              { id: 'base2-13', name: 'Venomoth', localId: '13', setId: 'base2', setName: 'Jungle', setOfficial: 64, imageBase: '', score: 0.88, signals: { visual: 0.88 } },
+              { id: 'base2-29', name: 'Venomoth', localId: '29', setId: 'base2', setName: 'Jungle', setOfficial: 64, imageBase: '', score: 0.79, signals: { visual: 0.82 } },
+            ],
+          };
+          const sibOut = v5.injectContextualSiblings(sibInput, { topK: 5 });
+
+          // 3. image-enhance.js Gold-hue guard + cool-blue cast check
+          function meanRgb(canvas) {
+            const d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height).data;
+            let r = 0, g = 0, b = 0;
+            const n = canvas.width * canvas.height;
+            for (let i = 0, p = 0; i < n; i++, p += 4) { r += d[p]; g += d[p + 1]; b += d[p + 2]; }
+            return [r / n, g / n, b / n];
+          }
+          const goldCan = document.createElement('canvas');
+          goldCan.width = 245; goldCan.height = 342;
+          const gctx = goldCan.getContext('2d', { willReadFrequently: true });
+          gctx.fillStyle = 'rgb(225, 190, 62)';
+          gctx.fillRect(0, 0, 245, 342);
+          gctx.strokeStyle = 'rgb(240, 210, 80)';
+          gctx.lineWidth = 14;
+          gctx.strokeRect(10, 10, 225, 322);
+          gctx.fillStyle = 'rgb(170, 130, 38)';
+          gctx.fillRect(26, 48, 192, 128);
+          const goldOrigMean = meanRgb(goldCan);
+          const goldEnhCan = v5.enhanceForRecognition(goldCan);
+          const goldEnhMean = meanRgb(goldEnhCan);
+
+          const coolCan = document.createElement('canvas');
+          coolCan.width = 245; coolCan.height = 342;
+          const cctx = coolCan.getContext('2d', { willReadFrequently: true });
+          cctx.fillStyle = 'rgb(95, 145, 205)';
+          cctx.fillRect(0, 0, 245, 342);
+          cctx.strokeStyle = 'rgb(115, 175, 230)';
+          cctx.lineWidth = 12;
+          cctx.strokeRect(14, 14, 216, 314);
+          cctx.fillStyle = 'rgb(70, 115, 170)';
+          cctx.fillRect(30, 56, 184, 120);
+          cctx.fillStyle = 'rgb(20, 30, 45)';
+          cctx.fillRect(30, 265, 184, 30);
+          const coolOrigMean = meanRgb(coolCan);
+          const coolEnhCan = v5.enhanceForRecognition(coolCan);
+          const coolEnhMean = meanRgb(coolEnhCan);
+
+          return {
+            status,
+            refEmpty: { ids: refEmpty.candidates.map(c => c.id), topScore: refEmpty.candidates[0]?.score, lookAlikeWarning: refEmpty.lookAlikeWarning },
+            refHolo: { top1: refHolo.candidates[0]?.id, suggestedFinish: refHolo.suggestedFinish, delta0: refHolo.candidates[0]?.signals?.refineFinish },
+            refNorm: { top1: refNorm.candidates[0]?.id, suggestedFinish: refNorm.suggestedFinish, delta0: refNorm.candidates[0]?.signals?.refineFinish },
+            refFirstEdNorm: { top1: refFirstEdNorm.candidates[0]?.id, suggestedFinish: refFirstEdNorm.suggestedFinish },
+            refPartialSerial: { top1: refPartialSerial.candidates[0]?.id, serial: refPartialSerial.refinedBy.serial },
+            refExactRescue: { top1: refExactRescue.candidates[0]?.id, refineSerial: refExactRescue.candidates[0]?.signals?.refineSerial },
+            roots,
+            sib: {
+              candidates: sibOut.candidates.map(c => ({ id: c.id, name: c.name, score: c.score, matchContext: c.matchContext })),
+              relatedSiblings: sibOut.relatedSiblings.map(r => ({ id: r.id, name: r.name, relation: r.relation, matchContext: r.matchContext })),
+            },
+            gold: {
+              sameCanvas: goldEnhCan === goldCan,
+              origMean: goldOrigMean,
+              enhMean: goldEnhMean,
+              thresholdsPresent: Boolean(v5.QUALITY_THRESHOLDS.goldP99RMin && v5.QUALITY_THRESHOLDS.goldWarmExcessMin),
+            },
+            cool: {
+              origMean: coolOrigMean,
+              enhMean: coolEnhMean,
+            },
+          };
+        }"""
+    )
+
+    assert not page_errors, f"V5 harness page errors: {page_errors}"
+    assert not local_404s, f"V5 harness local 404s: {local_404s}"
+    assert not [e for e in console_errors if "favicon" not in e.lower()], f"V5 harness console errors: {console_errors}"
+    page.close()
+
+    assert mod_res["status"]["hasFinishBitmask"] is True, f"Expected hasFinishBitmask=True: {mod_res['status']}"
+    assert mod_res["status"]["indexLoaded"] is True and mod_res["status"]["count"] == 22127
+    assert mod_res["refEmpty"]["ids"] == ["base2-13", "base2-29"]
+    assert mod_res["refEmpty"]["topScore"] == pytest.approx(0.78, abs=1e-5)
+    assert mod_res["refEmpty"]["lookAlikeWarning"] is True
+    assert mod_res["refHolo"]["top1"] == "base2-13" and mod_res["refHolo"]["suggestedFinish"] == "holofoil"
+    assert mod_res["refHolo"]["delta0"] > 0
+    assert mod_res["refNorm"]["top1"] == "base2-29" and mod_res["refNorm"]["suggestedFinish"] == "normal"
+    assert mod_res["refNorm"]["delta0"] > 0
+    assert mod_res["refFirstEdNorm"]["top1"] == "base2-29" and mod_res["refFirstEdNorm"]["suggestedFinish"] == "1stEditionNormal"
+    assert mod_res["refPartialSerial"]["top1"] == "base2-29" and mod_res["refPartialSerial"]["serial"] == "29"
+    assert mod_res["refExactRescue"]["top1"] == "bw4-51" and mod_res["refExactRescue"]["refineSerial"] == 1.0
+
+    assert mod_res["roots"] == {
+        "megaCharizardX": "charizard",
+        "mistysMagikarp": "magikarp",
+        "shiningMagikarp": "magikarp",
+        "empty": "",
+    }
+    sib_cands = mod_res["sib"]["candidates"]
+    sib_rel = mod_res["sib"]["relatedSiblings"]
+    assert len(sib_cands) <= 5
+    assert len({c["id"] for c in sib_cands}) == len(sib_cands), f"Duplicate IDs in browser siblings: {sib_cands}"
+    assert sib_cands[0]["id"] == "base2-13" and sib_cands[0]["score"] == 0.88 and sib_cands[0]["matchContext"] == "top"
+    assert sib_cands[1]["id"] == "base1-4" and sib_cands[1]["matchContext"] == "visual"
+    assert "base3-5" not in [c["id"] for c in sib_cands] and "base5-8" not in [c["id"] for c in sib_cands]
+    valid_ctx = {"same-artwork", "same-name", "same-species"}
+    assert all(c["matchContext"] in valid_ctx for c in sib_cands[2:])
+    assert 1 <= len(sib_rel) <= 6
+    assert "base2-13" not in [r["id"] for r in sib_rel] and "base2-29" in [r["id"] for r in sib_rel]
+    assert all(r["relation"] in valid_ctx and r["matchContext"] == r["relation"] for r in sib_rel)
+
+    assert mod_res["gold"]["thresholdsPresent"] is True
+    assert mod_res["gold"]["sameCanvas"] is True, f"Gold-hue guard unexpectedly modified gold card: {mod_res['gold']}"
+    g_r, g_g, g_b = mod_res["gold"]["enhMean"]
+    assert g_b < 75.0 and g_r > g_g > g_b + 80.0, f"Gold card RGB bleached: {mod_res['gold']}"
+    c_or, _, c_ob = mod_res["cool"]["origMean"]
+    c_er, _, c_eb = mod_res["cool"]["enhMean"]
+    assert c_er > c_or + 20.0 and (c_eb - c_er) < (c_ob - c_or) - 15.0, (
+        f"Cool-blue cast was not corrected in browser: {mod_res['cool']}"
+    )
+
+    # --- Part 2: Live PWA inline Refine Match bar UI & focus preservation ---
+    pwa_page = ctx.new_page()
+    pwa_console_errors, pwa_page_errors, pwa_local_404s = _attach_error_collectors(pwa_page, docs_server)
+
+    pwa_page.goto(docs_server + "/?intro=0", wait_until="domcontentloaded", timeout=30000)
+    pwa_page.wait_for_function(
+        """() => {
+          const b = document.querySelector('#settingsEngineModeBadge')?.textContent || '';
+          const sub = document.querySelector('[data-engine-sub]')?.textContent || '';
+          return /dinov2/i.test(b) || /ready \\(wasm\\)/i.test(sub);
+        }""",
+        timeout=60000,
+    )
+
+    photo_path = ROOT / "benchmarks" / "raw_photos" / "rw2_art_02.jpg"
+    if not photo_path.is_file():
+        photo_path = _make_synthetic_card_photo(tmp_path / "v5_refine_synth.jpg")
+
+    pwa_page.locator("#batchFileInput").set_input_files(str(photo_path))
+    pwa_page.wait_for_selector("#scanQueueList [data-refine-bar]", timeout=45000)
+
+    serial_inp = pwa_page.locator('#scanQueueList [data-qaction="refine-serial"]').first
+    finish_sel = pwa_page.locator('#scanQueueList [data-qaction="refine-finish"]').first
+    apply_btn = pwa_page.locator('#scanQueueList [data-qaction="refine-apply"]').first
+    clear_btn = pwa_page.locator('#scanQueueList [data-qaction="refine-clear"]').first
+    assert serial_inp.is_visible() and finish_sel.is_visible() and apply_btn.is_visible() and clear_btn.is_visible()
+
+    orig_card_id = pwa_page.locator("#scanQueueList .review-card code").first.inner_text().strip()
+
+    # Focus & type into serial input immediately while async pricing loads, verifying focus/value survival
+    serial_inp.click()
+    serial_inp.fill("")
+    serial_inp.type("29/64")
+    pwa_page.wait_for_timeout(1400)
+    focus_state = pwa_page.evaluate(
+        """() => {
+          const active = document.activeElement;
+          return {
+            isSerialFocused: Boolean(active && active.matches('[data-qaction="refine-serial"]')),
+            value: active ? active.value : null,
+            selStart: active ? active.selectionStart : null,
+          };
+        }"""
+    )
+    assert focus_state["isSerialFocused"] is True, f"Focus lost on Refine serial input across async re-render: {focus_state}"
+    assert focus_state["value"] == "29/64", f"Manual Refine serial input lost value: {focus_state}"
+    assert focus_state["selStart"] == 5
+
+    # Apply serial refinement -> narrows to base2-29 (#29/64) and shows data-refine-status badge
+    apply_btn.click()
+    pwa_page.wait_for_selector("#scanQueueList [data-refine-status]", timeout=10000)
+    status_txt = pwa_page.locator("#scanQueueList [data-refine-status]").first.inner_text().strip()
+    assert "29/64" in status_txt, f"Unexpected refine status badge: {status_txt!r}"
+    assert pwa_page.locator("#scanQueueList .review-card code").first.inner_text().strip() == "base2-29"
+
+    # Reset clears refinement and restores original match
+    clear_btn.click()
+    pwa_page.wait_for_timeout(250)
+    assert pwa_page.locator("#scanQueueList [data-refine-status]").count() == 0
+    assert serial_inp.input_value() == ""
+    assert finish_sel.input_value() == "any"
+    assert pwa_page.locator("#scanQueueList .review-card code").first.inner_text().strip() == orig_card_id
+
+    # Finish filter disambiguation (Holo vs Non-Holo) on rw2_art_02.jpg (Venomoth base2-13 vs base2-29)
+    if photo_path.name == "rw2_art_02.jpg":
+        finish_sel.select_option("normal")
+        pwa_page.wait_for_selector("#scanQueueList [data-refine-status]", timeout=10000)
+        assert "Non-Holo" in pwa_page.locator("#scanQueueList [data-refine-status]").first.inner_text()
+        assert pwa_page.locator("#scanQueueList .review-card code").first.inner_text().strip() == "base2-29"
+
+        finish_sel.select_option("holofoil")
+        pwa_page.wait_for_timeout(250)
+        assert "Holofoil" in pwa_page.locator("#scanQueueList [data-refine-status]").first.inner_text()
+        assert pwa_page.locator("#scanQueueList .review-card code").first.inner_text().strip() == "base2-13"
+
+        clear_btn.click()
+        pwa_page.wait_for_timeout(200)
+        assert pwa_page.locator("#scanQueueList [data-refine-status]").count() == 0
+
+    assert not pwa_page_errors, f"V5 PWA page errors: {pwa_page_errors}"
+    assert not pwa_local_404s, f"V5 PWA local 404s: {pwa_local_404s}"
+    assert not [e for e in pwa_console_errors if "favicon" not in e.lower()], (
+        f"V5 PWA console errors: {pwa_console_errors}"
+    )
+    pwa_page.close()
+    ctx.close()
