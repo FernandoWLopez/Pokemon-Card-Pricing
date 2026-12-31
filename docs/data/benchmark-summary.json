@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31T11:37:58Z",
+  "updatedAt": "2026-12-31T16:43:03Z",
   "rounds": [
     {
       "round": 1,
@@ -2246,6 +2246,270 @@
             "top5": 41,
             "top1Rate": 0.881,
             "top3Rate": 0.9286
+          }
+        }
+      },
+      "synthetic_stress": {
+        "total": 50,
+        "top1": 50,
+        "top3": 50,
+        "top5": 50,
+        "lookAlikeTotal": 22,
+        "lookAlikeTop1": 22,
+        "lookAlikeWarningRecall": 0.8636,
+        "multiCardRecall": 1.0,
+        "multiCardPrecision": 1.0
+      }
+    },
+    {
+      "round": 16,
+      "label": "V7 Round 16 - Shipped V7 DINOv3 ViT-S+/16 Q4 + Tuned Calibration (fusion_config v8.0.0)",
+      "changes": "Principled V7 Round 16 DINOv3 calibration (fusion_config v8.0.0): promoted 21,453-card DINOv3 ViT-S+/16 Q4 manifest v3.0.0 (sharp CLS + 3view_balanced blur prototypes, PIL BILINEAR 224x224, patchTokenStart=5) + zero-leakage rank-256 sweep_a2_r256_hardneg_strong adapter (0.7/0.9/0.8/0.9); recalibrated 180-flip triggers (try180FlipBelowVisual=0.80, try180FlipTieMaxZ=6.0), CRNN fitVisualGap=0.06, and lookAlike.catalogTwinCosine=0.72 for DINOv3 score/cosine geometry; direct onnxruntime-web@1.20.1 dinov3-loader.js + SW pokevault-static-v14 preserving pokevault-models-v1",
+      "v2": {
+        "bucketFilter": "all",
+        "ringAlignedParamSupported": true,
+        "real_wild_all": {
+          "total": 256,
+          "top1": 244,
+          "top3": 253,
+          "top5": 255,
+          "top1Rate": 0.9531,
+          "top3Rate": 0.9883,
+          "serialExact": 244,
+          "medianLatencyMs": 1045.23
+        },
+        "real_wild_sharp": {
+          "total": 81,
+          "top1": 77,
+          "top3": 81,
+          "top1Rate": 0.9506
+        },
+        "real_wild_blurry_hard": {
+          "total": 175,
+          "top1": 167,
+          "top3": 172,
+          "top1Rate": 0.9543
+        },
+        "webcam_blur_gauntlet": {
+          "total": 100,
+          "top1": 99,
+          "top3": 100,
+          "top5": 100,
+          "top1Rate": 0.99,
+          "top3Rate": 1.0,
+          "medianLatencyMs": 1086.15,
+          "bySubBucket": {
+            "webcam_320p": {
+              "total": 25,
+              "top1": 25,
+              "top3": 25,
+              "top5": 25,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "defocus_r4": {
+              "total": 20,
+              "top1": 20,
+              "top3": 20,
+              "top5": 20,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "defocus_r6": {
+              "total": 15,
+              "top1": 15,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "motion_blur": {
+              "total": 15,
+              "top1": 14,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 0.9333,
+              "top3Rate": 1.0
+            },
+            "bad_framing_glare": {
+              "total": 10,
+              "top1": 10,
+              "top3": 10,
+              "top5": 10,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            },
+            "look_alike_blur": {
+              "total": 15,
+              "top1": 15,
+              "top3": 15,
+              "top5": 15,
+              "top1Rate": 1.0,
+              "top3Rate": 1.0
+            }
+          },
+          "byRingAligned": {
+            "true": {
+              "total": 21,
+              "top1": 21,
+              "top3": 21,
+              "top1Rate": 1.0
+            },
+            "false": {
+              "total": 79,
+              "top1": 78,
+              "top3": 79,
+              "top1Rate": 0.9873
+            }
+          }
+        },
+        "look_alike_traps": {
+          "v1_synthetic_look_alike": {
+            "total": 22,
+            "top1": 22,
+            "top3": 22,
+            "serialExact": 22,
+            "warningCount": 19,
+            "warningRecall": 0.8636
+          },
+          "gauntlet_look_alike_blur": {
+            "total": 15,
+            "top1": 15,
+            "top3": 15,
+            "serialExact": 15,
+            "warningCount": 15,
+            "warningRecall": 1.0
+          },
+          "combined": {
+            "total": 37,
+            "top1": 37,
+            "top3": 37,
+            "serialExact": 37,
+            "warningCount": 34,
+            "warningRecall": 0.9189
+          }
+        },
+        "multi_card": {
+          "real_wild": {
+            "multiCardImages": 9,
+            "expectedTotal": 51,
+            "detectedTotal": 51,
+            "matchedTotal": 47,
+            "recall": 0.9216,
+            "precision": 0.9216,
+            "top1AmongDetected": 0.9216
+          },
+          "synthetic_stress": {
+            "multiCardImages": 10,
+            "expectedTotal": 30,
+            "detectedTotal": 30,
+            "matchedTotal": 30,
+            "recall": 1.0,
+            "precision": 1.0,
+            "top1AmongDetected": 1.0
+          }
+        }
+      },
+      "real_wild": {
+        "total": 256,
+        "top1": 244,
+        "top3": 253,
+        "top5": 255,
+        "serialExact": 244,
+        "medianLatencyMs": 1045.23,
+        "multiCardImages": 9,
+        "multiCardExpectedTotal": 51,
+        "multiCardMatchedTotal": 47,
+        "multiCardRecall": 0.9216,
+        "multiCardPrecision": 0.9216,
+        "byTag": {
+          "binder": {
+            "total": 28,
+            "top1": 26,
+            "top3": 28,
+            "top5": 28,
+            "top1Rate": 0.9286,
+            "top3Rate": 1.0
+          },
+          "blurry": {
+            "total": 15,
+            "top1": 11,
+            "top3": 13,
+            "top5": 14,
+            "top1Rate": 0.7333,
+            "top3Rate": 0.8667
+          },
+          "cluttered_bg": {
+            "total": 92,
+            "top1": 85,
+            "top3": 90,
+            "top5": 91,
+            "top1Rate": 0.9239,
+            "top3Rate": 0.9783
+          },
+          "dark": {
+            "total": 165,
+            "top1": 159,
+            "top3": 163,
+            "top5": 165,
+            "top1Rate": 0.9636,
+            "top3Rate": 0.9879
+          },
+          "glare": {
+            "total": 162,
+            "top1": 158,
+            "top3": 161,
+            "top5": 162,
+            "top1Rate": 0.9753,
+            "top3Rate": 0.9938
+          },
+          "hand_held": {
+            "total": 15,
+            "top1": 12,
+            "top3": 14,
+            "top5": 14,
+            "top1Rate": 0.8,
+            "top3Rate": 0.9333
+          },
+          "holo_foil": {
+            "total": 189,
+            "top1": 183,
+            "top3": 188,
+            "top5": 189,
+            "top1Rate": 0.9683,
+            "top3Rate": 0.9947
+          },
+          "low_res": {
+            "total": 18,
+            "top1": 14,
+            "top3": 16,
+            "top5": 17,
+            "top1Rate": 0.7778,
+            "top3Rate": 0.8889
+          },
+          "promo_or_reprint": {
+            "total": 21,
+            "top1": 21,
+            "top3": 21,
+            "top5": 21,
+            "top1Rate": 1.0,
+            "top3Rate": 1.0
+          },
+          "sleeved": {
+            "total": 122,
+            "top1": 114,
+            "top3": 120,
+            "top5": 121,
+            "top1Rate": 0.9344,
+            "top3Rate": 0.9836
+          },
+          "tilted": {
+            "total": 42,
+            "top1": 39,
+            "top3": 40,
+            "top5": 42,
+            "top1Rate": 0.9286,
+            "top3Rate": 0.9524
           }
         }
       },

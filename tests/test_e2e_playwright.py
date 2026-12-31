@@ -373,19 +373,57 @@ def test_ocr_parser_vectors_in_browser(docs_server: str, browser):
     assert not mismatches, f"ocr-parser.{res['fnName']} mismatches: {mismatches} (exports: {res['exports']})"
 
 
-def test_browser_wasm_dinov2_mew_ex_parity(docs_server: str, browser):
-    """Regression guard against broken WebGPU q8 embeddings: rw_leo_03.jpg must resolve sv03.5-205 (Mew ex) #1 on WASM."""
+def test_browser_wasm_dinov3_mew_ex_parity(docs_server: str, browser):
+    """V7 DINOv3 ViT-S+/16 Q4 Chrome WASM parity & regression guard:
+    - Verifies dinov3-loader.js + scanner-engine.js load and run cleanly on WASM.
+    - Verifies Python onnxruntime vs Chrome WASM cosine >= 0.9999 for cls, patchMean, and blurProto.
+    - Verifies rw_leo_03.jpg resolves sv03.5-205 (Mew ex) #1 with 0 console/page/willReadFrequently warnings & 0 4xx/5xx.
+    """
     import base64
+    import json
+    import numpy as np
+    from ml.quad_detector import detect_cards
+    from ml.recognizer import CardRecognizer
 
     photo_path = ROOT / "benchmarks" / "raw_photos" / "rw_leo_03.jpg"
-    if not photo_path.is_file() or not (DOCS / "js" / "scanner-engine.js").is_file():
-        pytest.skip("rw_leo_03.jpg or scanner-engine.js not available")
+    if (
+        not photo_path.is_file()
+        or not (DOCS / "js" / "scanner-engine.js").is_file()
+        or not (DOCS / "js" / "dinov3-loader.js").is_file()
+    ):
+        pytest.skip("rw_leo_03.jpg, dinov3-loader.js, or scanner-engine.js not available")
+
+    # Compute reference Python onnxruntime DINOv3 embeddings on exact canonical 245x342 crop
+    py_dets = detect_cards(str(photo_path), max_cards=1, assume_single_card=True)
+    py_crop = py_dets[0]["crop"].convert("RGB")
+    rec = CardRecognizer()
+    py_cls, py_patch, py_blur = rec.embed_image_dual(py_crop)
+    crop_buf = io.BytesIO()
+    py_crop.save(crop_buf, format="PNG")
+    crop_png_b64 = base64.b64encode(crop_buf.getvalue()).decode("ascii")
 
     photo_b64 = base64.b64encode(photo_path.read_bytes()).decode("ascii")
     ctx = browser.new_context(viewport={"width": 1024, "height": 768})
     page = ctx.new_page()
     console_errors: list[str] = []
-    page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+    console_warnings: list[str] = []
+    page_errors: list[str] = []
+    http_errors: list[str] = []
+
+    def _on_console(m):
+        if m.type == "error":
+            console_errors.append(m.text)
+        elif m.type == "warning":
+            console_warnings.append(m.text)
+
+    page.on("console", _on_console)
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on(
+        "response",
+        lambda res: http_errors.append(f"{res.status} {res.url}")
+        if res.status >= 400 and "favicon" not in res.url.lower()
+        else None,
+    )
     page.route(
         f"{docs_server}/__harness_parity.html",
         lambda r: r.fulfill(
@@ -393,53 +431,151 @@ def test_browser_wasm_dinov2_mew_ex_parity(docs_server: str, browser):
             content_type="text/html; charset=utf-8",
             body="""<!doctype html><meta charset="utf-8"><script type="module">
               import { initScanner, detectCardsInImage, identifyCard, getScannerStatus } from '/js/scanner-engine.js';
+              import { DINOV3_MODEL_CONFIG, embedCardCrop, isDinov3Ready } from '/js/dinov3-loader.js';
               window.__se = { initScanner, detectCardsInImage, identifyCard, getScannerStatus };
+              window.__d3 = { DINOV3_MODEL_CONFIG, embedCardCrop, isDinov3Ready };
             </script>""",
         ),
     )
     page.goto(f"{docs_server}/__harness_parity.html", wait_until="networkidle")
     res = page.evaluate(
-        """async (b64) => {
+        """async ({ photoB64, cropPngB64 }) => {
+          function b64ToBytes(b64) {
+            const bin = atob(b64);
+            const u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            return u8;
+          }
           await window.__se.initScanner();
-          for (let i = 0; i < 80; i++) {
+          for (let i = 0; i < 240; i++) {
             const st = window.__se.getScannerStatus();
             if (st.modelReady && st.hasNumberReader) break;
             await new Promise(r => setTimeout(r, 250));
           }
-          const bin = atob(b64); const u8 = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-          const bm = await createImageBitmap(new Blob([u8], { type: 'image/jpeg' }), { imageOrientation: 'from-image' });
-          const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height;
-          c.getContext('2d').drawImage(bm, 0, 0);
+
+          // 1. Direct dinov3-loader.js parity embedding on exact lossless Python crop PNG
+          const cropBm = await createImageBitmap(new Blob([b64ToBytes(cropPngB64)], { type: 'image/png' }));
+          const cropCan = document.createElement('canvas');
+          cropCan.width = cropBm.width;
+          cropCan.height = cropBm.height;
+          cropCan.getContext('2d', { willReadFrequently: true }).drawImage(cropBm, 0, 0);
+          const emb = await window.__d3.embedCardCrop(cropCan);
+
+          // 2. End-to-end scanner-engine.js identification on rw_leo_03.jpg
+          const bm = await createImageBitmap(
+            new Blob([b64ToBytes(photoB64)], { type: 'image/jpeg' }),
+            { imageOrientation: 'from-image' },
+          );
+          const c = document.createElement('canvas');
+          c.width = bm.width;
+          c.height = bm.height;
+          c.getContext('2d', { willReadFrequently: true }).drawImage(bm, 0, 0);
           const crops = await window.__se.detectCardsInImage(c, { maxCards: 1, assumeSingleCard: true });
           const rNoOcr = await window.__se.identifyCard(crops[0].cropCanvas, { topK: 3, useOcr: false });
           const rOcr = await window.__se.identifyCard(crops[0].cropCanvas, { topK: 3, useOcr: true });
           return {
             status: window.__se.getScannerStatus(),
+            dinov3Ready: window.__d3.isDinov3Ready(),
+            dinov3Config: {
+              modelId: window.__d3.DINOV3_MODEL_CONFIG.modelId,
+              onnxFile: window.__d3.DINOV3_MODEL_CONFIG.onnxFile,
+              patchTokenStart: window.__d3.DINOV3_MODEL_CONFIG.patchTokenStart,
+            },
+            emb: {
+              cls: Array.from(emb.cls),
+              patchMean: Array.from(emb.patchMean),
+              blurProto: Array.from(emb.blurProto),
+              seqLen: emb.seqLen,
+              dim: emb.dim,
+              latencyMs: Math.round(emb.latencyMs * 10) / 10,
+              preprocessMs: Math.round(emb.preprocessMs * 10) / 10,
+              inferenceMs: Math.round(emb.inferenceMs * 10) / 10,
+            },
+            noOcrMode: rNoOcr.mode,
+            ocrMode: rOcr.mode,
             noOcrTop1: rNoOcr.candidates[0],
             ocrTop3: rOcr.candidates.slice(0, 3),
-            ocr: rOcr.ocr
+            ocr: rOcr.ocr,
           };
         }""",
-        photo_b64,
+        {"photoB64": photo_b64, "cropPngB64": crop_png_b64},
     )
     ctx.close()
+
+    def _cos(a, b) -> float:
+        va = np.asarray(a, dtype=np.float64)
+        vb = np.asarray(b, dtype=np.float64)
+        return float(np.dot(va, vb) / (np.linalg.norm(va) * np.linalg.norm(vb) + 1e-12))
+
+    cls_cos = _cos(py_cls, res["emb"]["cls"])
+    patch_cos = _cos(py_patch, res["emb"]["patchMean"])
+    blur_cos = _cos(py_blur, res["emb"]["blurProto"])
+
+    (SCREENSHOTS / "v7_dinov3_wasm_parity.json").write_text(
+        json.dumps(
+            {
+                "status": res["status"],
+                "dinov3Config": res["dinov3Config"],
+                "seqLen": res["emb"]["seqLen"],
+                "dim": res["emb"]["dim"],
+                "latencyMs": res["emb"]["latencyMs"],
+                "preprocessMs": res["emb"]["preprocessMs"],
+                "inferenceMs": res["emb"]["inferenceMs"],
+                "cosCls": round(cls_cos, 7),
+                "cosPatchMean": round(patch_cos, 7),
+                "cosBlurProto": round(blur_cos, 7),
+                "noOcrMode": res["noOcrMode"],
+                "ocrMode": res["ocrMode"],
+                "noOcrTop1": res["noOcrTop1"],
+                "ocrTop3Ids": [c["id"] for c in res["ocrTop3"]],
+                "consoleErrors": console_errors,
+                "consoleWarnings": console_warnings,
+                "pageErrors": page_errors,
+                "httpErrors": http_errors,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    assert res["dinov3Ready"] is True
+    assert res["dinov3Config"]["modelId"] == "onnx-community/dinov3-vits16plus-pretrain-lvd1689m-ONNX"
+    assert res["dinov3Config"]["onnxFile"] == "onnx/model_q4.onnx"
+    assert res["dinov3Config"]["patchTokenStart"] == 5
+    assert res["emb"]["seqLen"] == 201 and res["emb"]["dim"] == 384
+    assert cls_cos >= 0.9999, f"DINOv3 CLS Python-vs-WASM cosine {cls_cos:.7f} < 0.9999"
+    assert patch_cos >= 0.9999, f"DINOv3 PatchMean Python-vs-WASM cosine {patch_cos:.7f} < 0.9999"
+    assert blur_cos >= 0.9999, f"DINOv3 BlurProto Python-vs-WASM cosine {blur_cos:.7f} < 0.9999"
+
     assert res["status"]["modelBackend"] == "wasm", f"Expected WASM backend, got: {res['status']}"
+    assert res["status"].get("version") == "3.0.0", f"Expected manifest version '3.0.0', got: {res['status']}"
+    assert res["status"].get("modelId") == "onnx-community/dinov3-vits16plus-pretrain-lvd1689m-ONNX"
+    assert res["status"].get("patchTokenStart") == 5
+    assert res["status"].get("count") == 21453
     assert res["status"].get("hasBlurIndex") is True, f"Expected hasBlurIndex=True, got: {res['status']}"
     assert res["status"].get("hasSpatialIndex") is True, f"Expected hasSpatialIndex=True, got: {res['status']}"
     assert res["status"].get("hasAdapter") is True, f"Expected hasAdapter=True, got: {res['status']}"
     assert res["status"].get("adapterRank") == 256, f"Expected adapterRank=256, got: {res['status']}"
     assert res["status"].get("hasNumberReader") is True, f"Expected hasNumberReader=True, got: {res['status']}"
-    assert res["status"].get("fusionVersion") == "7.0.0", f"Expected fusionVersion='7.0.0', got: {res['status']}"
+    assert res["status"].get("hasFinishBitmask") is True, f"Expected hasFinishBitmask=True, got: {res['status']}"
+    assert res["status"].get("fusionVersion") == "8.0.0", f"Expected fusionVersion='8.0.0', got: {res['status']}"
+    assert res["noOcrMode"] == "dinov3+phash", f"Expected dinov3+phash mode, got: {res['noOcrMode']}"
+    assert res["ocrMode"] in ("dinov3+phash+ocr", "dinov3+phash"), f"Unexpected OCR mode: {res['ocrMode']}"
     assert res["noOcrTop1"]["id"] == "sv03.5-205", f"No-OCR expected sv03.5-205, got {res['noOcrTop1']}"
     assert res["noOcrTop1"]["signals"]["sharp"] > 0.70, f"Expected sharp cosine > 0.70, got {res['noOcrTop1']}"
-    assert res["noOcrTop1"]["signals"]["visual"] > 0.55, f"Expected fused V3 visual score > 0.55, got {res['noOcrTop1']}"
+    assert res["noOcrTop1"]["signals"]["visual"] > 0.55, f"Expected fused V7 visual score > 0.55, got {res['noOcrTop1']}"
     assert res["noOcrTop1"]["signals"]["zVisual"] > 3.0, f"Expected zVisual > 3.0, got {res['noOcrTop1']}"
     ocr_top3_ids = [c["id"] for c in res["ocrTop3"]]
     assert "sv03.5-205" in ocr_top3_ids, (
         f"Expected sv03.5-205 in OCR Top-3, got {ocr_top3_ids} (ocr={res['ocr']})"
     )
-    assert not [e for e in console_errors if "onnxruntime" in e.lower()], f"Unexpected ORT console errors: {console_errors}"
+    assert not page_errors, f"Page errors during DINOv3 WASM parity test: {page_errors}"
+    assert not http_errors, f"HTTP 4xx/5xx errors during DINOv3 WASM parity test: {http_errors}"
+    assert not [e for e in console_errors if "favicon" not in e.lower()], (
+        f"Console errors during DINOv3 WASM parity test: {console_errors}"
+    )
+    wrf_warnings = [w for w in console_warnings if "willreadfrequently" in w.lower()]
+    assert not wrf_warnings, f"willReadFrequently warnings during DINOv3 WASM parity test: {wrf_warnings}"
 
 
 def test_v3_quad_hires_ocr_canvas_and_preview(docs_server: str, browser, tmp_path: Path):
@@ -637,7 +773,7 @@ def test_v3_card_verifier_rw_gh_03_online_and_offline(docs_server: str, browser)
         """async (b64) => {
           window.__cv.clearVerifierCache();
           await window.__se.initScanner();
-          for (let i = 0; i < 80; i++) {
+          for (let i = 0; i < 240; i++) {
             const st = window.__se.getScannerStatus();
             if (st.modelReady && st.hasNumberReader) break;
             await new Promise(r => setTimeout(r, 250));
@@ -685,7 +821,7 @@ def test_v3_card_verifier_rw_gh_03_online_and_offline(docs_server: str, browser)
         """async (b64) => {
           window.__clearVer();
           await window.__se.initScanner();
-          for (let i = 0; i < 80; i++) {
+          for (let i = 0; i < 240; i++) {
             if (window.__se.getScannerStatus().modelReady) break;
             await new Promise(r => setTimeout(r, 250));
           }
@@ -717,9 +853,11 @@ def test_v3_card_verifier_rw_gh_03_online_and_offline(docs_server: str, browser)
     )
     assert res_on["verConfigMaxPrints"] == 5
     assert res_on["status"]["modelBackend"] == "wasm"
+    assert res_on["status"]["version"] == "3.0.0"
+    assert res_on["status"]["patchTokenStart"] == 5
     assert res_on["status"]["adapterRank"] == 256
     assert res_on["status"]["hasNumberReader"] is True
-    assert res_on["status"]["fusionVersion"] == "7.0.0"
+    assert res_on["status"]["fusionVersion"] == "8.0.0"
     assert res_on["verifier"]["ran"] is True and res_on["verifier"]["countOk"] >= 2, (
         f"Expected online verifier to run with >=2 fetched refs: {res_on}"
     )
@@ -1267,7 +1405,7 @@ def test_v2_blurry_gauntlet_live_browser_wasm(docs_server: str, browser):
         """() => {
           const b = document.querySelector('#settingsEngineModeBadge')?.textContent || '';
           const sub = document.querySelector('[data-engine-sub]')?.textContent || '';
-          return /dinov2/i.test(b) || /ready \\(wasm\\)/i.test(sub);
+          return /dinov3.*ready \\(wasm\\)/i.test(sub) || /dinov[23]/i.test(b) || /ready \\(wasm\\)/i.test(sub);
         }""",
         timeout=60000,
     )
@@ -1356,7 +1494,7 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
             console_errors.append(txt)
         elif msg.type == "warning":
             console_warnings.append(txt)
-        if any(k in txt.lower() for k in ("onnx", "dinov2", "transformers", "webgpu", "wasm", "cdn")):
+        if any(k in txt.lower() for k in ("onnx", "dinov2", "dinov3", "transformers", "webgpu", "wasm", "cdn")):
             cdn_events.append(f"[{msg.type}] {txt[:200]}")
 
     def on_response(res):
@@ -1385,7 +1523,7 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     )
     page.wait_for_timeout(1200)
 
-    # Probe exact engine state & whether full DINOv2 model starts/loads
+    # Probe exact engine state & whether full DINOv3 model starts/loads
     report["initialEngine"] = page.evaluate(
         """() => ({
           label: document.querySelector('[data-engine-label]')?.textContent?.trim(),
@@ -1449,14 +1587,14 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
         wild_photo = _make_synthetic_card_photo(tmp_path / "test_card.jpg")
     report["uploadedPhoto"] = wild_photo.name
 
-    # Wait for full DINOv2 WASM model ready BEFORE uploading so we test the real full pipeline
+    # Wait for full DINOv3 WASM model ready BEFORE uploading so we test the real full pipeline
     page.wait_for_function(
         """() => {
           const b = document.querySelector('#settingsEngineModeBadge')?.textContent || '';
           const sub = document.querySelector('[data-engine-sub]')?.textContent || '';
-          return /dinov2/i.test(b) || /ready \\(wasm\\)/i.test(sub);
+          return /dinov3.*ready \\(wasm\\)/i.test(sub) || /dinov[23]/i.test(b) || /ready \\(wasm\\)/i.test(sub);
         }""",
-        timeout=45000,
+        timeout=60000,
     )
     page.locator("#batchFileInput").set_input_files(str(wild_photo))
     page.wait_for_selector('#scanQueueList [data-qaction="add-to-portfolio"]', timeout=45000)
@@ -1482,9 +1620,9 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
 
     if wild_photo.name == "rw_edo_01.jpg":
         review_txt = report["reviewCard"]["text"]
-        assert "dinov2" in review_txt.lower(), f"Expected DINOv2 mode in review card, got:\n{review_txt}"
+        assert "dinov3" in review_txt.lower(), f"Expected DINOv3 mode in review card, got:\n{review_txt}"
         assert "rainbow energy" in review_txt.lower() and "ex1-95" in review_txt.lower(), (
-            f"Expected rw_edo_01.jpg to identify Rainbow Energy (ex1-95) #1 in browser WASM DINOv2 mode, got:\n{review_txt}"
+            f"Expected rw_edo_01.jpg to identify Rainbow Energy (ex1-95) #1 in browser WASM DINOv3 mode, got:\n{review_txt}"
         )
         assert "USD" in review_txt, f"Expected explicit USD currency clarity label on Scan Review card, got:\n{review_txt}"
 
@@ -1583,16 +1721,21 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     _assert_no_horizontal_overflow(page, f"pwa-benchmarks-{label}")
     bench_text = page.locator("#benchmarksContent").inner_text()
     assert "90.7" in bench_text or "68/75" in bench_text, f"Expected Round 4 real_wild score in Benchmarks tab: {bench_text[:400]}"
-    assert "Round 1" in bench_text and "Round 7" in bench_text and "Round 10" in bench_text and "Round 12" in bench_text and "Round 14" in bench_text, (
-        f"Expected Round 1..7..10..12..14 progression in Benchmarks tab: {bench_text[:800]}"
-    )
-    assert "94.5%" in bench_text and "98.0%" in bench_text, (
-        f"Expected V6 Round 14 real_wild Top-1/Top-3 metrics in Benchmarks tab: {bench_text[:800]}"
+    assert (
+        "Round 1" in bench_text
+        and "Round 7" in bench_text
+        and "Round 10" in bench_text
+        and "Round 12" in bench_text
+        and "Round 14" in bench_text
+        and "Round 16" in bench_text
+    ), f"Expected Round 1..7..10..12..14..16 progression in Benchmarks tab: {bench_text[:800]}"
+    assert "95.3%" in bench_text and "98.8%" in bench_text and "256" in bench_text, (
+        f"Expected V7 Round 16 real_wild Top-1 (95.3%) / Top-3 (98.8%) / 256 metrics in Benchmarks tab: {bench_text[:800]}"
     )
     assert "100.0%" in bench_text, (
-        f"Expected V6 Round 14 synthetic_stress Top-1 metric in Benchmarks tab: {bench_text[:800]}"
+        f"Expected V7 Round 16 synthetic_stress Top-1 metric in Benchmarks tab: {bench_text[:800]}"
     )
-    # Also verify live served benchmark-summary.json exposes V4 Round 12 & V6 Round 14 metrics verbatim
+    # Also verify live served benchmark-summary.json exposes Round 12, Round 14 & V7 Round 16 metrics verbatim
     bs_live = page.evaluate("async () => (await fetch('./data/benchmark-summary.json')).json()")
     r12_live = next(r for r in bs_live["rounds"] if r["round"] == 12)
     assert r12_live["v2"]["real_wild_all"]["top1"] == 236 and r12_live["v2"]["real_wild_all"]["total"] == 256
@@ -1608,11 +1751,20 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     assert r14_live["v2"]["multi_card"]["real_wild"]["matchedTotal"] == 50 and r14_live["v2"]["multi_card"]["real_wild"]["expectedTotal"] == 51
     assert r14_live["v2"]["multi_card"]["synthetic_stress"]["matchedTotal"] == 30 and r14_live["v2"]["multi_card"]["synthetic_stress"]["expectedTotal"] == 30
     assert r14_live["synthetic_stress"]["top1"] == 50 and r14_live["synthetic_stress"]["total"] == 50
+    r16_live = next(r for r in bs_live["rounds"] if r["round"] == 16)
+    assert r16_live["v2"]["real_wild_all"]["top1"] == 244 and r16_live["v2"]["real_wild_all"]["total"] == 256
+    assert r16_live["v2"]["real_wild_all"]["top1Rate"] == pytest.approx(0.9531, abs=1e-4)
+    assert r16_live["v2"]["real_wild_all"]["top3"] == 253 and r16_live["v2"]["real_wild_all"]["top5"] == 255
+    assert r16_live["v2"]["webcam_blur_gauntlet"]["top1"] == 99 and r16_live["v2"]["webcam_blur_gauntlet"]["total"] == 100
+    assert r16_live["v2"]["look_alike_traps"]["combined"]["top1"] == 37 and r16_live["v2"]["look_alike_traps"]["combined"]["total"] == 37
+    assert r16_live["v2"]["multi_card"]["real_wild"]["matchedTotal"] == 47 and r16_live["v2"]["multi_card"]["real_wild"]["expectedTotal"] == 51
+    assert r16_live["v2"]["multi_card"]["synthetic_stress"]["matchedTotal"] == 30 and r16_live["v2"]["multi_card"]["synthetic_stress"]["expectedTotal"] == 30
+    assert r16_live["synthetic_stress"]["top1"] == 50 and r16_live["synthetic_stress"]["total"] == 50
     page.locator("#benchmarksCard").evaluate("e => e.scrollIntoView({ block: 'start' })")
     page.wait_for_timeout(200)
     page.screenshot(path=str(SCREENSHOTS / f"pwa-{label}-benchmarks.png"), full_page=False)
 
-    # Record final engine state (check whether DINOv2 finished loading in background)
+    # Record final engine state (check whether DINOv3 finished loading in background)
     report["finalEngine"] = page.evaluate(
         """() => ({
           badge: document.querySelector('#settingsEngineModeBadge')?.textContent?.trim(),
@@ -1872,7 +2024,7 @@ def test_v5_finish_bitmask_refine_siblings_and_gold_guard_browser(docs_server: s
         """() => {
           const b = document.querySelector('#settingsEngineModeBadge')?.textContent || '';
           const sub = document.querySelector('[data-engine-sub]')?.textContent || '';
-          return /dinov2/i.test(b) || /ready \\(wasm\\)/i.test(sub);
+          return /dinov3.*ready \\(wasm\\)/i.test(sub) || /dinov[23]/i.test(b) || /ready \\(wasm\\)/i.test(sub);
         }""",
         timeout=60000,
     )
@@ -2280,7 +2432,9 @@ def test_v6_catalog_foil_pricing_avif_and_classic_reprint_browser(docs_server: s
     assert mod_res["status"]["indexLoaded"] is True
     assert mod_res["status"]["hasFinishBitmask"] is True
     assert mod_res["status"]["count"] == 21453
-    assert mod_res["status"]["fusionVersion"] == "7.0.0"
+    assert mod_res["status"]["version"] == "3.0.0"
+    assert mod_res["status"]["patchTokenStart"] == 5
+    assert mod_res["status"]["fusionVersion"] == "8.0.0"
     assert mod_res["metaCount"] == 21453
     assert mod_res["pocketCount"] == 0
     for cid in ("30th-c-030", "cel25cc-CC010", "svp-085", "swsh12.5gg-GG05", "sm3.5-78", "mep-030"):
