@@ -1,0 +1,3894 @@
+[
+  {
+    "id": "gnt_wc_01",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_01.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm6-121",
+    "card_ids": [
+      "sm6-121"
+    ],
+    "expected_names": [
+      "Naganadel GX"
+    ],
+    "expected_serials": [
+      "121/131"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "ring_aligned",
+      "sleeved",
+      "webcam"
+    ],
+    "width": 237,
+    "height": 320,
+    "sharpness_native": 165.11,
+    "sharpness_norm480": 31.48,
+    "brightness_mean": 114.54,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -2.79,
+      "blur_radius": 2.17,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "5c8a6d2ea08b3a2579a397b292631eed5e59fb4feb5e902893dcabcaba41e324",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (ring-aligned), r=2.17, q=60"
+  },
+  {
+    "id": "gnt_wc_02",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_02.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm3-72",
+    "card_ids": [
+      "sm3-72"
+    ],
+    "expected_names": [
+      "Sawk"
+    ],
+    "expected_serials": [
+      "72/147"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "ring_aligned",
+      "sleeved",
+      "warm_light",
+      "webcam"
+    ],
+    "width": 237,
+    "height": 320,
+    "sharpness_native": 53.5,
+    "sharpness_norm480": 11.46,
+    "brightness_mean": 127.62,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -3.43,
+      "blur_radius": 2.94,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "e2a5c5ef822d81a06e393f02d183e1229bc17189de2f8b94b5e4e6b487826ca1",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (ring-aligned), r=2.94, q=60"
+  },
+  {
+    "id": "gnt_wc_03",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_03.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/hgss1-36",
+    "card_ids": [
+      "hgss1-36"
+    ],
+    "expected_names": [
+      "Blissey"
+    ],
+    "expected_serials": [
+      "36/123"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "ring_aligned",
+      "sleeved",
+      "webcam"
+    ],
+    "width": 237,
+    "height": 320,
+    "sharpness_native": 117.85,
+    "sharpness_norm480": 23.2,
+    "brightness_mean": 159.65,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -5.49,
+      "blur_radius": 2.5,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "949c0f20be4b254e95a29c8350cd9abc504e150a14e623bb5b86a2e7e2a80b25",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (ring-aligned), r=2.50, q=60"
+  },
+  {
+    "id": "gnt_wc_04",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_04.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv06.5-040",
+    "card_ids": [
+      "sv06.5-040"
+    ],
+    "expected_names": [
+      "Genesect"
+    ],
+    "expected_serials": [
+      "040/64"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "ring_aligned",
+      "sleeved",
+      "webcam"
+    ],
+    "width": 237,
+    "height": 320,
+    "sharpness_native": 209.21,
+    "sharpness_norm480": 38.87,
+    "brightness_mean": 138.88,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -2.43,
+      "blur_radius": 1.85,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "21d013b1ad8e3f7708d82df18841dc3f71941b51ec8caa2ab2a5f4dd9ef5ee66",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (ring-aligned), r=1.85, q=60"
+  },
+  {
+    "id": "gnt_wc_05",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_05.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm7-12",
+    "card_ids": [
+      "sm7-12"
+    ],
+    "expected_names": [
+      "Seedot"
+    ],
+    "expected_serials": [
+      "12/168"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "ring_aligned",
+      "sleeved",
+      "warm_light",
+      "webcam"
+    ],
+    "width": 237,
+    "height": 320,
+    "sharpness_native": 68.57,
+    "sharpness_norm480": 13.91,
+    "brightness_mean": 125.49,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 1.89,
+      "blur_radius": 2.31,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "8db07b4b03ca8212223368f41604d1db9dd3292ed2143414d7d1307b47a2af6c",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (ring-aligned), r=2.31, q=60"
+  },
+  {
+    "id": "gnt_wc_06",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_06.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/me01-042",
+    "card_ids": [
+      "me01-042"
+    ],
+    "expected_names": [
+      "Snom"
+    ],
+    "expected_serials": [
+      "042/132"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "ring_aligned",
+      "sleeved",
+      "webcam"
+    ],
+    "width": 237,
+    "height": 320,
+    "sharpness_native": 41.61,
+    "sharpness_norm480": 9.0,
+    "brightness_mean": 148.23,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 0.25,
+      "blur_radius": 2.92,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "d793c59974820884a399e203a6608ac52a32dbc4627504f3b6453681d1e2951f",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (ring-aligned), r=2.92, q=60"
+  },
+  {
+    "id": "gnt_wc_07",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_07.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base5-73",
+    "card_ids": [
+      "base5-73"
+    ],
+    "expected_names": [
+      "The Boss's Way"
+    ],
+    "expected_serials": [
+      "73/82"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "ring_aligned",
+      "sleeved",
+      "warm_light",
+      "webcam"
+    ],
+    "width": 237,
+    "height": 320,
+    "sharpness_native": 120.21,
+    "sharpness_norm480": 23.74,
+    "brightness_mean": 127.45,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -2.98,
+      "blur_radius": 2.17,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "8765b6dcf2e0e48be7f865e4f1f1a38fd0780b8f586ec8c235d0d301f2dc01e6",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (ring-aligned), r=2.17, q=60"
+  },
+  {
+    "id": "gnt_wc_08",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_08.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/pop3-3",
+    "card_ids": [
+      "pop3-3"
+    ],
+    "expected_names": [
+      "Jolteon"
+    ],
+    "expected_serials": [
+      "3/17"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "ring_aligned",
+      "sleeved",
+      "warm_light",
+      "webcam"
+    ],
+    "width": 237,
+    "height": 320,
+    "sharpness_native": 61.53,
+    "sharpness_norm480": 12.68,
+    "brightness_mean": 137.16,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 0.11,
+      "blur_radius": 2.42,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "de2fe4983e88a76ab4ad4d8463f921d4a31134b8f9c6de5d8554eba79fb63d5e",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (ring-aligned), r=2.42, q=60"
+  },
+  {
+    "id": "gnt_wc_09",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_09.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy12-7",
+    "card_ids": [
+      "xy12-7"
+    ],
+    "expected_names": [
+      "Beedrill"
+    ],
+    "expected_serials": [
+      "7/108"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "ring_aligned",
+      "sleeved",
+      "warm_light",
+      "webcam"
+    ],
+    "width": 237,
+    "height": 320,
+    "sharpness_native": 103.72,
+    "sharpness_norm480": 20.58,
+    "brightness_mean": 127.38,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 5.66,
+      "blur_radius": 2.52,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "3cef782158908faac2176423b3337af451abaf14bb777832a558364c6f89569e",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (ring-aligned), r=2.52, q=60"
+  },
+  {
+    "id": "gnt_wc_10",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_10.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex8-24",
+    "card_ids": [
+      "ex8-24"
+    ],
+    "expected_names": [
+      "Seaking"
+    ],
+    "expected_serials": [
+      "24/107"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "ring_aligned",
+      "sleeved",
+      "webcam"
+    ],
+    "width": 237,
+    "height": 320,
+    "sharpness_native": 140.81,
+    "sharpness_norm480": 27.28,
+    "brightness_mean": 138.76,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -4.75,
+      "blur_radius": 1.96,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "e5d372715aa7cba1afd053f209e256421d1fc61433e031d5233ff3363ff11f0d",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (ring-aligned), r=1.96, q=60"
+  },
+  {
+    "id": "gnt_wc_11",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_11.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm10-196",
+    "card_ids": [
+      "sm10-196"
+    ],
+    "expected_names": [
+      "Muk & Alolan Muk GX"
+    ],
+    "expected_serials": [
+      "196/214"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 483.69,
+    "sharpness_norm480": 81.85,
+    "brightness_mean": 79.17,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 11.88,
+      "blur_radius": 2.06,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "61583e37eac7e4bedf1bc9fbf0bc1e9c4a756dc8b26ac065b9f37327a8462a9e",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.06, q=60"
+  },
+  {
+    "id": "gnt_wc_12",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_12.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/neo4-18",
+    "card_ids": [
+      "neo4-18"
+    ],
+    "expected_names": [
+      "Dark Magcargo"
+    ],
+    "expected_serials": [
+      "18/105"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "warm_light",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 54.48,
+    "sharpness_norm480": 10.73,
+    "brightness_mean": 67.75,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -9.6,
+      "blur_radius": 3.06,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "311188573df4ef9d38ada8af9ccfd8aaa7565137d65de617bb49a2fa45f7b5ad",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=3.06, q=60"
+  },
+  {
+    "id": "gnt_wc_13",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_13.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv03-059",
+    "card_ids": [
+      "sv03-059"
+    ],
+    "expected_names": [
+      "Wugtrio"
+    ],
+    "expected_serials": [
+      "059/197"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 84.64,
+    "sharpness_norm480": 16.09,
+    "brightness_mean": 114.44,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -6.41,
+      "blur_radius": 2.52,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "016f486bed5e2fb60ae929d233abb284c3c91bf915a5fb1f20fe2c152c84a000",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.52, q=60"
+  },
+  {
+    "id": "gnt_wc_14",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_14.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh12.5-029",
+    "card_ids": [
+      "swsh12.5-029"
+    ],
+    "expected_names": [
+      "Seel"
+    ],
+    "expected_serials": [
+      "029/159"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 145.8,
+    "sharpness_norm480": 26.04,
+    "brightness_mean": 85.71,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 6.07,
+      "blur_radius": 2.11,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "17a0e9867f73dd28fea04cbc751c4f56e0559aeb7c223987a1384d0fb3a11a6d",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.11, q=60"
+  },
+  {
+    "id": "gnt_wc_15",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_15.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy4-33",
+    "card_ids": [
+      "xy4-33"
+    ],
+    "expected_names": [
+      "Crobat"
+    ],
+    "expected_serials": [
+      "33/119"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 186.56,
+    "sharpness_norm480": 32.94,
+    "brightness_mean": 88.88,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 1.74,
+      "blur_radius": 2.22,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "ecb3034388a2d8e6372a4f6f03c61f8198c1e70cb30cda313281e18372d47fff",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.22, q=60"
+  },
+  {
+    "id": "gnt_wc_16",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_16.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-67",
+    "card_ids": [
+      "bw11-67"
+    ],
+    "expected_names": [
+      "Trubbish"
+    ],
+    "expected_serials": [
+      "67/113"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 93.05,
+    "sharpness_norm480": 17.51,
+    "brightness_mean": 87.49,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 5.98,
+      "blur_radius": 2.98,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "749fcff24ea60f721570a23db74286d0e26be6f12763457d4a9ff65a081ba989",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.98, q=60"
+  },
+  {
+    "id": "gnt_wc_17",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_17.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh11-110",
+    "card_ids": [
+      "swsh11-110"
+    ],
+    "expected_names": [
+      "Falinks"
+    ],
+    "expected_serials": [
+      "110/196"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 71.66,
+    "sharpness_norm480": 13.86,
+    "brightness_mean": 95.51,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 0.2,
+      "blur_radius": 3.19,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "e463591d174a72de59e4419d0949fb413f84db6e7edef4d33981508ddf3aa52a",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=3.19, q=60"
+  },
+  {
+    "id": "gnt_wc_18",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_18.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv05-052",
+    "card_ids": [
+      "sv05-052"
+    ],
+    "expected_names": [
+      "Raichu"
+    ],
+    "expected_serials": [
+      "052/162"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "warm_light",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 101.67,
+    "sharpness_norm480": 18.41,
+    "brightness_mean": 78.5,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -0.64,
+      "blur_radius": 2.36,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "9ae6ddb45c812e0cc21148f10c6875c33d5425d5fd862f3b01f6657699c90386",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.36, q=60"
+  },
+  {
+    "id": "gnt_wc_19",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_19.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw8-121",
+    "card_ids": [
+      "bw8-121"
+    ],
+    "expected_names": [
+      "Ether"
+    ],
+    "expected_serials": [
+      "121/135"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "warm_light",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 142.1,
+    "sharpness_norm480": 25.43,
+    "brightness_mean": 97.19,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -9.96,
+      "blur_radius": 2.26,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "a68158069cad9a6303d18d61f2d2745c675aff822420e47a4044665078f8aad9",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.26, q=60"
+  },
+  {
+    "id": "gnt_wc_20",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_20.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/neo3-28",
+    "card_ids": [
+      "neo3-28"
+    ],
+    "expected_names": [
+      "Flaaffy"
+    ],
+    "expected_serials": [
+      "28/64"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "warm_light",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 139.49,
+    "sharpness_norm480": 25.21,
+    "brightness_mean": 88.6,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -0.45,
+      "blur_radius": 2.16,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "8593a6e3bd619c5fc57c7715e98afd4a562a62bd4c04d2bd601d1a9a9d53f1a9",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.16, q=60"
+  },
+  {
+    "id": "gnt_wc_21",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_21.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/pl3-97",
+    "card_ids": [
+      "pl3-97"
+    ],
+    "expected_names": [
+      "Chimchar"
+    ],
+    "expected_serials": [
+      "97/147"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 169.48,
+    "sharpness_norm480": 31.38,
+    "brightness_mean": 113.28,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -7.92,
+      "blur_radius": 2.4,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "2b53edd9296fc945ed0ad996820ceb7b9c984dbd0da46b7591a3f0ea6b194870",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.40, q=60"
+  },
+  {
+    "id": "gnt_wc_22",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_22.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex2-77",
+    "card_ids": [
+      "ex2-77"
+    ],
+    "expected_names": [
+      "Seedot"
+    ],
+    "expected_serials": [
+      "77/100"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 70.44,
+    "sharpness_norm480": 14.07,
+    "brightness_mean": 122.52,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 8.91,
+      "blur_radius": 2.74,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "bba54dd8087361733581b70b7c98aea1ef6946fbe9a31519dfedfb7263bf9c04",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.74, q=60"
+  },
+  {
+    "id": "gnt_wc_23",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_23.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ecard1-39",
+    "card_ids": [
+      "ecard1-39"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "39/165"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 140.89,
+    "sharpness_norm480": 25.24,
+    "brightness_mean": 79.72,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -8.44,
+      "blur_radius": 2.1,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "1a4c1db70fdded9e1721491bc866aaf8a2b9895b34077d53718f2dbfe91e3a45",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.10, q=60"
+  },
+  {
+    "id": "gnt_wc_24",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_24.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/hgss2-83",
+    "card_ids": [
+      "hgss2-83"
+    ],
+    "expected_names": [
+      "Super Scoop Up"
+    ],
+    "expected_serials": [
+      "83/95"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 227.45,
+    "sharpness_norm480": 40.86,
+    "brightness_mean": 90.15,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -0.35,
+      "blur_radius": 2.12,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "7fe62a9fdbcdd0d6412e426a50d7ca5d97219ea21daf89897dc7a59b2763eaac",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.12, q=60"
+  },
+  {
+    "id": "gnt_wc_25",
+    "path": "benchmarks/stress_images/gauntlet/gnt_wc_25.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "webcam_320p",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bwp-BW24",
+    "card_ids": [
+      "bwp-BW24"
+    ],
+    "expected_names": [
+      "Zekrom"
+    ],
+    "expected_serials": [
+      "BW24/101"
+    ],
+    "tags": [
+      "blurry",
+      "low_res",
+      "sleeved",
+      "tilted",
+      "warm_light",
+      "webcam"
+    ],
+    "width": 240,
+    "height": 320,
+    "sharpness_native": 117.34,
+    "sharpness_norm480": 21.82,
+    "brightness_mean": 82.9,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 2.38,
+      "blur_radius": 2.74,
+      "downscale_long_side": 320,
+      "jpeg_roundtrip_q": 60
+    },
+    "sha256": "20241481336f09d54feccd4afd4bcad3ef2d1dd452db51f9452293cbcc6da179",
+    "verified_by_visual_inspection": false,
+    "notes": "320p webcam (desk), r=2.74, q=60"
+  },
+  {
+    "id": "gnt_dr4_01",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_01.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/me03-067",
+    "card_ids": [
+      "me03-067"
+    ],
+    "expected_names": [
+      "Furfrou"
+    ],
+    "expected_serials": [
+      "067/88"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 2.37,
+    "sharpness_norm480": 4.12,
+    "brightness_mean": 147.82,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -2.05,
+      "blur_radius": 4.34
+    },
+    "sha256": "19e52db332f6ac2c8e59398fcfe907b19022c37b8abbdbfdc5b0fb9df707cbcc",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.34 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr4_02",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_02.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/fut2020-3",
+    "card_ids": [
+      "fut2020-3"
+    ],
+    "expected_names": [
+      "Grookey on the Ball"
+    ],
+    "expected_serials": [
+      "3/5"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 2.34,
+    "sharpness_norm480": 3.38,
+    "brightness_mean": 134.24,
+    "distortion_params": {
+      "bg": "clutter",
+      "tilt_deg": 4.76,
+      "blur_radius": 4.56
+    },
+    "sha256": "2b1a6601470c4485a4ad674d8d25e71bffa06da307ac6db9c83e0298074010e6",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.56 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr4_03",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_03.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh9-052",
+    "card_ids": [
+      "swsh9-052"
+    ],
+    "expected_names": [
+      "Pachirisu"
+    ],
+    "expected_serials": [
+      "052/172"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 2.05,
+    "sharpness_norm480": 3.24,
+    "brightness_mean": 152.24,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -0.52,
+      "blur_radius": 4.75
+    },
+    "sha256": "be62a077a996595ff2bb3f7711f6d2d7a50474a0d51abbacd607ed0c14500e85",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.75 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr4_04",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_04.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy9-5",
+    "card_ids": [
+      "xy9-5"
+    ],
+    "expected_names": [
+      "Kricketot"
+    ],
+    "expected_serials": [
+      "5/122"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 2.5,
+    "sharpness_norm480": 3.65,
+    "brightness_mean": 136.01,
+    "distortion_params": {
+      "bg": "clutter",
+      "tilt_deg": 2.77,
+      "blur_radius": 4.43
+    },
+    "sha256": "00bcae4e0d84ffe8b3bbe266e9699fdbab929db1d88c7d96ce36fea3f1a5d492",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.43 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr4_05",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_05.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv10.5b-145",
+    "card_ids": [
+      "sv10.5b-145"
+    ],
+    "expected_names": [
+      "Axew"
+    ],
+    "expected_serials": [
+      "145/86"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 2.5,
+    "sharpness_norm480": 4.08,
+    "brightness_mean": 104.96,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 6.08,
+      "blur_radius": 4.4
+    },
+    "sha256": "3b84978376bd3bd46c8bf844009637828a811faf207f6c607c2c66ce43829500",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.40 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr4_06",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_06.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh8-183",
+    "card_ids": [
+      "swsh8-183"
+    ],
+    "expected_names": [
+      "Excadrill"
+    ],
+    "expected_serials": [
+      "183/264"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 2.76,
+    "sharpness_norm480": 4.21,
+    "brightness_mean": 155.08,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -3.17,
+      "blur_radius": 4.25
+    },
+    "sha256": "de03f3fec88422d3eae2053d8ef02fec000ab585922facbda9644eccb6cd380e",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.25 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr4_07",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_07.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex15-10",
+    "card_ids": [
+      "ex15-10"
+    ],
+    "expected_names": [
+      "Snorlax \u03b4"
+    ],
+    "expected_serials": [
+      "10/101"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.74,
+    "sharpness_norm480": 5.44,
+    "brightness_mean": 80.7,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 1.79,
+      "blur_radius": 3.9
+    },
+    "sha256": "b0bb6333ec7972f5d2b334bf879e835f51fd8e885d51b2a5f9202d07c532962f",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=3.90 (slate)"
+  },
+  {
+    "id": "gnt_dr4_08",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_08.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/svp-077",
+    "card_ids": [
+      "svp-077"
+    ],
+    "expected_names": [
+      "Floragato"
+    ],
+    "expected_serials": [
+      "077/225"
+    ],
+    "tags": [
+      "blurry",
+      "cluttered_bg",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.7,
+    "sharpness_norm480": 7.48,
+    "brightness_mean": 119.74,
+    "distortion_params": {
+      "bg": "clutter",
+      "tilt_deg": 8.38,
+      "blur_radius": 3.83
+    },
+    "sha256": "f6a14a0cd905fd7235ee6125ad684adc9805f1d4b4ac3f43a8a0526ec5d31e62",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=3.83 (clutter)"
+  },
+  {
+    "id": "gnt_dr4_09",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_09.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/col1-72",
+    "card_ids": [
+      "col1-72"
+    ],
+    "expected_names": [
+      "Tangela"
+    ],
+    "expected_serials": [
+      "72/95"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 2.02,
+    "sharpness_norm480": 8.56,
+    "brightness_mean": 70.71,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 1.29,
+      "blur_radius": 3.66
+    },
+    "sha256": "e6b02f8bd679bd0b5cf8c690d81b2d733285c0786a164d7157798950eb2b608d",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=3.66 (slate)"
+  },
+  {
+    "id": "gnt_dr4_10",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_10.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/pop7-17",
+    "card_ids": [
+      "pop7-17"
+    ],
+    "expected_names": [
+      "Spinda"
+    ],
+    "expected_serials": [
+      "17/17"
+    ],
+    "tags": [
+      "blurry",
+      "cluttered_bg",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.26,
+    "sharpness_norm480": 3.96,
+    "brightness_mean": 109.92,
+    "distortion_params": {
+      "bg": "clutter",
+      "tilt_deg": -0.96,
+      "blur_radius": 4.44
+    },
+    "sha256": "e9068aeda80964c91bcfd9444203ef1ee46ae796082b92988254969b34ea972b",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.44 (clutter)"
+  },
+  {
+    "id": "gnt_dr4_11",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_11.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw2-89",
+    "card_ids": [
+      "bw2-89"
+    ],
+    "expected_names": [
+      "Tornadus"
+    ],
+    "expected_serials": [
+      "89/98"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.78,
+    "sharpness_norm480": 4.8,
+    "brightness_mean": 123.08,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -5.55,
+      "blur_radius": 4.78
+    },
+    "sha256": "1124fe58d1ff221c2ba1a67900c81b36f84f24c568bcb5c6c23c61df5abc905a",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.78 (wood)"
+  },
+  {
+    "id": "gnt_dr4_12",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_12.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex16-30",
+    "card_ids": [
+      "ex16-30"
+    ],
+    "expected_names": [
+      "Glalie"
+    ],
+    "expected_serials": [
+      "30/108"
+    ],
+    "tags": [
+      "blurry",
+      "cluttered_bg",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.87,
+    "sharpness_norm480": 10.38,
+    "brightness_mean": 104.33,
+    "distortion_params": {
+      "bg": "clutter",
+      "tilt_deg": -4.41,
+      "blur_radius": 3.53
+    },
+    "sha256": "4eb080feda86a5a608cfb78f95813fd73df6e1a99c73c181a77fee3fbe75ff6d",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=3.53 (clutter)"
+  },
+  {
+    "id": "gnt_dr4_13",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_13.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex4-6",
+    "card_ids": [
+      "ex4-6"
+    ],
+    "expected_names": [
+      "Team Aqua's Walrein"
+    ],
+    "expected_serials": [
+      "6/95"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.65,
+    "sharpness_norm480": 5.59,
+    "brightness_mean": 78.45,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -5.8,
+      "blur_radius": 4.6
+    },
+    "sha256": "6a59771548767ab2ffd7b717a97321ee308a72e25182266e7cd315bbbca04064",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.60 (slate)"
+  },
+  {
+    "id": "gnt_dr4_14",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_14.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy5-98",
+    "card_ids": [
+      "xy5-98"
+    ],
+    "expected_names": [
+      "Honedge"
+    ],
+    "expected_serials": [
+      "98/160"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.84,
+    "sharpness_norm480": 7.66,
+    "brightness_mean": 90.97,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 9.09,
+      "blur_radius": 4.07
+    },
+    "sha256": "d30ff37cfab89a77db7bcd12fdf188035eb471a691982d76ea785e2dd7427fa8",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.07 (slate)"
+  },
+  {
+    "id": "gnt_dr4_15",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_15.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh3.5-12",
+    "card_ids": [
+      "swsh3.5-12"
+    ],
+    "expected_names": [
+      "Sharpedo"
+    ],
+    "expected_serials": [
+      "12/73"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.68,
+    "sharpness_norm480": 5.42,
+    "brightness_mean": 74.34,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -9.62,
+      "blur_radius": 4.55
+    },
+    "sha256": "dcb0efa85f5b314f97d828baa761e068146017acd616d0c63d6065a00dd93de8",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.55 (slate)"
+  },
+  {
+    "id": "gnt_dr4_16",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_16.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw4-7",
+    "card_ids": [
+      "bw4-7"
+    ],
+    "expected_names": [
+      "Simisage"
+    ],
+    "expected_serials": [
+      "7/99"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.96,
+    "sharpness_norm480": 5.67,
+    "brightness_mean": 116.71,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 7.75,
+      "blur_radius": 4.52
+    },
+    "sha256": "de0217a923e3935c7ea5dcbc6001663bc9e68d0f6d99c266b00632952095dcc0",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.52 (wood)"
+  },
+  {
+    "id": "gnt_dr4_17",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_17.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/me04-060",
+    "card_ids": [
+      "me04-060"
+    ],
+    "expected_names": [
+      "Metang"
+    ],
+    "expected_serials": [
+      "060/86"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 2.03,
+    "sharpness_norm480": 7.06,
+    "brightness_mean": 109.56,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -2.49,
+      "blur_radius": 3.77
+    },
+    "sha256": "0f1fe79bf94726c3d5ea9bf0ec3ad3ad2e0478cab52e266c4c01ce80bff62fab",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=3.77 (wood)"
+  },
+  {
+    "id": "gnt_dr4_18",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_18.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/hgss3-70",
+    "card_ids": [
+      "hgss3-70"
+    ],
+    "expected_names": [
+      "Togepi"
+    ],
+    "expected_serials": [
+      "70/90"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.57,
+    "sharpness_norm480": 5.14,
+    "brightness_mean": 89.1,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 7.55,
+      "blur_radius": 4.31
+    },
+    "sha256": "70d9a053705c2986db236947eb199d41218dafaf7ada534ca3232c6a530b4ed8",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.31 (slate)"
+  },
+  {
+    "id": "gnt_dr4_19",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_19.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv07-127",
+    "card_ids": [
+      "sv07-127"
+    ],
+    "expected_names": [
+      "Cyclizar"
+    ],
+    "expected_serials": [
+      "127/142"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.31,
+    "sharpness_norm480": 5.24,
+    "brightness_mean": 89.42,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -2.05,
+      "blur_radius": 4.08
+    },
+    "sha256": "540baddba5f43735daed17bb52e59e750ec5d44e46f480e8315a13ae7dd27caa",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.08 (fabric)"
+  },
+  {
+    "id": "gnt_dr4_20",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr4_20.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r4",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh4.5-5",
+    "card_ids": [
+      "swsh4.5-5"
+    ],
+    "expected_names": [
+      "Tropius"
+    ],
+    "expected_serials": [
+      "5/72"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r4"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.83,
+    "sharpness_norm480": 4.81,
+    "brightness_mean": 120.32,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 3.25,
+      "blur_radius": 4.77
+    },
+    "sha256": "d6d32e87e2dabd4c8399510c03b1a2045b71063d576ed93bbc2a4f68e8b87310",
+    "verified_by_visual_inspection": false,
+    "notes": "Heavy defocus r=4.77 (wood)"
+  },
+  {
+    "id": "gnt_dr6_01",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_01.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh12-189",
+    "card_ids": [
+      "swsh12-189"
+    ],
+    "expected_names": [
+      "Candice"
+    ],
+    "expected_serials": [
+      "189/195"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 2.43,
+    "sharpness_norm480": 3.18,
+    "brightness_mean": 133.9,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 4.38,
+      "blur_radius": 5.41
+    },
+    "sha256": "103d614f199d3234944c8cf0c03980e6356e1a8f0b8638d98a25dba284892b31",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=5.41 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr6_02",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_02.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw10-49",
+    "card_ids": [
+      "bw10-49"
+    ],
+    "expected_names": [
+      "Machamp"
+    ],
+    "expected_serials": [
+      "49/101"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 2.22,
+    "sharpness_norm480": 3.27,
+    "brightness_mean": 144.8,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -0.42,
+      "blur_radius": 5.61
+    },
+    "sha256": "ddbebdf042fbfcaa989ac48fbb0ce69ff7a4bb34f5f5ec94c41ae038150f7efb",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=5.61 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr6_03",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_03.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/si1-16",
+    "card_ids": [
+      "si1-16"
+    ],
+    "expected_names": [
+      "Lickitung"
+    ],
+    "expected_serials": [
+      "16/18"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 2.27,
+    "sharpness_norm480": 2.67,
+    "brightness_mean": 149.39,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -3.35,
+      "blur_radius": 6.03
+    },
+    "sha256": "044e902fde76f65fa2d48bd3f24aad25825d71424604da5cf4ad6dff9382a886",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=6.03 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr6_04",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_04.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex9-71",
+    "card_ids": [
+      "ex9-71"
+    ],
+    "expected_names": [
+      "Voltorb"
+    ],
+    "expected_serials": [
+      "71/106"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 1.78,
+    "sharpness_norm480": 2.5,
+    "brightness_mean": 172.45,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 0.61,
+      "blur_radius": 5.72
+    },
+    "sha256": "8491facd4f0565a8858a6974235d6dbb95f3a7ae13f1afb604482ffd1bea370c",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=5.72 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr6_05",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_05.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": true,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw9-38",
+    "card_ids": [
+      "bw9-38"
+    ],
+    "expected_names": [
+      "Thundurus-EX"
+    ],
+    "expected_serials": [
+      "38/116"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6",
+      "ring_aligned"
+    ],
+    "width": 480,
+    "height": 640,
+    "sharpness_native": 2.31,
+    "sharpness_norm480": 3.26,
+    "brightness_mean": 120.95,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -3.93,
+      "blur_radius": 5.91
+    },
+    "sha256": "b331db68f4757069327a536ec28bd33f75c588f26ad1da624fb95bbc679ad67b",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=5.91 (ring-aligned)"
+  },
+  {
+    "id": "gnt_dr6_06",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_06.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/gym1-17",
+    "card_ids": [
+      "gym1-17"
+    ],
+    "expected_names": [
+      "Lt. Surge"
+    ],
+    "expected_serials": [
+      "17/132"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.34,
+    "sharpness_norm480": 3.97,
+    "brightness_mean": 92.14,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -8.32,
+      "blur_radius": 5.39
+    },
+    "sha256": "4f4923af1679d61d4eb240272079c2b10a83e16b2f1172a4800f7302e1188b7e",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=5.39 (fabric)"
+  },
+  {
+    "id": "gnt_dr6_07",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_07.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm1-61",
+    "card_ids": [
+      "sm1-61"
+    ],
+    "expected_names": [
+      "Espeon GX"
+    ],
+    "expected_serials": [
+      "61/149"
+    ],
+    "tags": [
+      "blurry",
+      "cluttered_bg",
+      "defocus_r6"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.27,
+    "sharpness_norm480": 2.53,
+    "brightness_mean": 105.73,
+    "distortion_params": {
+      "bg": "clutter",
+      "tilt_deg": -2.62,
+      "blur_radius": 6.12
+    },
+    "sha256": "c102a9b32e0b1f76a4601d6cc1f7ff05339f9923f17068be8c7e4cd60b338b19",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=6.12 (clutter)"
+  },
+  {
+    "id": "gnt_dr6_08",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_08.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/dp4-21",
+    "card_ids": [
+      "dp4-21"
+    ],
+    "expected_names": [
+      "Lapras"
+    ],
+    "expected_serials": [
+      "21/106"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.31,
+    "sharpness_norm480": 3.29,
+    "brightness_mean": 107.8,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 6.92,
+      "blur_radius": 5.72
+    },
+    "sha256": "c6c2364af0e0f173e3fe00f83d9bb38a13d0883a6b8d094cc10cdffd2dce34b3",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=5.72 (fabric)"
+  },
+  {
+    "id": "gnt_dr6_09",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_09.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy3-40",
+    "card_ids": [
+      "xy3-40"
+    ],
+    "expected_names": [
+      "Gothorita"
+    ],
+    "expected_serials": [
+      "40/111"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.5,
+    "sharpness_norm480": 3.67,
+    "brightness_mean": 90.96,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 8.35,
+      "blur_radius": 6.02
+    },
+    "sha256": "70ede321f60084706370702a7867f84ea1b68a0adb06ea017cc350f0906c2b37",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=6.02 (slate)"
+  },
+  {
+    "id": "gnt_dr6_10",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_10.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/gym2-80",
+    "card_ids": [
+      "gym2-80"
+    ],
+    "expected_names": [
+      "Koga's Pidgey"
+    ],
+    "expected_serials": [
+      "80/132"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.84,
+    "sharpness_norm480": 4.18,
+    "brightness_mean": 130.24,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 4.4,
+      "blur_radius": 5.29
+    },
+    "sha256": "e701c9a564d83b95bbaa0e0f384b7c541b4dd96ae97c511106138c9818ede422",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=5.29 (wood)"
+  },
+  {
+    "id": "gnt_dr6_11",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_11.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ru1-8",
+    "card_ids": [
+      "ru1-8"
+    ],
+    "expected_names": [
+      "Zapdos"
+    ],
+    "expected_serials": [
+      "8/16"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.63,
+    "sharpness_norm480": 3.09,
+    "brightness_mean": 119.71,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 4.0,
+      "blur_radius": 5.81
+    },
+    "sha256": "931098e6e4b5085f1bcb9c3733fcf4dae7bc54bbe2ebfd59909fbd6053b7ef92",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=5.81 (wood)"
+  },
+  {
+    "id": "gnt_dr6_12",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_12.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy0-23",
+    "card_ids": [
+      "xy0-23"
+    ],
+    "expected_names": [
+      "Granbull"
+    ],
+    "expected_serials": [
+      "23/39"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.72,
+    "sharpness_norm480": 3.76,
+    "brightness_mean": 107.48,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 4.15,
+      "blur_radius": 5.7
+    },
+    "sha256": "2f66016ade5745cb269dce839630d7f82c40eac4dff5d7d77b905ae0aafc4171",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=5.70 (wood)"
+  },
+  {
+    "id": "gnt_dr6_13",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_13.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/smp-SM87",
+    "card_ids": [
+      "smp-SM87"
+    ],
+    "expected_names": [
+      "Latias"
+    ],
+    "expected_serials": [
+      "SM87/248"
+    ],
+    "tags": [
+      "blurry",
+      "cluttered_bg",
+      "defocus_r6"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.41,
+    "sharpness_norm480": 3.44,
+    "brightness_mean": 110.0,
+    "distortion_params": {
+      "bg": "clutter",
+      "tilt_deg": 7.09,
+      "blur_radius": 5.25
+    },
+    "sha256": "5b59ac3ea6c9271c4b665495eee536aa34b3ae3799f1f673109d7ff17d16bb79",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=5.25 (clutter)"
+  },
+  {
+    "id": "gnt_dr6_14",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_14.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh3-81",
+    "card_ids": [
+      "swsh3-81"
+    ],
+    "expected_names": [
+      "Mimikyu"
+    ],
+    "expected_serials": [
+      "81/189"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.06,
+    "sharpness_norm480": 3.04,
+    "brightness_mean": 77.66,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 1.14,
+      "blur_radius": 6.02
+    },
+    "sha256": "d3783c0c8aa90cfde63896525ae921434079f49b5f99347648a007c394c296e7",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=6.02 (fabric)"
+  },
+  {
+    "id": "gnt_dr6_15",
+    "path": "benchmarks/stress_images/gauntlet/gnt_dr6_15.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "defocus_r6",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/pl4-32",
+    "card_ids": [
+      "pl4-32"
+    ],
+    "expected_names": [
+      "Spiritomb"
+    ],
+    "expected_serials": [
+      "32/99"
+    ],
+    "tags": [
+      "blurry",
+      "defocus_r6"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 1.13,
+    "sharpness_norm480": 2.87,
+    "brightness_mean": 79.29,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 6.15,
+      "blur_radius": 6.21
+    },
+    "sha256": "16911e2714d94d8b260a9ac8169c82f1318ac643566a40204e7eac1534708723",
+    "verified_by_visual_inspection": false,
+    "notes": "Extreme defocus r=6.21 (fabric)"
+  },
+  {
+    "id": "gnt_mb_01",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_01.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy1-109",
+    "card_ids": [
+      "xy1-109"
+    ],
+    "expected_names": [
+      "Herdier"
+    ],
+    "expected_serials": [
+      "109/146"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 75.45,
+    "sharpness_norm480": 164.73,
+    "brightness_mean": 111.96,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -11.34,
+      "motion_length": 9,
+      "motion_angle": 174.8
+    },
+    "sha256": "a71a72abcb9f802536504504e9510bf5ef2368929a6c7281c771a02c2913c478",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=9px angle=174.8 deg"
+  },
+  {
+    "id": "gnt_mb_02",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_02.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/pop1-14",
+    "card_ids": [
+      "pop1-14"
+    ],
+    "expected_names": [
+      "Surskit"
+    ],
+    "expected_serials": [
+      "14/17"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 37.29,
+    "sharpness_norm480": 92.44,
+    "brightness_mean": 84.56,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 6.84,
+      "motion_length": 15,
+      "motion_angle": 106.3
+    },
+    "sha256": "d43234087933a57f48b920201526802aa836f5f352dc34d40d7f92f5b0482fff",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=15px angle=106.3 deg"
+  },
+  {
+    "id": "gnt_mb_03",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_03.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base4-104",
+    "card_ids": [
+      "base4-104"
+    ],
+    "expected_names": [
+      "Lass"
+    ],
+    "expected_serials": [
+      "104/130"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 50.69,
+    "sharpness_norm480": 130.13,
+    "brightness_mean": 89.6,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -10.92,
+      "motion_length": 10,
+      "motion_angle": 56.4
+    },
+    "sha256": "91d9876a8b35c70cf92b93ac68a097e8c712f4548cf24d4eabc2897c5a3ae3c4",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=10px angle=56.4 deg"
+  },
+  {
+    "id": "gnt_mb_04",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_04.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv04.5-086",
+    "card_ids": [
+      "sv04.5-086"
+    ],
+    "expected_names": [
+      "Paldean Student"
+    ],
+    "expected_serials": [
+      "086/91"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 39.54,
+    "sharpness_norm480": 79.68,
+    "brightness_mean": 115.33,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 0.14,
+      "motion_length": 17,
+      "motion_angle": 148.0
+    },
+    "sha256": "4124a3c84967cac3435b1d8b6e657ace86afc2a16de0f36c4c2d6f16b5e5a5a7",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=17px angle=148.0 deg"
+  },
+  {
+    "id": "gnt_mb_05",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_05.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv02-005",
+    "card_ids": [
+      "sv02-005"
+    ],
+    "expected_names": [
+      "Forretress ex"
+    ],
+    "expected_serials": [
+      "005/193"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 101.22,
+    "sharpness_norm480": 227.73,
+    "brightness_mean": 115.14,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 4.02,
+      "motion_length": 9,
+      "motion_angle": 144.7
+    },
+    "sha256": "a6d5dbb43b085677b1354d054ae465fb2bb88c3aae2776481918d0dd09934631",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=9px angle=144.7 deg"
+  },
+  {
+    "id": "gnt_mb_06",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_06.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/30th-117",
+    "card_ids": [
+      "30th-117"
+    ],
+    "expected_names": [
+      "Eevee"
+    ],
+    "expected_serials": [
+      "117/128"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 43.16,
+    "sharpness_norm480": 122.98,
+    "brightness_mean": 121.54,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 11.35,
+      "motion_length": 13,
+      "motion_angle": 19.9
+    },
+    "sha256": "f3ab3d95275e3f3843fedf2c9b54c7404cc09f1d36fd96a454bb1540b6395947",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=13px angle=19.9 deg"
+  },
+  {
+    "id": "gnt_mb_07",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_07.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/pop6-9",
+    "card_ids": [
+      "pop6-9"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "9/17"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 55.99,
+    "sharpness_norm480": 121.49,
+    "brightness_mean": 102.85,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 7.79,
+      "motion_length": 16,
+      "motion_angle": 93.4
+    },
+    "sha256": "d399a31e45daaadf2ab5f4b6bbc94abb82f7e07ce176ba706b54d3ba79cce81c",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=16px angle=93.4 deg"
+  },
+  {
+    "id": "gnt_mb_08",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_08.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm2-14",
+    "card_ids": [
+      "sm2-14"
+    ],
+    "expected_names": [
+      "Oricorio"
+    ],
+    "expected_serials": [
+      "14/145"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 45.49,
+    "sharpness_norm480": 114.75,
+    "brightness_mean": 97.61,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -3.25,
+      "motion_length": 10,
+      "motion_angle": 153.0
+    },
+    "sha256": "8eb4133d2ce4be4f4b18d6777e72277020142b164b11a5044b024d4cece4bc8a",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=10px angle=153.0 deg"
+  },
+  {
+    "id": "gnt_mb_09",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_09.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/me02.5-247",
+    "card_ids": [
+      "me02.5-247"
+    ],
+    "expected_names": [
+      "Dreepy"
+    ],
+    "expected_serials": [
+      "247/217"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 40.19,
+    "sharpness_norm480": 62.33,
+    "brightness_mean": 85.82,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -9.21,
+      "motion_length": 13,
+      "motion_angle": 31.5
+    },
+    "sha256": "3f41431421d29140dbad9f8800bbdc110dbf3f3c5658701bcd1d0242f53b673e",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=13px angle=31.5 deg"
+  },
+  {
+    "id": "gnt_mb_10",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_10.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm4-93",
+    "card_ids": [
+      "sm4-93"
+    ],
+    "expected_names": [
+      "Devoured Field"
+    ],
+    "expected_serials": [
+      "93/111"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 41.93,
+    "sharpness_norm480": 63.39,
+    "brightness_mean": 86.68,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -1.8,
+      "motion_length": 17,
+      "motion_angle": 122.6
+    },
+    "sha256": "796bcc76bac1501b81fa01d7476a03004dfce53e70b69363a2f3a7c32eb75eb8",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=17px angle=122.6 deg"
+  },
+  {
+    "id": "gnt_mb_11",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_11.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sma-SV62",
+    "card_ids": [
+      "sma-SV62"
+    ],
+    "expected_names": [
+      "Nihilego-GX"
+    ],
+    "expected_serials": [
+      "SV62/94"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 133.2,
+    "sharpness_norm480": 378.21,
+    "brightness_mean": 95.67,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 6.86,
+      "motion_length": 12,
+      "motion_angle": 116.6
+    },
+    "sha256": "1b83a51cafdb3e07f6058a1c232137181ccb035d7bf549856a8c5d62be331231",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=12px angle=116.6 deg"
+  },
+  {
+    "id": "gnt_mb_12",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_12.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/pop8-12",
+    "card_ids": [
+      "pop8-12"
+    ],
+    "expected_names": [
+      "Chimchar"
+    ],
+    "expected_serials": [
+      "12/17"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 27.1,
+    "sharpness_norm480": 53.74,
+    "brightness_mean": 100.73,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 0.2,
+      "motion_length": 11,
+      "motion_angle": 45.4
+    },
+    "sha256": "d55f789c80ea803777898b4432aa721cc129ff25c82f88cfac6754f62c7167b7",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=11px angle=45.4 deg"
+  },
+  {
+    "id": "gnt_mb_13",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_13.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/dc1-23",
+    "card_ids": [
+      "dc1-23"
+    ],
+    "expected_names": [
+      "Aqua Diffuser"
+    ],
+    "expected_serials": [
+      "23/34"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 40.43,
+    "sharpness_norm480": 93.43,
+    "brightness_mean": 125.0,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": 6.84,
+      "motion_length": 16,
+      "motion_angle": 147.0
+    },
+    "sha256": "1bd39956a0a8256918e2b8cbc67b20ef5348039301282b17f6e843333f9c2681",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=16px angle=147.0 deg"
+  },
+  {
+    "id": "gnt_mb_14",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_14.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ecard3-121",
+    "card_ids": [
+      "ecard3-121"
+    ],
+    "expected_names": [
+      "Apricorn Maker"
+    ],
+    "expected_serials": [
+      "121/144"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 16.46,
+    "sharpness_norm480": 30.32,
+    "brightness_mean": 100.92,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -7.52,
+      "motion_length": 17,
+      "motion_angle": 17.1
+    },
+    "sha256": "e19d2f90d26d503740ba737b3f2b5d45c3c896427b2a8efd03065239c121db81",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=17px angle=17.1 deg"
+  },
+  {
+    "id": "gnt_mb_15",
+    "path": "benchmarks/stress_images/gauntlet/gnt_mb_15.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "motion_blur",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sm9-156",
+    "card_ids": [
+      "sm9-156"
+    ],
+    "expected_names": [
+      "Viridian Forest"
+    ],
+    "expected_serials": [
+      "156/181"
+    ],
+    "tags": [
+      "blurry",
+      "motion_blur",
+      "tilted"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 64.83,
+    "sharpness_norm480": 114.3,
+    "brightness_mean": 119.46,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -0.58,
+      "motion_length": 10,
+      "motion_angle": 130.0
+    },
+    "sha256": "ce8ed58909f64810aaf9fbf696db5ae8cd6786ff0a596039461512595fbe5476",
+    "verified_by_visual_inspection": false,
+    "notes": "Directional motion blur len=10px angle=130.0 deg"
+  },
+  {
+    "id": "gnt_bfg_01",
+    "path": "benchmarks/stress_images/gauntlet/gnt_bfg_01.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "bad_framing_glare",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy7-73",
+    "card_ids": [
+      "xy7-73"
+    ],
+    "expected_names": [
+      "Faded Town"
+    ],
+    "expected_serials": [
+      "73/98"
+    ],
+    "tags": [
+      "blurry",
+      "clipped",
+      "dark",
+      "glare",
+      "hand_held",
+      "sleeved"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 4.01,
+    "sharpness_norm480": 20.5,
+    "brightness_mean": 102.38,
+    "distortion_params": {
+      "bg": "fabric",
+      "clip_edge": "top",
+      "clip_fraction": 0.14,
+      "tilt_deg": 6.36,
+      "blur_radius": 1.94
+    },
+    "sha256": "fa2d30a3d494376e1818848eae5ca5e4eaa967784e22af42d9ab13318df94d23",
+    "verified_by_visual_inspection": false,
+    "notes": "Clipped top 14%, thumb + harsh glare + dim + r=1.94"
+  },
+  {
+    "id": "gnt_bfg_02",
+    "path": "benchmarks/stress_images/gauntlet/gnt_bfg_02.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "bad_framing_glare",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh10-059",
+    "card_ids": [
+      "swsh10-059"
+    ],
+    "expected_names": [
+      "Mismagius"
+    ],
+    "expected_serials": [
+      "059/189"
+    ],
+    "tags": [
+      "blurry",
+      "clipped",
+      "dark",
+      "glare",
+      "hand_held",
+      "sleeved"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 2.89,
+    "sharpness_norm480": 13.19,
+    "brightness_mean": 70.57,
+    "distortion_params": {
+      "bg": "fabric",
+      "clip_edge": "right",
+      "clip_fraction": 0.133,
+      "tilt_deg": 2.33,
+      "blur_radius": 2.39
+    },
+    "sha256": "d6cb94976d18195bf4f9475ca83eade574c0d6881c43021c69b5e32cf94bda92",
+    "verified_by_visual_inspection": false,
+    "notes": "Clipped right 13%, thumb + harsh glare + dim + r=2.39"
+  },
+  {
+    "id": "gnt_bfg_03",
+    "path": "benchmarks/stress_images/gauntlet/gnt_bfg_03.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "bad_framing_glare",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv09-040",
+    "card_ids": [
+      "sv09-040"
+    ],
+    "expected_names": [
+      "Wailmer"
+    ],
+    "expected_serials": [
+      "040/159"
+    ],
+    "tags": [
+      "blurry",
+      "clipped",
+      "dark",
+      "glare",
+      "hand_held",
+      "sleeved"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 3.8,
+    "sharpness_norm480": 18.9,
+    "brightness_mean": 87.55,
+    "distortion_params": {
+      "bg": "slate",
+      "clip_edge": "left",
+      "clip_fraction": 0.162,
+      "tilt_deg": 0.94,
+      "blur_radius": 1.98
+    },
+    "sha256": "25c7841f3a3c532a3dcd10ea9910a15e68064ded7bf18610b1c9d5a86371186c",
+    "verified_by_visual_inspection": false,
+    "notes": "Clipped left 16%, thumb + harsh glare + dim + r=1.98"
+  },
+  {
+    "id": "gnt_bfg_04",
+    "path": "benchmarks/stress_images/gauntlet/gnt_bfg_04.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "bad_framing_glare",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/det1-1",
+    "card_ids": [
+      "det1-1"
+    ],
+    "expected_names": [
+      "Bulbasaur"
+    ],
+    "expected_serials": [
+      "1/18"
+    ],
+    "tags": [
+      "blurry",
+      "clipped",
+      "dark",
+      "glare",
+      "hand_held",
+      "sleeved"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 10.43,
+    "sharpness_norm480": 62.35,
+    "brightness_mean": 89.01,
+    "distortion_params": {
+      "bg": "fabric",
+      "clip_edge": "top",
+      "clip_fraction": 0.134,
+      "tilt_deg": -1.16,
+      "blur_radius": 1.51
+    },
+    "sha256": "649fe340bafd2174bff0df8eb809618cde495181ee7165798390b61f73595241",
+    "verified_by_visual_inspection": false,
+    "notes": "Clipped top 13%, thumb + harsh glare + dim + r=1.51"
+  },
+  {
+    "id": "gnt_bfg_05",
+    "path": "benchmarks/stress_images/gauntlet/gnt_bfg_05.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "bad_framing_glare",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/ex3-19",
+    "card_ids": [
+      "ex3-19"
+    ],
+    "expected_names": [
+      "Salamence"
+    ],
+    "expected_serials": [
+      "19/97"
+    ],
+    "tags": [
+      "blurry",
+      "clipped",
+      "dark",
+      "glare",
+      "hand_held",
+      "sleeved"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 3.28,
+    "sharpness_norm480": 14.39,
+    "brightness_mean": 77.12,
+    "distortion_params": {
+      "bg": "fabric",
+      "clip_edge": "bottom",
+      "clip_fraction": 0.13,
+      "tilt_deg": 0.52,
+      "blur_radius": 2.17
+    },
+    "sha256": "1727a107f325fb0c076bf0717c791c0d4b5262d63538ca3ca47d15f1f8320dfd",
+    "verified_by_visual_inspection": false,
+    "notes": "Clipped bottom 13%, thumb + harsh glare + dim + r=2.17"
+  },
+  {
+    "id": "gnt_bfg_06",
+    "path": "benchmarks/stress_images/gauntlet/gnt_bfg_06.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "bad_framing_glare",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/sv01-037",
+    "card_ids": [
+      "sv01-037"
+    ],
+    "expected_names": [
+      "Crocalor"
+    ],
+    "expected_serials": [
+      "037/198"
+    ],
+    "tags": [
+      "blurry",
+      "clipped",
+      "dark",
+      "glare",
+      "hand_held",
+      "sleeved"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 4.39,
+    "sharpness_norm480": 23.02,
+    "brightness_mean": 80.76,
+    "distortion_params": {
+      "bg": "slate",
+      "clip_edge": "bottom",
+      "clip_fraction": 0.105,
+      "tilt_deg": -6.72,
+      "blur_radius": 1.89
+    },
+    "sha256": "f1118a34271ee9c74982a7ed8a3f12350b56303af1585701104c6ddeb9c5bc0d",
+    "verified_by_visual_inspection": false,
+    "notes": "Clipped bottom 11%, thumb + harsh glare + dim + r=1.89"
+  },
+  {
+    "id": "gnt_bfg_07",
+    "path": "benchmarks/stress_images/gauntlet/gnt_bfg_07.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "bad_framing_glare",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swshp-SWSH040",
+    "card_ids": [
+      "swshp-SWSH040"
+    ],
+    "expected_names": [
+      "Hatenna"
+    ],
+    "expected_serials": [
+      "SWSH040/307"
+    ],
+    "tags": [
+      "blurry",
+      "clipped",
+      "dark",
+      "glare",
+      "hand_held",
+      "sleeved"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 4.9,
+    "sharpness_norm480": 26.16,
+    "brightness_mean": 94.66,
+    "distortion_params": {
+      "bg": "wood",
+      "clip_edge": "right",
+      "clip_fraction": 0.17,
+      "tilt_deg": -2.19,
+      "blur_radius": 1.81
+    },
+    "sha256": "15da5cd873788e835b19b8da0be588f2fc9016df651f99fa3d754b1cae2e8779",
+    "verified_by_visual_inspection": false,
+    "notes": "Clipped right 17%, thumb + harsh glare + dim + r=1.81"
+  },
+  {
+    "id": "gnt_bfg_08",
+    "path": "benchmarks/stress_images/gauntlet/gnt_bfg_08.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "bad_framing_glare",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/hgssp-HGSS01",
+    "card_ids": [
+      "hgssp-HGSS01"
+    ],
+    "expected_names": [
+      "Ho-Oh"
+    ],
+    "expected_serials": [
+      "HGSS01/25"
+    ],
+    "tags": [
+      "blurry",
+      "clipped",
+      "dark",
+      "glare",
+      "hand_held",
+      "sleeved"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 4.38,
+    "sharpness_norm480": 24.3,
+    "brightness_mean": 84.46,
+    "distortion_params": {
+      "bg": "slate",
+      "clip_edge": "top",
+      "clip_fraction": 0.125,
+      "tilt_deg": 2.99,
+      "blur_radius": 2.07
+    },
+    "sha256": "b9396de93d511be7d9e96e4e20685fdeca4276366568ea899618dc122fa20528",
+    "verified_by_visual_inspection": false,
+    "notes": "Clipped top 13%, thumb + harsh glare + dim + r=2.07"
+  },
+  {
+    "id": "gnt_bfg_09",
+    "path": "benchmarks/stress_images/gauntlet/gnt_bfg_09.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "bad_framing_glare",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/cel25-24",
+    "card_ids": [
+      "cel25-24"
+    ],
+    "expected_names": [
+      "Professor's Research (Professor Oak)"
+    ],
+    "expected_serials": [
+      "24/25"
+    ],
+    "tags": [
+      "blurry",
+      "clipped",
+      "dark",
+      "glare",
+      "hand_held",
+      "sleeved"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 2.89,
+    "sharpness_norm480": 12.39,
+    "brightness_mean": 92.6,
+    "distortion_params": {
+      "bg": "wood",
+      "clip_edge": "right",
+      "clip_fraction": 0.124,
+      "tilt_deg": -4.14,
+      "blur_radius": 2.45
+    },
+    "sha256": "d01bd6fae5b8f38410fe16c5ecc8bb8ba55fa6d1acfce8601455486360ec9274",
+    "verified_by_visual_inspection": false,
+    "notes": "Clipped right 12%, thumb + harsh glare + dim + r=2.45"
+  },
+  {
+    "id": "gnt_bfg_10",
+    "path": "benchmarks/stress_images/gauntlet/gnt_bfg_10.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "bad_framing_glare",
+    "split": "held_out_test",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy10-21",
+    "card_ids": [
+      "xy10-21"
+    ],
+    "expected_names": [
+      "White Kyurem"
+    ],
+    "expected_serials": [
+      "21/124"
+    ],
+    "tags": [
+      "blurry",
+      "clipped",
+      "dark",
+      "glare",
+      "hand_held",
+      "sleeved"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 4.88,
+    "sharpness_norm480": 27.67,
+    "brightness_mean": 96.87,
+    "distortion_params": {
+      "bg": "wood",
+      "clip_edge": "top",
+      "clip_fraction": 0.125,
+      "tilt_deg": 6.36,
+      "blur_radius": 1.97
+    },
+    "sha256": "85b1987f67aa35d91784958ffa8b407385043c7d33490731bb7c9eaad17f1ffc",
+    "verified_by_visual_inspection": false,
+    "notes": "Clipped top 12%, thumb + harsh glare + dim + r=1.97"
+  },
+  {
+    "id": "gnt_la_01",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_01.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw4-51",
+    "card_ids": [
+      "bw4-51"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "51/99"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "sleeved",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 19.88,
+    "sharpness_norm480": 141.1,
+    "brightness_mean": 88.22,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -4.76,
+      "blur_radius": 1.53,
+      "sleeved": true
+    },
+    "sha256": "434f7c6684ae2ecda72ede18098405fe5340e29ec6b49bedcbc6ec6c7c775d96",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.53 + warm light"
+  },
+  {
+    "id": "gnt_la_02",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_02.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw11-52",
+    "card_ids": [
+      "bw11-52"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "52/113"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 9.79,
+    "sharpness_norm480": 72.68,
+    "brightness_mean": 112.92,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -7.96,
+      "blur_radius": 1.8,
+      "sleeved": false
+    },
+    "sha256": "9ef66a2b3908030444fa9135030c17d68d2db2aea3f045a2c9158d60a0328033",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.80 + warm light"
+  },
+  {
+    "id": "gnt_la_03",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_03.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bwp-BW38",
+    "card_ids": [
+      "bwp-BW38"
+    ],
+    "expected_names": [
+      "Zekrom-EX"
+    ],
+    "expected_serials": [
+      "BW38/101"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "sleeved",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 22.57,
+    "sharpness_norm480": 139.79,
+    "brightness_mean": 87.03,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 4.5,
+      "blur_radius": 1.31,
+      "sleeved": true
+    },
+    "sha256": "f7fe242649590da441697ff77cfc32beaa5de8a49e15beb1f3e5671ba5aa3ea2",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.31 + warm light"
+  },
+  {
+    "id": "gnt_la_04",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_04.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-47",
+    "card_ids": [
+      "bw1-47"
+    ],
+    "expected_names": [
+      "Zekrom"
+    ],
+    "expected_serials": [
+      "47/114"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "sleeved",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 8.74,
+    "sharpness_norm480": 67.25,
+    "brightness_mean": 97.51,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 0.44,
+      "blur_radius": 1.92,
+      "sleeved": true
+    },
+    "sha256": "6c5ece31542cee20b97328b006be57ee1442115e4cec4aba6c39331227b8b540",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.92 + warm light"
+  },
+  {
+    "id": "gnt_la_05",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_05.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/bw1-114",
+    "card_ids": [
+      "bw1-114"
+    ],
+    "expected_names": [
+      "Zekrom"
+    ],
+    "expected_serials": [
+      "114/114"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 11.25,
+    "sharpness_norm480": 92.79,
+    "brightness_mean": 50.91,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": -1.39,
+      "blur_radius": 1.96,
+      "sleeved": false
+    },
+    "sha256": "f30527359c9ae12fa85f7ffbe99db411dbcd05f971c46567595364d85a1c9248",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.96 + warm light"
+  },
+  {
+    "id": "gnt_la_06",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_06.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-4",
+    "card_ids": [
+      "base1-4"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "4/102"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 42.35,
+    "sharpness_norm480": 192.27,
+    "brightness_mean": 110.38,
+    "distortion_params": {
+      "bg": "wood",
+      "tilt_deg": -0.11,
+      "blur_radius": 1.11,
+      "sleeved": false
+    },
+    "sha256": "5aaeb462e416bd2f6c1c8c3deb451cd3b2b4eeb39f4c750b708b591d8c9eb5b1",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.11 + warm light"
+  },
+  {
+    "id": "gnt_la_07",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_07.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base4-4",
+    "card_ids": [
+      "base4-4"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "4/130"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 8.13,
+    "sharpness_norm480": 66.3,
+    "brightness_mean": 77.21,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 1.72,
+      "blur_radius": 1.96,
+      "sleeved": false
+    },
+    "sha256": "cee37a0fe6b2196a195df3a7417094b63f4276b4c4ae656ddb2f95ef2bcaccf6",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.96 + warm light"
+  },
+  {
+    "id": "gnt_la_08",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_08.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy12-11",
+    "card_ids": [
+      "xy12-11"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "11/108"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "sleeved",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 13.82,
+    "sharpness_norm480": 103.37,
+    "brightness_mean": 92.59,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 2.17,
+      "blur_radius": 1.68,
+      "sleeved": true
+    },
+    "sha256": "d78c8b6cebc52111d65ae2aa5d211123ad0296f998529feee2f95e5345f7b79c",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.68 + warm light"
+  },
+  {
+    "id": "gnt_la_09",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_09.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-58",
+    "card_ids": [
+      "base1-58"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "58/102"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "sleeved",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 13.07,
+    "sharpness_norm480": 90.96,
+    "brightness_mean": 100.52,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 0.62,
+      "blur_radius": 1.6,
+      "sleeved": true
+    },
+    "sha256": "36f1fd1679dbec3dfbb80bb573c7a41bd308233866ccf484f3778b57c58aa237",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.60 + warm light"
+  },
+  {
+    "id": "gnt_la_10",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_10.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy12-35",
+    "card_ids": [
+      "xy12-35"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "35/108"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 17.47,
+    "sharpness_norm480": 125.67,
+    "brightness_mean": 94.12,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 7.11,
+      "blur_radius": 1.53,
+      "sleeved": false
+    },
+    "sha256": "044e49e00b001a7ea570f40650e3582b115d696bde7f0aebd084fee4ad1f5d59",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.53 + warm light"
+  },
+  {
+    "id": "gnt_la_11",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_11.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/cel25-5",
+    "card_ids": [
+      "cel25-5"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "5/25"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 11.53,
+    "sharpness_norm480": 80.53,
+    "brightness_mean": 74.7,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": 1.74,
+      "blur_radius": 1.61,
+      "sleeved": false
+    },
+    "sha256": "92d4184909c5a0c015ef2510ad85ffac0cb1afd152310345f27e273e46b1ee37",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.61 + warm light"
+  },
+  {
+    "id": "gnt_la_12",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_12.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swshp-SWSH020",
+    "card_ids": [
+      "swshp-SWSH020"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "SWSH020/307"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 49.19,
+    "sharpness_norm480": 258.22,
+    "brightness_mean": 82.17,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 4.77,
+      "blur_radius": 1.21,
+      "sleeved": false
+    },
+    "sha256": "7d37dda38f6e03042e2ef34880e97a3502bcf9867faf6007b359b8388d494a50",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.21 + warm light"
+  },
+  {
+    "id": "gnt_la_13",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_13.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/swsh12.5-160",
+    "card_ids": [
+      "swsh12.5-160"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "160/159"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "sleeved",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 15.29,
+    "sharpness_norm480": 109.13,
+    "brightness_mean": 97.47,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -7.96,
+      "blur_radius": 1.55,
+      "sleeved": true
+    },
+    "sha256": "6597d5fdb2bb1254bf7be1f048c0ced5c26412f6517451b80e200ab74e3ebb0c",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.55 + warm light"
+  },
+  {
+    "id": "gnt_la_14",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_14.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/base1-10",
+    "card_ids": [
+      "base1-10"
+    ],
+    "expected_names": [
+      "Mewtwo"
+    ],
+    "expected_serials": [
+      "10/102"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 9.87,
+    "sharpness_norm480": 73.02,
+    "brightness_mean": 75.98,
+    "distortion_params": {
+      "bg": "slate",
+      "tilt_deg": 5.89,
+      "blur_radius": 1.72,
+      "sleeved": false
+    },
+    "sha256": "9e50d96a28d9ac3176db7958e861b4c48ce77830ffb89dd747d51415eaaf2772",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.72 + warm light"
+  },
+  {
+    "id": "gnt_la_15",
+    "path": "benchmarks/stress_images/gauntlet/gnt_la_15.jpg",
+    "bucket": "webcam_blur_gauntlet",
+    "sub_bucket": "look_alike_blur",
+    "split": "look_alike_probe",
+    "ring_aligned": false,
+    "source": "synthetic:tcgdex_v2_gauntlet",
+    "source_url": "https://api.tcgdex.net/v2/en/cards/xy12-51",
+    "card_ids": [
+      "xy12-51"
+    ],
+    "expected_names": [
+      "Mewtwo"
+    ],
+    "expected_serials": [
+      "51/108"
+    ],
+    "tags": [
+      "blurry",
+      "look_alike",
+      "promo_or_reprint",
+      "warm_light"
+    ],
+    "width": 720,
+    "height": 960,
+    "sharpness_native": 8.67,
+    "sharpness_norm480": 72.67,
+    "brightness_mean": 80.36,
+    "distortion_params": {
+      "bg": "fabric",
+      "tilt_deg": -0.94,
+      "blur_radius": 1.93,
+      "sleeved": false
+    },
+    "sha256": "9047cde60ef4da12d2762282039d9a777401e304050ff5c5475d27acb3c8b4c4",
+    "verified_by_visual_inspection": false,
+    "notes": "Look-alike probe under mild webcam blur r=1.93 + warm light"
+  }
+]

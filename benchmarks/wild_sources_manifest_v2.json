@@ -1,0 +1,5750 @@
+[
+  {
+    "id": "rw2_ann_01",
+    "path": "benchmarks/raw_photos/rw2_ann_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/BATTLE-CAGE-116_094_FRONT.jpg",
+    "card_ids": [
+      "me02-116"
+    ],
+    "expected_names": [
+      "Battle Cage"
+    ],
+    "expected_serials": [
+      "116/94"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "f4800e30c1385b1663246bb2e70c34a0353ac1a4b45b1206c4dad30a5215941f",
+    "notes": "Battle Cage 116/094 PFL SIR/IR on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/BATTLE-CAGE-116_094_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_02",
+    "path": "benchmarks/raw_photos/rw2_ann_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/DONDOZO-EX-066_182_FRONT.jpg",
+    "card_ids": [
+      "sv10-066"
+    ],
+    "expected_names": [
+      "Dondozo ex"
+    ],
+    "expected_serials": [
+      "066/182"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "6449f2e1763187659a921af1a4c600040df280ae982cde187ac8488b0b1d9092",
+    "notes": "Dondozo ex 066/182 DRI on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/DONDOZO-EX-066_182_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_03",
+    "path": "benchmarks/raw_photos/rw2_ann_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/DRAGAPULT-EX-160_217_FRONT.jpg",
+    "card_ids": [
+      "me02.5-160"
+    ],
+    "expected_names": [
+      "Dragapult ex"
+    ],
+    "expected_serials": [
+      "160/217"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "6087839bab5cd595b28bdd3bebfed6a2baf3021fe17fc97df8ec2c425b5087c5",
+    "notes": "Dragapult ex 160/217 ASC on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/DRAGAPULT-EX-160_217_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_04",
+    "path": "benchmarks/raw_photos/rw2_ann_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/HYDRAPPLE-EX-011_131_FRONT.jpg",
+    "card_ids": [
+      "sv08.5-011"
+    ],
+    "expected_names": [
+      "Hydrapple ex"
+    ],
+    "expected_serials": [
+      "011/131"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "81a5f25d708573f8ca1a97e7ee27b5a9ee340d484f436a0d47ab3cf3ccbf4a16",
+    "notes": "Hydrapple ex 011/131 PRE on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/HYDRAPPLE-EX-011_131_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_05",
+    "path": "benchmarks/raw_photos/rw2_ann_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/IRON-CROWN-EX-146_FRONT.jpg",
+    "card_ids": [
+      "svp-146"
+    ],
+    "expected_names": [
+      "Iron Crown ex"
+    ],
+    "expected_serials": [
+      "146/225"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "dea6bd646eae5213f8d8e757ee6d8753fc129a099f000ad874d324b82bd19746",
+    "notes": "Iron Crown ex SVP EN 146 promo on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/IRON-CROWN-EX-146_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_06",
+    "path": "benchmarks/raw_photos/rw2_ann_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MABOSSTIFF-EX-086_FRONT.jpg",
+    "card_ids": [
+      "svp-086"
+    ],
+    "expected_names": [
+      "Mabosstiff ex"
+    ],
+    "expected_serials": [
+      "086/225"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "2645e9fe7a7d2f76aecdfbeeef54062f293d1b8ca37d6a8ef91a8f81d1f8a8c8",
+    "notes": "Mabosstiff ex SVP EN 086 promo on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MABOSSTIFF-EX-086_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_07",
+    "path": "benchmarks/raw_photos/rw2_ann_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MARNIE-S-GRIMMSNARL-EX-136_182_FRONT.jpg",
+    "card_ids": [
+      "sv10-136"
+    ],
+    "expected_names": [
+      "Marnie's Grimmsnarl ex"
+    ],
+    "expected_serials": [
+      "136/182"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "a0ef19226aa61bb95ccdf74c51900df72e65c54480d90913f43e238607fd0d09",
+    "notes": "Marnie's Grimmsnarl ex 136/182 DRI on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MARNIE-S-GRIMMSNARL-EX-136_182_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_08",
+    "path": "benchmarks/raw_photos/rw2_ann_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-DELPHOX-EX-008_084_FRONT.jpg",
+    "card_ids": [
+      "me05-008"
+    ],
+    "expected_names": [
+      "Mega Delphox ex"
+    ],
+    "expected_serials": [
+      "008/84"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "f8464ae46d5ea9468f68e58ed9a4a2b2e83cda73823f7946272a7539f0e70f36",
+    "notes": "Mega Delphox ex 008/084 PBL on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-DELPHOX-EX-008_084_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_09",
+    "path": "benchmarks/raw_photos/rw2_ann_09.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-EXCADRILL-EX-065_084_FRONT.jpg",
+    "card_ids": [
+      "me05-065"
+    ],
+    "expected_names": [
+      "Mega Excadrill ex"
+    ],
+    "expected_serials": [
+      "065/84"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "425337ae73f55df6b244faa842b9f587a330da843625a4bccbf913f750e9d9ea",
+    "notes": "Mega Excadrill ex 065/084 PBL on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-EXCADRILL-EX-065_084_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_10",
+    "path": "benchmarks/raw_photos/rw2_ann_10.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-FLOETTE-EX-035_086_FRONT.jpg",
+    "card_ids": [
+      "me04-035"
+    ],
+    "expected_names": [
+      "Mega Floette ex"
+    ],
+    "expected_serials": [
+      "035/86"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "9e772c79dea56ce590a5a86e8bd4510d74c5dfc22b445ad7d8d5a1c53920a353",
+    "notes": "Mega Floette ex 035/086 CRI on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-FLOETTE-EX-035_086_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_11",
+    "path": "benchmarks/raw_photos/rw2_ann_11.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-GARDEVOIR-EX-060_132_FRONT.jpg",
+    "card_ids": [
+      "me01-060"
+    ],
+    "expected_names": [
+      "Mega Gardevoir ex"
+    ],
+    "expected_serials": [
+      "060/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "f6efe83d64be1086438be34648f8d523a35fc05b6a783fa6896cef4a0feda11e",
+    "notes": "Mega Gardevoir ex 060/132 MEG on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-GARDEVOIR-EX-060_132_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_12",
+    "path": "benchmarks/raw_photos/rw2_ann_12.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-LATIAS-EX-100_132_FRONT.jpg",
+    "card_ids": [
+      "me01-100"
+    ],
+    "expected_names": [
+      "Mega Latias ex"
+    ],
+    "expected_serials": [
+      "100/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ba170c2af9a0c3517cab904e700724e2c791dc2eb8626fb6476d7bc162e7c633",
+    "notes": "Mega Latias ex 100/132 MEG on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-LATIAS-EX-100_132_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_13",
+    "path": "benchmarks/raw_photos/rw2_ann_13.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-MAWILE-EX-094_132_FRONT.jpg",
+    "card_ids": [
+      "me01-094"
+    ],
+    "expected_names": [
+      "Mega Mawile ex"
+    ],
+    "expected_serials": [
+      "094/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "b29f23158f4956729371e0cc011b9a4be834d1281e4487f956e7a2523335616c",
+    "notes": "Mega Mawile ex 094/132 MEG on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/MEGA-MAWILE-EX-094_132_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_14",
+    "path": "benchmarks/raw_photos/rw2_ann_14.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/REGIROCK-EX-101_182_FRONT.jpg",
+    "card_ids": [
+      "sv10-101"
+    ],
+    "expected_names": [
+      "Regirock ex"
+    ],
+    "expected_serials": [
+      "101/182"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "463290b7d48d3360759c6da027a1a78cb74415a0cc5a45f631fb7bb0697252be",
+    "notes": "Regirock ex 101/182 DRI on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/REGIROCK-EX-101_182_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_15",
+    "path": "benchmarks/raw_photos/rw2_ann_15.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/ROTOM-EX-029_094_FRONT.jpg",
+    "card_ids": [
+      "me02-029"
+    ],
+    "expected_names": [
+      "Rotom ex"
+    ],
+    "expected_serials": [
+      "029/94"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "517710177a89f1710ab332dc40d15323fc6661c2d4d0cfb6be7efdd71497c196",
+    "notes": "Rotom ex 029/094 PFL on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/ROTOM-EX-029_094_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_16",
+    "path": "benchmarks/raw_photos/rw2_ann_16.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/SCREAM-TAIL-EX-094_167_FRONT.jpg",
+    "card_ids": [
+      "sv06-094"
+    ],
+    "expected_names": [
+      "Scream Tail ex"
+    ],
+    "expected_serials": [
+      "094/167"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "1073a860782c522b03397fe33ae6e5de9d8a64974699afb53c6ee833d73dc1aa",
+    "notes": "Scream Tail ex 094/167 TWM on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/SCREAM-TAIL-EX-094_167_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_17",
+    "path": "benchmarks/raw_photos/rw2_ann_17.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/TEAM-ROCKET-S-MEWTWO-EX-081_182_FRONT.jpg",
+    "card_ids": [
+      "sv10-081"
+    ],
+    "expected_names": [
+      "Team Rocket's Mewtwo ex"
+    ],
+    "expected_serials": [
+      "081/182"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "c8bb46c7cc325ae3e8612f12d783e9cfb871ba35d3d7f62a1635a9e491fd4687",
+    "notes": "Team Rocket's Mewtwo ex 081/182 DRI on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/TEAM-ROCKET-S-MEWTWO-EX-081_182_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_ann_18",
+    "path": "benchmarks/raw_photos/rw2_ann_18.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:anneroyal/pokemon-card-images",
+    "source_url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/YVELTAL-EX-053_088_FRONT.jpg",
+    "card_ids": [
+      "me03-053"
+    ],
+    "expected_names": [
+      "Yveltal ex"
+    ],
+    "expected_serials": [
+      "053/88"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "3936471b5ff149737c0ad2d6d1193a612aede4fc8422906d8d4f837f196c3cbb",
+    "notes": "Yveltal ex 053/088 POR on dark fabric mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/anneroyal/pokemon-card-images/master/YVELTAL-EX-053_088_FRONT.jpg"
+    }
+  },
+  {
+    "id": "rw2_bej_01",
+    "path": "benchmarks/raw_photos/rw2_bej_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me2pt5-64__Heliolisk.webp",
+    "card_ids": [
+      "me02.5-064"
+    ],
+    "expected_names": [
+      "Heliolisk"
+    ],
+    "expected_serials": [
+      "064/217"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "6e91b6d92576501bcc3a64e8487ed54980536e9d4d5f160b996d62d1a4a569a1",
+    "notes": "Heliolisk 064/217 ASC cropped desk photo (448x625)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me2pt5-64__Heliolisk.webp"
+    }
+  },
+  {
+    "id": "rw2_bej_02",
+    "path": "benchmarks/raw_photos/rw2_bej_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me2pt5-80__Togepi.jpeg",
+    "card_ids": [
+      "sv08-070"
+    ],
+    "expected_names": [
+      "Togepi"
+    ],
+    "expected_serials": [
+      "070/191"
+    ],
+    "tags": [
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0e246df499dd1493b3d84d930c09fe4aace0d03b2e0c9e6804050da9360dcbc6",
+    "notes": "Togepi 070/191 SSP on wood desk (filename mislabeled me2pt5-80)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me2pt5-80__Togepi.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_03",
+    "path": "benchmarks/raw_photos/rw2_bej_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me2pt5-80__Togepi__oncam.webp",
+    "card_ids": [
+      "sv08-070"
+    ],
+    "expected_names": [
+      "Togepi"
+    ],
+    "expected_serials": [
+      "070/191"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "bbf8e796fb83726b76d90500615a29b7c782f3cb27b4643849550bdc388cfe18",
+    "notes": "Togepi 070/191 SSP webcam capture (370x518, washed out)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me2pt5-80__Togepi__oncam.webp"
+    }
+  },
+  {
+    "id": "rw2_bej_04",
+    "path": "benchmarks/raw_photos/rw2_bej_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me4-52__Qwilfish.jpeg",
+    "card_ids": [
+      "me04-052"
+    ],
+    "expected_names": [
+      "Qwilfish"
+    ],
+    "expected_serials": [
+      "052/86"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "e9b7244d5ab4795b05551852c29c59eb49a8ad99336a1cbc24465c585dfff5ef",
+    "notes": "Qwilfish 052/086 CRI reverse holo on wood desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me4-52__Qwilfish.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_05",
+    "path": "benchmarks/raw_photos/rw2_bej_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-14__Seaking.jpeg",
+    "card_ids": [
+      "me05-014"
+    ],
+    "expected_names": [
+      "Seaking"
+    ],
+    "expected_serials": [
+      "014/84"
+    ],
+    "tags": [
+      "tilted",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "3a1ed9e4a296fe2b8a70a13a4a1068f772352535d6030040519d47dd933f6998",
+    "notes": "Seaking 014/084 PBL tilted on wood desk with mouse edge",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-14__Seaking.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_06",
+    "path": "benchmarks/raw_photos/rw2_bej_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-15__Wailmer.jpeg",
+    "card_ids": [
+      "me05-015"
+    ],
+    "expected_names": [
+      "Wailmer"
+    ],
+    "expected_serials": [
+      "015/84"
+    ],
+    "tags": [
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "04b35ad85a36b727ba395337feb4287bb5167ba423b7ca560962cf133ad88363",
+    "notes": "Wailmer 015/084 PBL on wood desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-15__Wailmer.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_07",
+    "path": "benchmarks/raw_photos/rw2_bej_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-32__Jynx.jpeg",
+    "card_ids": [
+      "me05-032"
+    ],
+    "expected_names": [
+      "Jynx"
+    ],
+    "expected_serials": [
+      "032/84"
+    ],
+    "tags": [
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "94fc56a903dbd9a2ac7043e78f24a76c84b113df49cd50f88c0a18e9d5249416",
+    "notes": "Jynx 032/084 PBL on dark desk surface",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-32__Jynx.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_08",
+    "path": "benchmarks/raw_photos/rw2_bej_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-49__Vullaby.jpeg",
+    "card_ids": [
+      "me05-049"
+    ],
+    "expected_names": [
+      "Vullaby"
+    ],
+    "expected_serials": [
+      "049/84"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "e8b455bec6abf747be21029c857f855d0f6ff2406fd3b8b6e9a9274cc464892a",
+    "notes": "Vullaby 049/084 PBL heavily tilted reverse holo on wood desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-49__Vullaby.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_09",
+    "path": "benchmarks/raw_photos/rw2_bej_09.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-50__Mandibuzz.webp",
+    "card_ids": [
+      "me05-050"
+    ],
+    "expected_names": [
+      "Mandibuzz"
+    ],
+    "expected_serials": [
+      "050/84"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "24351ee55d963224b54f5d976808eaecf4ef18c85cb3d4e1aa5a8fa409094843",
+    "notes": "Mandibuzz 050/084 PBL reverse holo (448x625)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-50__Mandibuzz.webp"
+    }
+  },
+  {
+    "id": "rw2_bej_10",
+    "path": "benchmarks/raw_photos/rw2_bej_10.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-6__Sinistcha.jpeg",
+    "card_ids": [
+      "me05-006"
+    ],
+    "expected_names": [
+      "Sinistcha"
+    ],
+    "expected_serials": [
+      "006/84"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0e04c4568d097eb1923306acfb9fba90d33b182326dd2369b2f89f5a9d51b352",
+    "notes": "Sinistcha 006/084 PBL reverse holo on wood desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-6__Sinistcha.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_11",
+    "path": "benchmarks/raw_photos/rw2_bej_11.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-78__Gwynn.jpeg",
+    "card_ids": [
+      "me05-078"
+    ],
+    "expected_names": [
+      "Gwynn"
+    ],
+    "expected_serials": [
+      "078/84"
+    ],
+    "tags": [
+      "tilted",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "3634b1a04412f4c9564eb9ec56dab7434133df0f561cb693820bfddde2c2ee5e",
+    "notes": "Gwynn 078/084 PBL Trainer slightly tilted on wood desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/me5-78__Gwynn.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_12",
+    "path": "benchmarks/raw_photos/rw2_bej_12.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv10-7__Roselia.jpeg",
+    "card_ids": [
+      "sv10-007"
+    ],
+    "expected_names": [
+      "Cynthia's Roselia"
+    ],
+    "expected_serials": [
+      "007/182"
+    ],
+    "tags": [
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0446080d01655baa56f1f731813a76f919d01069e17da6d74f067f0e17a6b243",
+    "notes": "Cynthia's Roselia 007/182 DRI on wood desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv10-7__Roselia.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_13",
+    "path": "benchmarks/raw_photos/rw2_bej_13.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv8-116__Koraidon.jpeg",
+    "card_ids": [
+      "sv08-116"
+    ],
+    "expected_names": [
+      "Koraidon"
+    ],
+    "expected_serials": [
+      "116/191"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "8c2b6b4cf6826971d911b3c9505fcd03064378aa2f87eeedecc48f8201c54c8d",
+    "notes": "Koraidon 116/191 SSP reverse holo on cluttered surface",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv8-116__Koraidon.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_14",
+    "path": "benchmarks/raw_photos/rw2_bej_14.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv8-172__Dragon_Elixir.jpeg",
+    "card_ids": [
+      "sv08-172"
+    ],
+    "expected_names": [
+      "Dragon Elixir"
+    ],
+    "expected_serials": [
+      "172/191"
+    ],
+    "tags": [
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "8a22f8677ee5d3ec6ff941e29835f541fcd0de15f1057331359cdafdd0a4b88b",
+    "notes": "Dragon Elixir 172/191 SSP Trainer Item on wood desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv8-172__Dragon_Elixir.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_15",
+    "path": "benchmarks/raw_photos/rw2_bej_15.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv8-179__Lisia.jpeg",
+    "card_ids": [
+      "sv08-179"
+    ],
+    "expected_names": [
+      "Lisia's Appeal"
+    ],
+    "expected_serials": [
+      "179/191"
+    ],
+    "tags": [
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ba7d6902be56ac7733d72eecfdb7f83cef697d1c01fac96fd7da89bf58357ca1",
+    "notes": "Lisia's Appeal 179/191 SSP Trainer Supporter on wood desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv8-179__Lisia.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_16",
+    "path": "benchmarks/raw_photos/rw2_bej_16.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv8-188__Fluorite.jpeg",
+    "card_ids": [
+      "sv08-188"
+    ],
+    "expected_names": [
+      "Technical Machine: Fluorite"
+    ],
+    "expected_serials": [
+      "188/191"
+    ],
+    "tags": [
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "d425bca2d592c49732201ee8d687ede6d35e3f4097bc6f88c2342a20eac3b293",
+    "notes": "Technical Machine: Fluorite 188/191 SSP on wood desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv8-188__Fluorite.jpeg"
+    }
+  },
+  {
+    "id": "rw2_bej_17",
+    "path": "benchmarks/raw_photos/rw2_bej_17.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Bejochan/pokemon-card-value-analytic-tool",
+    "source_url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv8pt5-77__Hoothoot.jpeg",
+    "card_ids": [
+      "sv08.5-077"
+    ],
+    "expected_names": [
+      "Hoothoot"
+    ],
+    "expected_serials": [
+      "077/131"
+    ],
+    "tags": [
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "e55a00b4a7e7219685e1c8a2c29f99d7d837dfeeccc3745473153f43a4c42ae2",
+    "notes": "Hoothoot 077/131 PRE sitting on laptop keyboard",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Bejochan/pokemon-card-value-analytic-tool/main/backend/dataset/val_samples/sv8pt5-77__Hoothoot.jpeg"
+    }
+  },
+  {
+    "id": "rw2_suw_01",
+    "path": "benchmarks/raw_photos/rw2_suw_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-1.jpg",
+    "card_ids": [
+      "xy4-28"
+    ],
+    "expected_names": [
+      "Helioptile"
+    ],
+    "expected_serials": [
+      "28/119"
+    ],
+    "tags": [
+      "tilted",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "067700b21bd3aeeee5427cf107871d4d0de1014b954c5f73f177b6bf60815ad8",
+    "notes": "Helioptile 28/119 Phantom Forces on green mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-1.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_02",
+    "path": "benchmarks/raw_photos/rw2_suw_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-2.jpg",
+    "card_ids": [
+      "xy4-9"
+    ],
+    "expected_names": [
+      "Fletchinder"
+    ],
+    "expected_serials": [
+      "9/119"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "a6a8fe4ac16262a2e4a402b5caa7b661344ceb5d0cdfb59b3a78f16cacaedde0",
+    "notes": "Fletchinder 9/119 Phantom Forces on green mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-2.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_03",
+    "path": "benchmarks/raw_photos/rw2_suw_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-3.jpg",
+    "card_ids": [
+      "bw1-5"
+    ],
+    "expected_names": [
+      "Serperior"
+    ],
+    "expected_serials": [
+      "5/114"
+    ],
+    "tags": [
+      "holo_foil",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "03ccba0effe4b9d8e7478527f1b9ffb6c3eee403cc9827c8f63f61eaa494d1a1",
+    "notes": "Serperior 5/114 Black & White holo on green mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-3.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_04",
+    "path": "benchmarks/raw_photos/rw2_suw_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-4.jpg",
+    "card_ids": [
+      "xy4-47"
+    ],
+    "expected_names": [
+      "Gliscor"
+    ],
+    "expected_serials": [
+      "47/119"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ba54a3659cb9eb161537c7a16bbf2882fc0a84e51994ce815c97cfafb6e7f970",
+    "notes": "Gliscor 47/119 Phantom Forces on green mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-4.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_05",
+    "path": "benchmarks/raw_photos/rw2_suw_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-5.jpg",
+    "card_ids": [
+      "xy4-56"
+    ],
+    "expected_names": [
+      "Purrloin"
+    ],
+    "expected_serials": [
+      "56/119"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0ed0b08f341e0b1dfb80a7f82a065be9bd14f4b12bf5dbc56df3126d0c504fb1",
+    "notes": "Purrloin 56/119 Phantom Forces on green mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-5.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_06",
+    "path": "benchmarks/raw_photos/rw2_suw_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-6.jpg",
+    "card_ids": [
+      "xy3-26"
+    ],
+    "expected_names": [
+      "Aurorus"
+    ],
+    "expected_serials": [
+      "26/111"
+    ],
+    "tags": [
+      "dark",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "1162a1010f60ae31eea8cb2eec162b3b068f024e8b04d20df7c81c9f664f2639",
+    "notes": "Aurorus 26/111 Furious Fists on green mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-6.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_07",
+    "path": "benchmarks/raw_photos/rw2_suw_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-7.jpg",
+    "card_ids": [
+      "xy4-74"
+    ],
+    "expected_names": [
+      "Hydreigon"
+    ],
+    "expected_serials": [
+      "74/119"
+    ],
+    "tags": [
+      "holo_foil",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ec42e879669e89a9bfcd0054b856d255ead6e0ef7eb18f1f766507d076702486",
+    "notes": "Hydreigon 74/119 Phantom Forces on green mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-7.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_08",
+    "path": "benchmarks/raw_photos/rw2_suw_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-8.jpg",
+    "card_ids": [
+      "ex15-63"
+    ],
+    "expected_names": [
+      "Shellder δ"
+    ],
+    "expected_serials": [
+      "63/101"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "52a03ec742dfcca797e12082a4937e269a02c81f1dfb66e4548e5110631ee6bd",
+    "notes": "Shellder Delta Species 63/101 Dragon Frontiers on green mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/singlecardpack/card-8.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_mc1",
+    "path": "benchmarks/raw_photos/rw2_suw_mc1.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "multi_card",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/multicardpack/cards-2.jpg",
+    "card_ids": [
+      "bw1-5",
+      "xy4-56"
+    ],
+    "expected_names": [
+      "Serperior",
+      "Purrloin"
+    ],
+    "expected_serials": [
+      "5/114",
+      "56/119"
+    ],
+    "tags": [
+      "multi_card",
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "62c52845d8181c139a10606633cb7ef0893b22ba809d164882f0f5be4d0f7fc1",
+    "notes": "2-card layout on green mat: Serperior & Purrloin",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/multicardpack/cards-2.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_mc2",
+    "path": "benchmarks/raw_photos/rw2_suw_mc2.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "multi_card",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/multicardpack/cards-4.jpg",
+    "card_ids": [
+      "xy4-28",
+      "xy4-9",
+      "bw1-5",
+      "xy4-47"
+    ],
+    "expected_names": [
+      "Helioptile",
+      "Fletchinder",
+      "Serperior",
+      "Gliscor"
+    ],
+    "expected_serials": [
+      "28/119",
+      "9/119",
+      "5/114",
+      "47/119"
+    ],
+    "tags": [
+      "multi_card",
+      "dark",
+      "holo_foil",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0b24419bd2a78395f88e5b7b51e52ea7e99b0ad3d5085e621a1ba648326091ff",
+    "notes": "4-card row on green mat: Helioptile, Fletchinder, Serperior, Gliscor",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/multicardpack/cards-4.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_mc3",
+    "path": "benchmarks/raw_photos/rw2_suw_mc3.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "multi_card",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/multicardpack/cards-8.1.jpg",
+    "card_ids": [
+      "xy4-56",
+      "xy3-26",
+      "xy4-74",
+      "ex15-63",
+      "xy4-28",
+      "xy4-9",
+      "bw1-5",
+      "xy4-47"
+    ],
+    "expected_names": [
+      "Purrloin",
+      "Aurorus",
+      "Hydreigon",
+      "Shellder δ",
+      "Helioptile",
+      "Fletchinder",
+      "Serperior",
+      "Gliscor"
+    ],
+    "expected_serials": [
+      "56/119",
+      "26/111",
+      "74/119",
+      "63/101",
+      "28/119",
+      "9/119",
+      "5/114",
+      "47/119"
+    ],
+    "tags": [
+      "multi_card",
+      "dark",
+      "holo_foil",
+      "tilted"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "a66fef66d96fd6b1133f2fd2f0582eca5ae2cb685b748c680b2996a7bc0ac774",
+    "notes": "8-card grid on green mat (angled shadows)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/multicardpack/cards-8.1.jpg"
+    }
+  },
+  {
+    "id": "rw2_suw_mc4",
+    "path": "benchmarks/raw_photos/rw2_suw_mc4.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "multi_card",
+    "source": "github:suwungtandon/pokeCardDetection",
+    "source_url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/multicardpack/cards-8.2.jpg",
+    "card_ids": [
+      "xy4-56",
+      "xy3-26",
+      "xy4-74",
+      "ex15-63",
+      "xy4-28",
+      "xy4-9",
+      "bw1-5",
+      "xy4-47"
+    ],
+    "expected_names": [
+      "Purrloin",
+      "Aurorus",
+      "Hydreigon",
+      "Shellder δ",
+      "Helioptile",
+      "Fletchinder",
+      "Serperior",
+      "Gliscor"
+    ],
+    "expected_serials": [
+      "56/119",
+      "26/111",
+      "74/119",
+      "63/101",
+      "28/119",
+      "9/119",
+      "5/114",
+      "47/119"
+    ],
+    "tags": [
+      "multi_card",
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "afd6d37250b7a23eb31ff14b587d8ca1b21aa7ceb036544daccd11070a3ad809",
+    "notes": "8-card grid on green mat (alt lighting/placement)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/suwungtandon/pokeCardDetection/master/pokemon/multicardpack/cards-8.2.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_01",
+    "path": "benchmarks/raw_photos/rw2_art_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/abra_base_set.jpg",
+    "card_ids": [
+      "base1-43"
+    ],
+    "expected_names": [
+      "Abra"
+    ],
+    "expected_serials": [
+      "43/102"
+    ],
+    "tags": [
+      "tilted",
+      "sleeved",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "862229b7767c3e8a4f23d8584a86c977feb5c5e0e237a928307ce93fd813d8e2",
+    "notes": "Abra Base Set rotated 90° on dark Yu-Gi-Oh box",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/abra_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_02",
+    "path": "benchmarks/raw_photos/rw2_art_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/aeromit_base_set.jpg",
+    "card_ids": [
+      "base2-13"
+    ],
+    "expected_names": [
+      "Venomoth"
+    ],
+    "expected_serials": [
+      "13/64"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "c22589562796372a964d812cfe2a75fba3196876f5ad3031122b7ea7a105d462",
+    "notes": "Venomoth 13/64 Jungle CGC 5 slab, cluttered bg",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/aeromit_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_03",
+    "path": "benchmarks/raw_photos/rw2_art_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/aquapolis_suicune.jpg",
+    "card_ids": [
+      "ecard2-37"
+    ],
+    "expected_names": [
+      "Suicune"
+    ],
+    "expected_serials": [
+      "37/147"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "binder",
+      "sleeved",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "7361d77d315d271931058d5781390ce0c516819bc5298d0dd18734a832cdb9a1",
+    "notes": "Suicune 37/147 Aquapolis in binder (180x240)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/aquapolis_suicune.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_04",
+    "path": "benchmarks/raw_photos/rw2_art_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/chimpanzee_burning_shadows.jpg",
+    "card_ids": [
+      "sm3-79"
+    ],
+    "expected_names": [
+      "Passimian"
+    ],
+    "expected_serials": [
+      "79/147"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ddd5d8430041ce437a29f811db7eb147c6c42ba85d0257a49f099dc9e7fbbc95",
+    "notes": "Passimian 79/147 Burning Shadows reverse holo on cluttered mat",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/chimpanzee_burning_shadows.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_05",
+    "path": "benchmarks/raw_photos/rw2_art_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/chrysacier_base_set.jpg",
+    "card_ids": [
+      "base1-54"
+    ],
+    "expected_names": [
+      "Metapod"
+    ],
+    "expected_serials": [
+      "54/102"
+    ],
+    "tags": [
+      "tilted",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "5e60c156adccb4180c6d0a760009898d3a55419fb521417693cd5edef4882927",
+    "notes": "Metapod Base Set rotated 90° on cluttered box",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/chrysacier_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_06",
+    "path": "benchmarks/raw_photos/rw2_art_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/deoxys_call_of_legends.jpg",
+    "card_ids": [
+      "col1-SL1"
+    ],
+    "expected_names": [
+      "Deoxys"
+    ],
+    "expected_serials": [
+      "SL1/95"
+    ],
+    "tags": [
+      "hand_held",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "8a81d588312a6705dcad5afbc1e55892851cb19729f257519a03d30bc844e8b3",
+    "notes": "Deoxys SL1/95 Call of Legends held in hand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/deoxys_call_of_legends.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_07",
+    "path": "benchmarks/raw_photos/rw2_art_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/dracaufeu_base_set.jpg",
+    "card_ids": [
+      "base1-4"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "4/102"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "77117361d634cd28205e15890cc771db521b420fc10502c9902e6f60beaac57b",
+    "notes": "Charizard 4/102 Base Set rotated 90° on striped bedsheet",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/dracaufeu_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_08",
+    "path": "benchmarks/raw_photos/rw2_art_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/dracaufeu_bruning_shadows.jpg",
+    "card_ids": [
+      "sm3-20"
+    ],
+    "expected_names": [
+      "Charizard GX"
+    ],
+    "expected_serials": [
+      "20/147"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "512317f490c764a8e292eb2bf1f13b8971eaa563c0f65fdb9ae48091aa9d0aca",
+    "notes": "Charizard GX 20/147 Burning Shadows holo glare on wood table",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/dracaufeu_bruning_shadows.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_09",
+    "path": "benchmarks/raw_photos/rw2_art_09.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/elector_base_set.jpg",
+    "card_ids": [
+      "base1-16"
+    ],
+    "expected_names": [
+      "Zapdos"
+    ],
+    "expected_serials": [
+      "16/102"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "d56ae26583ac7f8e5e591295d6b1900ac54f9db1508ea6a5e2f7fc6d156d30a8",
+    "notes": "Zapdos 16/102 Base Set PSA slab on laptop keyboard",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/elector_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_10",
+    "path": "benchmarks/raw_photos/rw2_art_10.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/espeon_aquapolis.jpg",
+    "card_ids": [
+      "ecard2-11"
+    ],
+    "expected_names": [
+      "Espeon"
+    ],
+    "expected_serials": [
+      "11/147"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "hand_held",
+      "sleeved",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "57283b962309cca53b42980144b71e8b205f9e87ec823c2a8af9f24f9d240f2b",
+    "notes": "Espeon 11/147 Aquapolis slab held in hand (194x259)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/espeon_aquapolis.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_11",
+    "path": "benchmarks/raw_photos/rw2_art_11.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/florizare_base_set.jpg",
+    "card_ids": [
+      "base1-15"
+    ],
+    "expected_names": [
+      "Venusaur"
+    ],
+    "expected_serials": [
+      "15/102"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "glare",
+      "tilted",
+      "sleeved",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "37cb0797848c69f61a59b337caa9e854bae595c918bac3ccae716204a80e9bb0",
+    "notes": "Venusaur 15/102 Base Set glare/tilt (215x234)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/florizare_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_12",
+    "path": "benchmarks/raw_photos/rw2_art_12.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/grotadmorv_base_set.jpg",
+    "card_ids": [
+      "base3-13"
+    ],
+    "expected_names": [
+      "Muk"
+    ],
+    "expected_serials": [
+      "13/62"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "609188a29cd5d0d7d9592482fbd95b7a5f74dbe49d659e31bd27cdaafbf05683",
+    "notes": "Muk 13/62 Fossil CGC 4.5 slab on comic book",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/grotadmorv_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_13",
+    "path": "benchmarks/raw_photos/rw2_art_13.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/insecateur_base_set.jpg",
+    "card_ids": [
+      "base4-17"
+    ],
+    "expected_names": [
+      "Scyther"
+    ],
+    "expected_serials": [
+      "17/130"
+    ],
+    "tags": [
+      "tilted",
+      "sleeved",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "32084fe8945902b52855b4540bc5865876ea7b411d4146f498075ba223aeefe6",
+    "notes": "Scyther 17/130 Base Set 2 CGC 9 slab rotated 90° on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/insecateur_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_14",
+    "path": "benchmarks/raw_photos/rw2_art_14.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/latias_celestial_strom.jpg",
+    "card_ids": [
+      "sm7-107"
+    ],
+    "expected_names": [
+      "Latias ◇"
+    ],
+    "expected_serials": [
+      "107/168"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "40d0bbe3b4d1831e267a0bdfaef779d15ca07bb30748f0ac765f986c7e5dc4ca",
+    "notes": "Latias Prism Star 107/168 Celestial Storm PSA 8 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/latias_celestial_strom.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_15",
+    "path": "benchmarks/raw_photos/rw2_art_15.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/magneton_base_set.jpg",
+    "card_ids": [
+      "base3-11"
+    ],
+    "expected_names": [
+      "Magneton"
+    ],
+    "expected_serials": [
+      "11/62"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "132c86dc052697e429a48abaa851919a92898ba7067b63e66d63d7aae52ae02c",
+    "notes": "Magneton 11/62 Fossil CGC 5 slab on yellow sticky note",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/magneton_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_16",
+    "path": "benchmarks/raw_photos/rw2_art_16.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/mewtwo_base_set.jpeg",
+    "card_ids": [
+      "base1-10"
+    ],
+    "expected_names": [
+      "Mewtwo"
+    ],
+    "expected_serials": [
+      "10/102"
+    ],
+    "tags": [
+      "low_res",
+      "hand_held",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "b483002709ab1343ef227adc0b28a59c4330962f59bf717a8c1e36ab5fa33ea2",
+    "notes": "Mewtwo 10/102 Base Set held in hand (363x485)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/mewtwo_base_set.jpeg"
+    }
+  },
+  {
+    "id": "rw2_art_17",
+    "path": "benchmarks/raw_photos/rw2_art_17.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/mmime_base_set.jpg",
+    "card_ids": [
+      "base2-6"
+    ],
+    "expected_names": [
+      "Mr. Mime"
+    ],
+    "expected_serials": [
+      "6/64"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "c80b3d802f639c0f4d1db98b68b9886d6100a43a68d81a4d2b3acdf9700403f9",
+    "notes": "Mr. Mime 6/64 Jungle CGC 6.5 slab in front of bookshelf",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/mmime_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_18",
+    "path": "benchmarks/raw_photos/rw2_art_18.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/nidoking_base_set.jpg",
+    "card_ids": [
+      "base4-11"
+    ],
+    "expected_names": [
+      "Nidoking"
+    ],
+    "expected_serials": [
+      "11/130"
+    ],
+    "tags": [
+      "tilted",
+      "sleeved",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "22da9b3b72dd11026acf7fea85540229501f3aee20db0a6f13beb57bbcedb237",
+    "notes": "Nidoking 11/130 Base Set 2 CGC 8.5 slab rotated 90° on printed sheet",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/nidoking_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_19",
+    "path": "benchmarks/raw_photos/rw2_art_19.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/ohoh_call_of_legends.jpg",
+    "card_ids": [
+      "col1-SL5"
+    ],
+    "expected_names": [
+      "Ho-Oh"
+    ],
+    "expected_serials": [
+      "SL5/95"
+    ],
+    "tags": [
+      "tilted",
+      "hand_held",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "b67080a2eae1c44ef636861e0ca5a0215a9bf05eeb79c7db8416c4234d1a0ca6",
+    "notes": "Ho-Oh SL5/95 Call of Legends CGC 7.5 slab held at angle",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/ohoh_call_of_legends.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_20",
+    "path": "benchmarks/raw_photos/rw2_art_20.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/raichu_base_set.jpg",
+    "card_ids": [
+      "base4-16"
+    ],
+    "expected_names": [
+      "Raichu"
+    ],
+    "expected_serials": [
+      "16/130"
+    ],
+    "tags": [
+      "tilted",
+      "sleeved",
+      "holo_foil",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "37c19ea0f2bcc16e7709ace0b4aa3afc12535a10312215ff4a6cd0173b440049",
+    "notes": "Raichu 16/130 Base Set 2 slab upside-down 180° on cluttered desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/raichu_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_21",
+    "path": "benchmarks/raw_photos/rw2_art_21.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/saquedeneu_base_set.jpg",
+    "card_ids": [
+      "base1-66"
+    ],
+    "expected_names": [
+      "Tangela"
+    ],
+    "expected_serials": [
+      "66/102"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ff8c9a08a3808e20ccb558e788fa8845e97bae3d8a3563bfab86c42e553e481b",
+    "notes": "Tangela 66/102 Base Set in sleeve (187x270)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/saquedeneu_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_22",
+    "path": "benchmarks/raw_photos/rw2_art_22.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/sporifik_base_set.jpg",
+    "card_ids": [
+      "base1-49"
+    ],
+    "expected_names": [
+      "Drowzee"
+    ],
+    "expected_serials": [
+      "49/102"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "hand_held",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ec2051b78dc7364eeef74ed02291710fd418f22804e9b4e0d8b876a3884fc9ad",
+    "notes": "Drowzee 49/102 Base Set held in hand (168x300)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/sporifik_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_23",
+    "path": "benchmarks/raw_photos/rw2_art_23.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/suicune_call_of_legends.jpg",
+    "card_ids": [
+      "col1-SL11"
+    ],
+    "expected_names": [
+      "Suicune"
+    ],
+    "expected_serials": [
+      "SL11/95"
+    ],
+    "tags": [
+      "tilted",
+      "hand_held",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "3b12ef1d7b95d280adfcd9d644a6eb246595a033970a380538e93b77b49dbe9e",
+    "notes": "Suicune SL11/95 Call of Legends PSA 9 slab held at angle",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/suicune_call_of_legends.jpg"
+    }
+  },
+  {
+    "id": "rw2_art_24",
+    "path": "benchmarks/raw_photos/rw2_art_24.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Artur-Gar/pokemon-card-identification-computer-vision",
+    "source_url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/tortak_base_set.jpg",
+    "card_ids": [
+      "base1-2"
+    ],
+    "expected_names": [
+      "Blastoise"
+    ],
+    "expected_serials": [
+      "2/102"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "hand_held",
+      "holo_foil",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "73939a85287f03016567ce955822020913fff1594fcac945ecc78f9fa9467aa4",
+    "notes": "Blastoise 2/102 Base Set held in hand (204x248)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Artur-Gar/pokemon-card-identification-computer-vision/main/data/data_pokemon_test/tortak_base_set.jpg"
+    }
+  },
+  {
+    "id": "rw2_zee_01",
+    "path": "benchmarks/raw_photos/rw2_zee_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:ZeeshanGeoPk/pokemon-card-detection",
+    "source_url": "https://raw.githubusercontent.com/ZeeshanGeoPk/pokemon-card-detection/main/pokemon_set/perrserker_firstgen_1.png",
+    "card_ids": [
+      "swsh2-127"
+    ],
+    "expected_names": [
+      "Galarian Perrserker"
+    ],
+    "expected_serials": [
+      "127/192"
+    ],
+    "tags": [
+      "low_res",
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "5fbffbf90096c84058184d5399f4d62ceebc8ae26ff980e50adbce30d5f5328e",
+    "notes": "Galarian Perrserker 127/192 Rebel Clash real desk shot (413x553)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/ZeeshanGeoPk/pokemon-card-detection/main/pokemon_set/perrserker_firstgen_1.png"
+    }
+  },
+  {
+    "id": "rw2_gae_mc1",
+    "path": "benchmarks/raw_photos/rw2_gae_mc1.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "multi_card",
+    "source": "github:gael-gitgit/pokemon-card-detector",
+    "source_url": "https://raw.githubusercontent.com/gael-gitgit/pokemon-card-detector/main/data/images/inputs/completed-my-sun-moon-alternate-art-collection-v0-pa6v5ds0cav81.webp",
+    "card_ids": [
+      "sm12-211",
+      "sm12-215",
+      "sm12-216",
+      "sm12-221",
+      "sm12-222",
+      "sm12-224",
+      "sm12-226",
+      "sm12-227"
+    ],
+    "expected_names": [
+      "Vileplume GX",
+      "Blastoise & Piplup GX",
+      "Solgaleo & Lunala GX",
+      "Arceus & Dialga & Palkia GX",
+      "Reshiram & Zekrom GX",
+      "Naganadel & Guzzlord GX",
+      "Mega Lopunny & Jigglypuff GX",
+      "Silvally GX"
+    ],
+    "expected_serials": [
+      "211/236",
+      "215/236",
+      "216/236",
+      "221/236",
+      "222/236",
+      "224/236",
+      "226/236",
+      "227/236"
+    ],
+    "tags": [
+      "multi_card",
+      "binder",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "a2f3347f198587f18aa601ebf13c271f5bf78c4eac9bc3423ad249abfe5a5639",
+    "notes": "8-card English Cosmic Eclipse Tag Team / GX Alt Art binder page with rainbow glare",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/gael-gitgit/pokemon-card-detector/main/data/images/inputs/completed-my-sun-moon-alternate-art-collection-v0-pa6v5ds0cav81.webp"
+    }
+  },
+  {
+    "id": "rw2_alx_01",
+    "path": "benchmarks/raw_photos/rw2_alx_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/beartic_026_046_mega_evolution/PXL_20260924_205740214.jpg",
+    "card_ids": [
+      "sv10.5b-026"
+    ],
+    "expected_names": [
+      "Beartic"
+    ],
+    "expected_serials": [
+      "026/86"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "5fa805863647efbb33ba4feafaac5f62a853d2e000034f34ec0c49b149e7c537",
+    "notes": "Beartic 026/086 BLK rotated 90° perspective shot",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/beartic_026_046_mega_evolution/PXL_20260924_205740214.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_02",
+    "path": "benchmarks/raw_photos/rw2_alx_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/charmeleon_021_217_ascendant_sparks/PXL_20260924_205510780.jpg",
+    "card_ids": [
+      "me02.5-021"
+    ],
+    "expected_names": [
+      "Charmeleon"
+    ],
+    "expected_serials": [
+      "021/217"
+    ],
+    "tags": [
+      "tilted",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "5d5fd25355d9e88a45340757d8c54805727a947873821deaad622c0441e2f8e3",
+    "notes": "Charmeleon 021/217 ASC rotated/skewed perspective shot",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/charmeleon_021_217_ascendant_sparks/PXL_20260924_205510780.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_03",
+    "path": "benchmarks/raw_photos/rw2_alx_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/eelektross_061_196_lost_origin/PXL_20260924_205706187.jpg",
+    "card_ids": [
+      "swsh11-061"
+    ],
+    "expected_names": [
+      "Eelektross"
+    ],
+    "expected_serials": [
+      "061/196"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "1649d2928ec35fed617df6915bb10d90435baca783024c35556064a0a83d83d7",
+    "notes": "Eelektross 061/196 LOR reverse holo rotated/skewed shot",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/eelektross_061_196_lost_origin/PXL_20260924_205706187.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_04",
+    "path": "benchmarks/raw_photos/rw2_alx_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/kyogre_034_132_mega_evolution/PXL_20260924_205729850.jpg",
+    "card_ids": [
+      "me01-034"
+    ],
+    "expected_names": [
+      "Kyogre"
+    ],
+    "expected_serials": [
+      "034/132"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "2c0fd1b3bf9e8841b0aaccb4592e2f23037cd38fc4dcc7d343e2c2de4906bfdb",
+    "notes": "Kyogre 034/132 MEG rotated 90° perspective shot",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/kyogre_034_132_mega_evolution/PXL_20260924_205729850.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_05",
+    "path": "benchmarks/raw_photos/rw2_alx_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/lickitung_16_18_mpc_film/PXL_20260924_205611222.jpg",
+    "card_ids": [
+      "det1-16"
+    ],
+    "expected_names": [
+      "Lickitung"
+    ],
+    "expected_serials": [
+      "16/18"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "7a66a094dd5197afa98a5bb5d14e01250346dde78f1c95e6290a4db579e5c111",
+    "notes": "Lickitung 16/18 Detective Pikachu rotated/skewed shot",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/lickitung_16_18_mpc_film/PXL_20260924_205611222.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_06",
+    "path": "benchmarks/raw_photos/rw2_alx_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/mega_floette_ex_035_086_crimson_invasion/PXL_20260924_205655357.jpg",
+    "card_ids": [
+      "me04-035"
+    ],
+    "expected_names": [
+      "Mega Floette ex"
+    ],
+    "expected_serials": [
+      "035/86"
+    ],
+    "tags": [
+      "tilted",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "3c8eb45d1ba76568a02ce70968abc188bf7629ce66d7a33e65a5e99326d5af65",
+    "notes": "Mega Floette ex 035/086 CRI sleeved rotated/skewed shot",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/mega_floette_ex_035_086_crimson_invasion/PXL_20260924_205655357.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_07",
+    "path": "benchmarks/raw_photos/rw2_alx_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/oshawott_021_046_mega_evolution/PXL_20260924_205857471.jpg",
+    "card_ids": [
+      "sv10.5w-021"
+    ],
+    "expected_names": [
+      "Oshawott"
+    ],
+    "expected_serials": [
+      "021/86"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "1d3d1fb850d21152f5aeac09560f92bcfd7fca36f136c5cf3a8f4adaf5967f1b",
+    "notes": "Oshawott 021/086 WHT reverse holo rotated 90°",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/oshawott_021_046_mega_evolution/PXL_20260924_205857471.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_08",
+    "path": "benchmarks/raw_photos/rw2_alx_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/riolu_078_172_mega_evolution/PXL_20260924_205844535.jpg",
+    "card_ids": [
+      "swsh9-078"
+    ],
+    "expected_names": [
+      "Riolu"
+    ],
+    "expected_serials": [
+      "078/172"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0181a2e3e56e43985d222872b7fd654a6e7c1d0dea24c63b5a6c339bf5102ad1",
+    "notes": "Riolu 078/172 BRS reverse holo skewed perspective",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/riolu_078_172_mega_evolution/PXL_20260924_205844535.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_09",
+    "path": "benchmarks/raw_photos/rw2_alx_09.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/rotom_079_196_lost_origin/PXL_20260924_205554369.jpg",
+    "card_ids": [
+      "sv01-070"
+    ],
+    "expected_names": [
+      "Rotom"
+    ],
+    "expected_serials": [
+      "070/198"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "c13c220749b7db2c5c99b413a39f70862cb66132cd0b4bf0ceff4bc3a93bd7ef",
+    "notes": "Rotom 070/198 SVI reverse holo dark skewed shot (folder mislabeled lost_origin)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/rotom_079_196_lost_origin/PXL_20260924_205554369.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_10",
+    "path": "benchmarks/raw_photos/rw2_alx_10.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/sprigatito_016_132_mega_evolution/PXL_20260924_205537830.jpg",
+    "card_ids": [
+      "sv09-016"
+    ],
+    "expected_names": [
+      "Sprigatito"
+    ],
+    "expected_serials": [
+      "016/159"
+    ],
+    "tags": [
+      "tilted",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "dd9889d518e0d87846e3ce5a6c6a86ddad8b3532fcee03c1b8f3f53adc6087c0",
+    "notes": "Sprigatito 016/159 JTG skewed perspective shot",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/sprigatito_016_132_mega_evolution/PXL_20260924_205537830.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_11",
+    "path": "benchmarks/raw_photos/rw2_alx_11.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/vullaby_139_217_mega_evolution/PXL_20260924_205755456.jpg",
+    "card_ids": [
+      "me02.5-138"
+    ],
+    "expected_names": [
+      "Vullaby"
+    ],
+    "expected_serials": [
+      "138/217"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "2c376ad3ef08ddc026ae826b148cea32584a3a6e331167249369db387a516c46",
+    "notes": "Vullaby 138/217 ASC reverse holo rotated 90°",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/vullaby_139_217_mega_evolution/PXL_20260924_205755456.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_12",
+    "path": "benchmarks/raw_photos/rw2_alx_12.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/yveltal_088_132_mega_evolution/PXL_20260924_205831729.jpg",
+    "card_ids": [
+      "me01-088"
+    ],
+    "expected_names": [
+      "Yveltal"
+    ],
+    "expected_serials": [
+      "088/132"
+    ],
+    "tags": [
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "e50da256328d64056af0ae88edb4543f7d538a063af13daa0a362b46319e5c8d",
+    "notes": "Yveltal 088/132 MEG holo dark mat photo",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/yveltal_088_132_mega_evolution/PXL_20260924_205831729.jpg"
+    }
+  },
+  {
+    "id": "rw2_alx_13",
+    "path": "benchmarks/raw_photos/rw2_alx_13.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "Alexleplusmeilleur/pokemon-card-dataset",
+    "source_url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/zekrom_060_135_mega_evolution/PXL_20260924_205642520.jpg",
+    "card_ids": [
+      "swsh4-60"
+    ],
+    "expected_names": [
+      "Zekrom"
+    ],
+    "expected_serials": [
+      "60/185"
+    ],
+    "tags": [
+      "tilted",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ab5c45ba444c458b166c8c5fdea0602840472a7d658ab2f770c326ea052e69dd",
+    "notes": "Zekrom 60/185 VIV reverse holo rotated/skewed shot",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/Alexleplusmeilleur/pokemon-card-dataset/resolve/main/zekrom_060_135_mega_evolution/PXL_20260924_205642520.jpg"
+    }
+  },
+  {
+    "id": "rw2_brd_01",
+    "path": "benchmarks/raw_photos/rw2_brd_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0420.JPG",
+    "card_ids": [
+      "me01-181"
+    ],
+    "expected_names": [
+      "Mega Latias ex"
+    ],
+    "expected_serials": [
+      "181/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "1b31e7c3a7390a786119dfa12060b58e8d5ecc248f996fceae5faa3732ada94f",
+    "notes": "Mega Latias ex 181/132 MEG SIR on stand with glare",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0420.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_02",
+    "path": "benchmarks/raw_photos/rw2_brd_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0426.JPG",
+    "card_ids": [
+      "sv05-165"
+    ],
+    "expected_names": [
+      "Deerling"
+    ],
+    "expected_serials": [
+      "165/162"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "5cc6a4d57a4bc5839446dbd6244d0e4fb95c4a995f35aa37c56cf5258df46ad6",
+    "notes": "Deerling 165/162 TEF IR on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0426.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_03",
+    "path": "benchmarks/raw_photos/rw2_brd_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0432.JPG",
+    "card_ids": [
+      "me01-147"
+    ],
+    "expected_names": [
+      "Garganacl"
+    ],
+    "expected_serials": [
+      "147/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "f1d9f75fa2b40b8e97e9381920e6a3dfd0c38c71328c00508f410d5e66bc58c8",
+    "notes": "Garganacl 147/132 MEG IR sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0432.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_04",
+    "path": "benchmarks/raw_photos/rw2_brd_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0440.JPG",
+    "card_ids": [
+      "me01-162"
+    ],
+    "expected_names": [
+      "Mega Mawile ex"
+    ],
+    "expected_serials": [
+      "162/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "84e58556226518f15cf98b0fe5c3d52538ea0143ac19eea6a55807f80308c499",
+    "notes": "Mega Mawile ex 162/132 MEG UR sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0440.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_05",
+    "path": "benchmarks/raw_photos/rw2_brd_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0446.JPG",
+    "card_ids": [
+      "me01-161"
+    ],
+    "expected_names": [
+      "Mega Absol ex"
+    ],
+    "expected_serials": [
+      "161/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "d12cf70c90f40747303cbc4b7eb6f03705582eae2b0a1f1d791add2ecb44cc7f",
+    "notes": "Mega Absol ex 161/132 MEG UR sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0446.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_06",
+    "path": "benchmarks/raw_photos/rw2_brd_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0454.JPG",
+    "card_ids": [
+      "me01-154"
+    ],
+    "expected_names": [
+      "Stufful"
+    ],
+    "expected_serials": [
+      "154/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "50f186e1397fb5c7c7a61ecf8a9c176fb8c635c5b52e86b656bd638ad4cfc5f6",
+    "notes": "Stufful 154/132 MEG IR sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0454.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_07",
+    "path": "benchmarks/raw_photos/rw2_brd_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0466.JPG",
+    "card_ids": [
+      "me01-141"
+    ],
+    "expected_names": [
+      "Clawitzer"
+    ],
+    "expected_serials": [
+      "141/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "e4cdb74624a9ae08c280e461634d99aa6c0be5f29c87ea490edf2a5d49143f4f",
+    "notes": "Clawitzer 141/132 MEG IR sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0466.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_08",
+    "path": "benchmarks/raw_photos/rw2_brd_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0473.JPG",
+    "card_ids": [
+      "me01-165"
+    ],
+    "expected_names": [
+      "Acerola's Mischief"
+    ],
+    "expected_serials": [
+      "165/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "8ea042c1718ecadefc76e091b622eba4d1129e9b05ca438f0a60b532d863f84b",
+    "notes": "Acerola's Mischief 165/132 MEG FA Trainer sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0473.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_09",
+    "path": "benchmarks/raw_photos/rw2_brd_09.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0479.JPG",
+    "card_ids": [
+      "sv10-198"
+    ],
+    "expected_names": [
+      "Team Rocket's Orbeetle"
+    ],
+    "expected_serials": [
+      "198/182"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "66f40752bf7c4593dd5ca66e30cb963c4b4b2c49c3f097a4c42934df85869571",
+    "notes": "Team Rocket's Orbeetle 198/182 DRI IR sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0479.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_10",
+    "path": "benchmarks/raw_photos/rw2_brd_10.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0483.JPG",
+    "card_ids": [
+      "sv10-227"
+    ],
+    "expected_names": [
+      "Team Rocket's Proton"
+    ],
+    "expected_serials": [
+      "227/182"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "fd7d9d3f0719a688cadf3a2d0e3877d1524a3c67d94b4244ebe93f0930fa968a",
+    "notes": "Team Rocket's Proton 227/182 DRI FA Trainer sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0483.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_11",
+    "path": "benchmarks/raw_photos/rw2_brd_11.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0486.JPG",
+    "card_ids": [
+      "sv08-201"
+    ],
+    "expected_names": [
+      "Cetitan"
+    ],
+    "expected_serials": [
+      "201/191"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "9332658cc6b42904b29ec75bfd0c735aa7a129ae32fbb95c7dca5295139b6acd",
+    "notes": "Cetitan 201/191 SSP IR sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0486.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_12",
+    "path": "benchmarks/raw_photos/rw2_brd_12.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0490.JPG",
+    "card_ids": [
+      "sv08-196"
+    ],
+    "expected_names": [
+      "Larvesta"
+    ],
+    "expected_serials": [
+      "196/191"
+    ],
+    "tags": [
+      "holo_foil",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "af142995189da88ca5a6afa30ab975133f12f89978218dd380b5b90bf743c732",
+    "notes": "Larvesta 196/191 SSP IR sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0490.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_13",
+    "path": "benchmarks/raw_photos/rw2_brd_13.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0493.JPG",
+    "card_ids": [
+      "sv04.5-226"
+    ],
+    "expected_names": [
+      "Pawmi"
+    ],
+    "expected_serials": [
+      "226/91"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "37ceeb65c60fda04c240ffdf17f88b5daf3e1d02aa2ec0ae95dd5f8959d8389f",
+    "notes": "Pawmi 226/091 PAF IR on stand with rainbow glare",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0493.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_14",
+    "path": "benchmarks/raw_photos/rw2_brd_14.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0497.JPG",
+    "card_ids": [
+      "sv10.5b-121"
+    ],
+    "expected_names": [
+      "Beheeyem"
+    ],
+    "expected_serials": [
+      "121/86"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0b404b94c48f460c504351a9817d7fd66c251caf35583992a1bc5feea67ecef1",
+    "notes": "Beheeyem 121/086 BLK IR on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0497.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_15",
+    "path": "benchmarks/raw_photos/rw2_brd_15.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0501.JPG",
+    "card_ids": [
+      "sv04.5-225"
+    ],
+    "expected_names": [
+      "Palafin"
+    ],
+    "expected_serials": [
+      "225/91"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ac5a739b0b5dce40cce497a827c1367d701147d99e98927fe4a2e002652e0ebb",
+    "notes": "Palafin 225/091 PAF IR on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0501.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_16",
+    "path": "benchmarks/raw_photos/rw2_brd_16.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0504.JPG",
+    "card_ids": [
+      "sv08-223"
+    ],
+    "expected_names": [
+      "Hydreigon ex"
+    ],
+    "expected_serials": [
+      "223/191"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "04b334a8d0d298f940e156899f74d83050efd2ba9dd3a63fbcc8c269f572c7e9",
+    "notes": "Hydreigon ex 223/191 SSP UR on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0504.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_17",
+    "path": "benchmarks/raw_photos/rw2_brd_17.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0515.JPG",
+    "card_ids": [
+      "swshp-SWSH144"
+    ],
+    "expected_names": [
+      "Greninja ☆"
+    ],
+    "expected_serials": [
+      "SWSH144/307"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "2294e887190d3a0942c13b5c88fd5e037f3a6cba03248873dd45883ee078d9a0",
+    "notes": "Greninja Star SWSH144 Celebrations promo sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0515.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_18",
+    "path": "benchmarks/raw_photos/rw2_brd_18.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0522.JPG",
+    "card_ids": [
+      "me01-104"
+    ],
+    "expected_names": [
+      "Mega Kangaskhan ex"
+    ],
+    "expected_serials": [
+      "104/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "7fc8d805a26285046e13c46bcd04eae959d72e5baa4bddae214c7bf9a5b4144e",
+    "notes": "Mega Kangaskhan ex 104/132 MEG on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0522.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_19",
+    "path": "benchmarks/raw_photos/rw2_brd_19.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0526.JPG",
+    "card_ids": [
+      "me01-100"
+    ],
+    "expected_names": [
+      "Mega Latias ex"
+    ],
+    "expected_serials": [
+      "100/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "005bf2a1a433e9d52ddf34526843998d8fa9a7d75931c1de2f490392fb532e84",
+    "notes": "Mega Latias ex 100/132 MEG on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0526.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_20",
+    "path": "benchmarks/raw_photos/rw2_brd_20.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0529.JPG",
+    "card_ids": [
+      "me01-003"
+    ],
+    "expected_names": [
+      "Mega Venusaur ex"
+    ],
+    "expected_serials": [
+      "003/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "c6bc1e0a194433aba46a6dfec6e1220ae3714e3836d9535ba2fae04360812c37",
+    "notes": "Mega Venusaur ex 003/132 MEG on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0529.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_21",
+    "path": "benchmarks/raw_photos/rw2_brd_21.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0540.JPG",
+    "card_ids": [
+      "svp-123"
+    ],
+    "expected_names": [
+      "Teal Mask Ogerpon"
+    ],
+    "expected_serials": [
+      "123/225"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "57c046b4b3fbe9dd2587cb6ee5e2fd13f706363aad2e753294affff34e26fc0f",
+    "notes": "Teal Mask Ogerpon SVP EN 123 promo on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0540.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_22",
+    "path": "benchmarks/raw_photos/rw2_brd_22.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0547.JPG",
+    "card_ids": [
+      "swsh8-255"
+    ],
+    "expected_names": [
+      "Genesect V"
+    ],
+    "expected_serials": [
+      "255/264"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "7d05bf3cd6699f3f666934fb79da8eef13f32ef417e2e1d1fbf60133ced74cd2",
+    "notes": "Genesect V 255/264 Fusion Strike Alt Art on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0547.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_23",
+    "path": "benchmarks/raw_photos/rw2_brd_23.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0551.JPG",
+    "card_ids": [
+      "sv03.5-192"
+    ],
+    "expected_names": [
+      "Zapdos ex"
+    ],
+    "expected_serials": [
+      "192/165"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "631e11b0576edfd942f5dbd5622a5622973a8f607b96879bd872a5378e32731d",
+    "notes": "Zapdos ex 192/165 151 UR on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0551.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_24",
+    "path": "benchmarks/raw_photos/rw2_brd_24.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0557.JPG",
+    "card_ids": [
+      "svp-020"
+    ],
+    "expected_names": [
+      "Tinkaton"
+    ],
+    "expected_serials": [
+      "020/225"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "eb296a914d3083a55e7306575829bec4ae6565f86103911e1fe0c7e720d6891c",
+    "notes": "Tinkaton SVP EN 020 Paldea Evolved stamped promo on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0557.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_25",
+    "path": "benchmarks/raw_photos/rw2_brd_25.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0561.JPG",
+    "card_ids": [
+      "sv08.5-133"
+    ],
+    "expected_names": [
+      "Atticus"
+    ],
+    "expected_serials": [
+      "133/131"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "fb71dbf72b81ffc60b8388d1fd44f72f5b46fd24a0a78096110c6163d9e42a87",
+    "notes": "Atticus 133/131 PRE FA Trainer sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0561.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_26",
+    "path": "benchmarks/raw_photos/rw2_brd_26.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0564.JPG",
+    "card_ids": [
+      "sv06-223"
+    ],
+    "expected_names": [
+      "Buddy-Buddy Poffin"
+    ],
+    "expected_serials": [
+      "223/167"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "a6ffdd55f066596e8501bdee741d4feba84b4b9d8b7e325cb6925209cd445988",
+    "notes": "Buddy-Buddy Poffin 223/167 TWM Gold Hyper Rare on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0564.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_27",
+    "path": "benchmarks/raw_photos/rw2_brd_27.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0568.JPG",
+    "card_ids": [
+      "sv03.5-180"
+    ],
+    "expected_names": [
+      "Omanyte"
+    ],
+    "expected_serials": [
+      "180/165"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "518549da52d3c1041b4e3e4a265f34309c8b7e709171a34f43ada954046777cc",
+    "notes": "Omanyte 180/165 151 IR on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0568.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_28",
+    "path": "benchmarks/raw_photos/rw2_brd_28.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0571.JPG",
+    "card_ids": [
+      "sv08.5-132"
+    ],
+    "expected_names": [
+      "Amarys"
+    ],
+    "expected_serials": [
+      "132/131"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "90c9b2813d2c89564246986ffbc255a0bde5d9628a0a549073e853d538a0cc3b",
+    "notes": "Amarys 132/131 PRE FA Trainer sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0571.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_29",
+    "path": "benchmarks/raw_photos/rw2_brd_29.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0575.JPG",
+    "card_ids": [
+      "sv08.5-143"
+    ],
+    "expected_names": [
+      "Tyme"
+    ],
+    "expected_serials": [
+      "143/131"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "22f6f1135d091ed80a4555bca63b2b5d69837b50ac2f7fd7ed40b00ee2909940",
+    "notes": "Tyme 143/131 PRE FA Trainer sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0575.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_30",
+    "path": "benchmarks/raw_photos/rw2_brd_30.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0578.JPG",
+    "card_ids": [
+      "me01-136"
+    ],
+    "expected_names": [
+      "Shuckle"
+    ],
+    "expected_serials": [
+      "136/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "aafe0ef28861a6c0cd2c63ddbad6cf315b54dabd57b43f9d0764a6b24c82dd55",
+    "notes": "Shuckle 136/132 MEG IR on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0578.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_31",
+    "path": "benchmarks/raw_photos/rw2_brd_31.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0585.JPG",
+    "card_ids": [
+      "sv10.5w-096"
+    ],
+    "expected_names": [
+      "Tepig"
+    ],
+    "expected_serials": [
+      "096/86"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "da6fde644397ee96428491beda0e3bc97009d7c1c30c81755d5d5a9d30131009",
+    "notes": "Tepig 096/086 WHT IR on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0585.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_32",
+    "path": "benchmarks/raw_photos/rw2_brd_32.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0592.JPG",
+    "card_ids": [
+      "sv09-181"
+    ],
+    "expected_names": [
+      "Ruffian"
+    ],
+    "expected_serials": [
+      "181/159"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "2ea1800413a6392b34703f0db9bc796d23884235acd8d26775df50f97e6d8d8f",
+    "notes": "Ruffian 181/159 JTG FA Trainer sleeved on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0592.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_33",
+    "path": "benchmarks/raw_photos/rw2_brd_33.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0598.JPG",
+    "card_ids": [
+      "svp-159"
+    ],
+    "expected_names": [
+      "Magneton"
+    ],
+    "expected_serials": [
+      "159/225"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "5fc0e5f3dfa6dec2dc4997db5e15775f622ce4fa7b3a8b393743347f02f721e4",
+    "notes": "Magneton SVP EN 159 promo on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0598.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_34",
+    "path": "benchmarks/raw_photos/rw2_brd_34.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0605.JPG",
+    "card_ids": [
+      "me01-022"
+    ],
+    "expected_names": [
+      "Mega Camerupt ex"
+    ],
+    "expected_serials": [
+      "022/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "3ff3b481a06a3589baf3adf793372cc04fa46ee664ba608cfd54387c4a015277",
+    "notes": "Mega Camerupt ex 022/132 MEG on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0605.JPG"
+    }
+  },
+  {
+    "id": "rw2_brd_35",
+    "path": "benchmarks/raw_photos/rw2_brd_35.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:brandanl33/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0609.JPG",
+    "card_ids": [
+      "swshp-SWSH132"
+    ],
+    "expected_names": [
+      "Dragapult"
+    ],
+    "expected_serials": [
+      "SWSH132/307"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "5c52e1117d2bcdf4730bfadb58ec3e20d15f103c8d0d46786fa605713b6d741c",
+    "notes": "Dragapult SWSH132 Celebrations promo on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/brandanl33/pokemon-card-photos/main/ALL%20ENGLISH%20CARDS%20ONLY/IMG_0609.JPG"
+    }
+  },
+  {
+    "id": "rw2_ddt_01",
+    "path": "benchmarks/raw_photos/rw2_ddt_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/02-front-v2.jpg",
+    "card_ids": [
+      "basep-27"
+    ],
+    "expected_names": [
+      "Pikachu"
+    ],
+    "expected_serials": [
+      "27/53"
+    ],
+    "tags": [
+      "sleeved",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "015271e3c693b82fa185ece45103d22a180eee5e9066f571fd6280dad7011108",
+    "notes": "Pikachu WOTC Black Star Promo 27 PSA 10 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/02-front-v2.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_02",
+    "path": "benchmarks/raw_photos/rw2_ddt_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/03-front-v3.jpg",
+    "card_ids": [
+      "sm115-9"
+    ],
+    "expected_names": [
+      "Charizard GX"
+    ],
+    "expected_serials": [
+      "9/68"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "4d98673b767603979b629ba9c0a60ccdab49b2acd5078d0a7731f0ff257a1912",
+    "notes": "Charizard GX 9/68 Hidden Fates PSA 10 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/03-front-v3.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_03",
+    "path": "benchmarks/raw_photos/rw2_ddt_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/05-front-v2.jpg",
+    "card_ids": [
+      "me02-125"
+    ],
+    "expected_names": [
+      "Mega Charizard X ex"
+    ],
+    "expected_serials": [
+      "125/94"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "1dd3ff2b292ff5e9af1cf5b318c5ebfe4f2091d6aada59017f2d0a5b50186926",
+    "notes": "Mega Charizard X ex 125/094 PFL SIR PSA 10 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/05-front-v2.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_04",
+    "path": "benchmarks/raw_photos/rw2_ddt_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/06-front-v3.jpg",
+    "card_ids": [
+      "sv03.5-199"
+    ],
+    "expected_names": [
+      "Charizard ex"
+    ],
+    "expected_serials": [
+      "199/165"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "426e256c6b8929067ff33df610ed70568c460bf25433f1804d92feb60b3c735f",
+    "notes": "Charizard ex 199/165 151 SIR PSA 9 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/06-front-v3.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_05",
+    "path": "benchmarks/raw_photos/rw2_ddt_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/12-front.jpg",
+    "card_ids": [
+      "xy12-34"
+    ],
+    "expected_names": [
+      "Gyarados"
+    ],
+    "expected_serials": [
+      "34/108"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark",
+      "promo_or_reprint"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "07208395718d2307936326d92eb37d6bc120cf7724a570e36bd4f08744ad5959",
+    "notes": "Gyarados 34/108 Evolutions PSA 8 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/12-front.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_06",
+    "path": "benchmarks/raw_photos/rw2_ddt_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/15-front.jpg",
+    "card_ids": [
+      "me02.5-284"
+    ],
+    "expected_names": [
+      "Mega Gengar ex"
+    ],
+    "expected_serials": [
+      "284/217"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "tilted",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "4209f55a0e235227bb8b69791ef116be5c1e0993bd3487ce5ac067bc9ff8614e",
+    "notes": "Mega Gengar ex 284/217 ASC top-loader angled on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/15-front.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_07",
+    "path": "benchmarks/raw_photos/rw2_ddt_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/17-front-v2.jpg",
+    "card_ids": [
+      "base1-20"
+    ],
+    "expected_names": [
+      "Electabuzz"
+    ],
+    "expected_serials": [
+      "20/102"
+    ],
+    "tags": [
+      "sleeved",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "30a2b141fb87d6ec2a6a0a1b16374ee8fdf867410b1e6fdb71a981e1aa8aac2e",
+    "notes": "Electabuzz 20/102 Base Set PSA 8 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/17-front-v2.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_08",
+    "path": "benchmarks/raw_photos/rw2_ddt_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/19-front-v3.jpg",
+    "card_ids": [
+      "base3-5"
+    ],
+    "expected_names": [
+      "Gengar"
+    ],
+    "expected_serials": [
+      "5/62"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "637cd3c70f3505b3efaa45c7692ebe97a6b8ca3d6b4e4378fddbe85975003aac",
+    "notes": "Gengar 5/62 Fossil 1st Ed PSA 6 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/19-front-v3.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_09",
+    "path": "benchmarks/raw_photos/rw2_ddt_09.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/20-front.jpg",
+    "card_ids": [
+      "base3-4"
+    ],
+    "expected_names": [
+      "Dragonite"
+    ],
+    "expected_serials": [
+      "4/62"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "6c15c0b5848555085b24e9eaa676ce4cd16dad09a7a115377f8b14295da524c5",
+    "notes": "Dragonite 4/62 Fossil 1st Ed CGC 9 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/20-front.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_10",
+    "path": "benchmarks/raw_photos/rw2_ddt_10.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/25-front-v3.jpg",
+    "card_ids": [
+      "base1-43"
+    ],
+    "expected_names": [
+      "Abra"
+    ],
+    "expected_serials": [
+      "43/102"
+    ],
+    "tags": [
+      "sleeved",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ec24a8ad87a9434bee7c7ac7a2a4403d6dd4a4dcbb7d91afd624adf46f1122e0",
+    "notes": "Abra 43/102 Base Set CGC slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/25-front-v3.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_11",
+    "path": "benchmarks/raw_photos/rw2_ddt_11.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/28-front2-v2.jpg",
+    "card_ids": [
+      "sv10-193"
+    ],
+    "expected_names": [
+      "Misty's Psyduck"
+    ],
+    "expected_serials": [
+      "193/182"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "9e048ce8da82da6855c5784e74ef2862c05a1c842be7d112de3c411c0d968218",
+    "notes": "Misty's Psyduck 193/182 DRI IR PSA 9 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/28-front2-v2.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_12",
+    "path": "benchmarks/raw_photos/rw2_ddt_12.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/30-front-v2.jpg",
+    "card_ids": [
+      "base5-8"
+    ],
+    "expected_names": [
+      "Dark Gyarados"
+    ],
+    "expected_serials": [
+      "8/82"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "020d981b3aa95092f4379bcd4a8f04ee5aa06d76ac78529258f9f0f88187c6df",
+    "notes": "Dark Gyarados 8/82 Team Rocket CGC 8.5 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/30-front-v2.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_13",
+    "path": "benchmarks/raw_photos/rw2_ddt_13.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/33-front-v2.jpg",
+    "card_ids": [
+      "sv08-203"
+    ],
+    "expected_names": [
+      "Latios"
+    ],
+    "expected_serials": [
+      "203/191"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "f2d27cd24d06ea48bf0428226285e00d3676a314f02f302234378b9067da863f",
+    "notes": "Latios 203/191 SSP IR CGC 10 slab",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/33-front-v2.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_14",
+    "path": "benchmarks/raw_photos/rw2_ddt_14.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/34-front.jpg",
+    "card_ids": [
+      "me04-022"
+    ],
+    "expected_names": [
+      "Mega Greninja ex"
+    ],
+    "expected_serials": [
+      "022/86"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "dff97882526eb92564bd9c28676ff4228b09e00243043ddce115eaea74c57094",
+    "notes": "Mega Greninja ex 022/086 CRI top-loader (269x317)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/34-front.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_15",
+    "path": "benchmarks/raw_photos/rw2_ddt_15.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/36-front-v2.jpg",
+    "card_ids": [
+      "30th-131"
+    ],
+    "expected_names": [
+      "Lapras"
+    ],
+    "expected_serials": [
+      "131/128"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "da4e3f81f4d4962862aac0649f0ef73fcbeb2dc14666418f53b4e7006737fb1e",
+    "notes": "Lapras 131/128 30th Celebration top-loader angled",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/36-front-v2.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_16",
+    "path": "benchmarks/raw_photos/rw2_ddt_16.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/37-front.jpg",
+    "card_ids": [
+      "30th-130"
+    ],
+    "expected_names": [
+      "Moltres"
+    ],
+    "expected_serials": [
+      "130/128"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "06bed4ff66b01202247231c0b3228dfe89f36614315c90c905a1f79fd0e6b591",
+    "notes": "Moltres 130/128 30th Celebration top-loader on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/37-front.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_17",
+    "path": "benchmarks/raw_photos/rw2_ddt_17.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/39-front-v2.jpg",
+    "card_ids": [
+      "me02-106"
+    ],
+    "expected_names": [
+      "Meowth"
+    ],
+    "expected_serials": [
+      "106/94"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ccfdc5beaf7ff2a69cb3b12cdcaee1f2a318c65418b5a53492d5ce9909079e92",
+    "notes": "Meowth 106/094 PFL IR top-loader on stand",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/39-front-v2.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_18",
+    "path": "benchmarks/raw_photos/rw2_ddt_18.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/40-front.jpg",
+    "card_ids": [
+      "sv03-223"
+    ],
+    "expected_names": [
+      "Charizard ex"
+    ],
+    "expected_serials": [
+      "223/197"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "tilted",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0c8444897407bb33141300ca042732d70a590ff62e28721b79939ce76c1cf2cd",
+    "notes": "Charizard ex 223/197 OBF SIR top-loader (269x317)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/40-front.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_19",
+    "path": "benchmarks/raw_photos/rw2_ddt_19.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/42-front-v2.jpg",
+    "card_ids": [
+      "sv04-058"
+    ],
+    "expected_names": [
+      "Mewtwo ex"
+    ],
+    "expected_serials": [
+      "058/182"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "5e501a3a281c0af3a935b1c087122fa9a597a96fff67974a71a9f0a3eef2b45d",
+    "notes": "Mewtwo ex 058/182 PAR top-loader (159x360)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/42-front-v2.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_20",
+    "path": "benchmarks/raw_photos/rw2_ddt_20.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/44-front.jpg",
+    "card_ids": [
+      "me01-135"
+    ],
+    "expected_names": [
+      "Exeggutor"
+    ],
+    "expected_serials": [
+      "135/132"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "tilted",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0a598d8a41bc4ec3cfd4dae19b660190dd00173b0c9de40aa5fdce1e324d9c54",
+    "notes": "Exeggutor 135/132 MEG IR top-loader (269x317)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/44-front.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_21",
+    "path": "benchmarks/raw_photos/rw2_ddt_21.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/46-front-v3.jpg",
+    "card_ids": [
+      "me05-087"
+    ],
+    "expected_names": [
+      "Goldeen"
+    ],
+    "expected_serials": [
+      "087/84"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "acdd9fc4c9a83c0bc69ba49718686f7d5f036df5d5e4469fe33a04a592113923",
+    "notes": "Goldeen 087/084 PBL IR top-loader (172x217)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/46-front-v3.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_22",
+    "path": "benchmarks/raw_photos/rw2_ddt_22.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/47-front.jpg",
+    "card_ids": [
+      "30th-066"
+    ],
+    "expected_names": [
+      "Mew ex"
+    ],
+    "expected_serials": [
+      "066/128"
+    ],
+    "tags": [
+      "low_res",
+      "blurry",
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "tilted",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "6556a3abc04a3b8179feab9bf53897dce2474f7bd00cddac2c0f5d4fc69e1368",
+    "notes": "Mew ex 066/128 30th Celebration top-loader (269x317)",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/47-front.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_23",
+    "path": "benchmarks/raw_photos/rw2_ddt_23.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/49-front-v3.jpg",
+    "card_ids": [
+      "30th-090"
+    ],
+    "expected_names": [
+      "Gengar ex"
+    ],
+    "expected_serials": [
+      "090/128"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "958064d346e70d8c230936134b8bfa5c4a098d4e2c4187388bb41e2f8fd1ed77",
+    "notes": "Gengar ex 090/128 30th Celebration top-loader",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/49-front-v3.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_24",
+    "path": "benchmarks/raw_photos/rw2_ddt_24.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/50-front.jpg",
+    "card_ids": [
+      "sv08.5-006"
+    ],
+    "expected_names": [
+      "Leafeon ex"
+    ],
+    "expected_serials": [
+      "006/131"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "b3fa51a592647be7c1ddee6139c0decf4b6aac0bbbad630f8e3ebac5c245fb0b",
+    "notes": "Leafeon ex 006/131 PRE top-loader angled",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/50-front.jpg"
+    }
+  },
+  {
+    "id": "rw2_ddt_25",
+    "path": "benchmarks/raw_photos/rw2_ddt_25.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "github:Deliver-Different-Testing/pokemon-card-photos",
+    "source_url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/52-front-v3.jpg",
+    "card_ids": [
+      "sv09-172"
+    ],
+    "expected_names": [
+      "Iono's Bellibolt ex"
+    ],
+    "expected_serials": [
+      "172/159"
+    ],
+    "tags": [
+      "sleeved",
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "97a3b492957b3642b7ae3e84a891ea077a9a9626d7c7bf183ffd57e7af6a7f2a",
+    "notes": "Iono's Bellibolt ex 172/159 JTG UR top-loader",
+    "fetch": {
+      "kind": "url",
+      "url": "https://raw.githubusercontent.com/Deliver-Different-Testing/pokemon-card-photos/main/52-front-v3.jpg"
+    }
+  },
+  {
+    "id": "rw2_stv_01",
+    "path": "benchmarks/raw_photos/rw2_stv_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5625.jpeg",
+    "card_ids": [
+      "me01-013"
+    ],
+    "expected_names": [
+      "Seedot"
+    ],
+    "expected_serials": [
+      "013/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "e69385d0d4092771cd47657922cfb6ab5087a38a695e653ba7897cdc644282df",
+    "notes": "Seedot 013/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5625.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_02",
+    "path": "benchmarks/raw_photos/rw2_stv_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5626.jpeg",
+    "card_ids": [
+      "me01-058"
+    ],
+    "expected_names": [
+      "Ralts"
+    ],
+    "expected_serials": [
+      "058/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "4150380214bdf6a08120b803ea9b5033cedd7e0485e38fae32099998b11c3a4a",
+    "notes": "Ralts 058/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5626.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_03",
+    "path": "benchmarks/raw_photos/rw2_stv_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5627.jpeg",
+    "card_ids": [
+      "me01-111"
+    ],
+    "expected_names": [
+      "Stufful"
+    ],
+    "expected_serials": [
+      "111/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "9dd0936737118b9a2d485480be64363d7aa37ed34471bd8b26632818bb6452dc",
+    "notes": "Stufful 111/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5627.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_04",
+    "path": "benchmarks/raw_photos/rw2_stv_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5628.jpeg",
+    "card_ids": [
+      "me01-091"
+    ],
+    "expected_names": [
+      "Shroodle"
+    ],
+    "expected_serials": [
+      "091/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "a1e5d3e06f1eb4c2979f0639d59fe9162f0455d9830b2629beb83618115f51bd",
+    "notes": "Shroodle 091/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5628.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_05",
+    "path": "benchmarks/raw_photos/rw2_stv_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5629.jpeg",
+    "card_ids": [
+      "me01-115"
+    ],
+    "expected_names": [
+      "Energy Switch"
+    ],
+    "expected_serials": [
+      "115/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "05f69aa03507402f3d860014714cb5fd047fe87b304a7b85e6a0fb3332dd333c",
+    "notes": "Energy Switch 115/132 MEG Trainer phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5629.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_06",
+    "path": "benchmarks/raw_photos/rw2_stv_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5630.jpeg",
+    "card_ids": [
+      "me01-053"
+    ],
+    "expected_names": [
+      "Heliolisk"
+    ],
+    "expected_serials": [
+      "053/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "1e6ea01e69510e1b2b0bca545af48559d16b6f42af84db025f79faba3dba2620",
+    "notes": "Heliolisk 053/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5630.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_07",
+    "path": "benchmarks/raw_photos/rw2_stv_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5631.jpeg",
+    "card_ids": [
+      "me01-015"
+    ],
+    "expected_names": [
+      "Shiftry"
+    ],
+    "expected_serials": [
+      "015/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "9fe59ce07fb231e3852e70eaf9963409c06edf17a228a9745f520d953365a887",
+    "notes": "Shiftry 015/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5631.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_08",
+    "path": "benchmarks/raw_photos/rw2_stv_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5632.jpeg",
+    "card_ids": [
+      "me01-047"
+    ],
+    "expected_names": [
+      "Magnezone"
+    ],
+    "expected_serials": [
+      "047/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "eb242d271620fca9a0cc1129ee4e56820b1ef87792cd625c9818ef3845787ff9",
+    "notes": "Magnezone 047/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5632.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_09",
+    "path": "benchmarks/raw_photos/rw2_stv_09.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5633.jpeg",
+    "card_ids": [
+      "me01-132"
+    ],
+    "expected_names": [
+      "Wally's Compassion"
+    ],
+    "expected_serials": [
+      "132/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "ad5c5926b9f5416a64ca3e97a1bbc1136fb32c141a8a045eb25ba96c2f335158",
+    "notes": "Wally's Compassion 132/132 MEG Trainer phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5633.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_10",
+    "path": "benchmarks/raw_photos/rw2_stv_10.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5634.jpeg",
+    "card_ids": [
+      "me01-066"
+    ],
+    "expected_names": [
+      "Houndstone"
+    ],
+    "expected_serials": [
+      "066/132"
+    ],
+    "tags": [
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "392be5424f906d4643a395104dcacbc3d00d4a02909b029ec320c3841a094be0",
+    "notes": "Houndstone 066/132 MEG reverse holo phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5634.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_11",
+    "path": "benchmarks/raw_photos/rw2_stv_11.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5635.jpeg",
+    "card_ids": [
+      "me01-095"
+    ],
+    "expected_names": [
+      "Dialga"
+    ],
+    "expected_serials": [
+      "095/132"
+    ],
+    "tags": [
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "d57fdc8d1309e03040bf6a3bd5464d3dce9224a2f654983d9d86de4dd94875b2",
+    "notes": "Dialga 095/132 MEG reverse holo phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5635.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_12",
+    "path": "benchmarks/raw_photos/rw2_stv_12.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5636.jpeg",
+    "card_ids": [
+      "me01-001"
+    ],
+    "expected_names": [
+      "Bulbasaur"
+    ],
+    "expected_serials": [
+      "001/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "c199401aa70b4f7f09b8eccad938fdd3f31a16f9f036931aec14070b47247d41",
+    "notes": "Bulbasaur 001/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5636.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_13",
+    "path": "benchmarks/raw_photos/rw2_stv_13.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5638.jpeg",
+    "card_ids": [
+      "me01-029"
+    ],
+    "expected_names": [
+      "Sizzlipede"
+    ],
+    "expected_serials": [
+      "029/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "c2ab27b7494599ebef92704dfb1e71b04769bddcbcf725d90ad95fedc04d8337",
+    "notes": "Sizzlipede 029/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5638.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_14",
+    "path": "benchmarks/raw_photos/rw2_stv_14.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5639.jpeg",
+    "card_ids": [
+      "me01-113"
+    ],
+    "expected_names": [
+      "Acerola's Mischief"
+    ],
+    "expected_serials": [
+      "113/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "bf0687278dab2d8a1c2b15cfd69414aee46e509c78f660c093321f71a6636647",
+    "notes": "Acerola's Mischief 113/132 MEG Trainer phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5639.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_15",
+    "path": "benchmarks/raw_photos/rw2_stv_15.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5640.jpeg",
+    "card_ids": [
+      "me01-055"
+    ],
+    "expected_names": [
+      "Kadabra"
+    ],
+    "expected_serials": [
+      "055/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "a574f3a3ba1fa0134102a6bb5f4b47634f20ad5b69c4a417e261a487017ace47",
+    "notes": "Kadabra 055/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5640.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_16",
+    "path": "benchmarks/raw_photos/rw2_stv_16.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5641.jpeg",
+    "card_ids": [
+      "me01-017"
+    ],
+    "expected_names": [
+      "Ninjask"
+    ],
+    "expected_serials": [
+      "017/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "cc37ccb98101c13dfd475d7df419c7ace6b383eaf81147d49588244dadca58b8",
+    "notes": "Ninjask 017/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5641.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_17",
+    "path": "benchmarks/raw_photos/rw2_stv_17.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5642.jpeg",
+    "card_ids": [
+      "me01-032"
+    ],
+    "expected_names": [
+      "Mantine"
+    ],
+    "expected_serials": [
+      "032/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "19405d591d796ca6d19390a86cd6b00204914e1afc49f789297a3f858b43e820",
+    "notes": "Mantine 032/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5642.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_18",
+    "path": "benchmarks/raw_photos/rw2_stv_18.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5643.jpeg",
+    "card_ids": [
+      "me01-126"
+    ],
+    "expected_names": [
+      "Repel"
+    ],
+    "expected_serials": [
+      "126/132"
+    ],
+    "tags": [
+      "dark",
+      "holo_foil"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "3a372d511f4b7b82e2759c4d07a55c847c5e0a7568b18cb1ff86efd342eb8b1a",
+    "notes": "Repel 126/132 MEG Trainer reverse holo phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5643.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_19",
+    "path": "benchmarks/raw_photos/rw2_stv_19.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5644.jpeg",
+    "card_ids": [
+      "me01-038"
+    ],
+    "expected_names": [
+      "Clawitzer"
+    ],
+    "expected_serials": [
+      "038/132"
+    ],
+    "tags": [
+      "dark",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "3c1dc6a5691c8116fa0c3ef10fc7a52e42a3a66b2a2663867700fe1e5dbf35b4",
+    "notes": "Clawitzer 038/132 MEG holo phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5644.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_20",
+    "path": "benchmarks/raw_photos/rw2_stv_20.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5645.jpeg",
+    "card_ids": [
+      "me01-056"
+    ],
+    "expected_names": [
+      "Alakazam"
+    ],
+    "expected_serials": [
+      "056/132"
+    ],
+    "tags": [
+      "dark",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "b16fab89e63c05bda8edc174e222f098ce9af907744335d2f25fa1e6ed2628d0",
+    "notes": "Alakazam 056/132 MEG holo phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5645.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_21",
+    "path": "benchmarks/raw_photos/rw2_stv_21.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5647.jpeg",
+    "card_ids": [
+      "me01-071"
+    ],
+    "expected_names": [
+      "Tyrogue"
+    ],
+    "expected_serials": [
+      "071/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "11b3734e4e3f2e69395fc882912b4c862ddeae9e9b3b594099680eb26ddac725",
+    "notes": "Tyrogue 071/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5647.jpeg"
+    }
+  },
+  {
+    "id": "rw2_stv_22",
+    "path": "benchmarks/raw_photos/rw2_stv_22.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "stevelohwc/pokemon_card_image_for_authenticity_classification",
+    "source_url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5648.jpeg",
+    "card_ids": [
+      "me01-035"
+    ],
+    "expected_names": [
+      "Snover"
+    ],
+    "expected_serials": [
+      "035/132"
+    ],
+    "tags": [
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "fe347873fd872f4cd2f17da512b2e30559daea175929a0f879f687e2f6f9b491",
+    "notes": "Snover 035/132 MEG authentic phone photo on desk",
+    "fetch": {
+      "kind": "url",
+      "url": "https://huggingface.co/datasets/stevelohwc/pokemon_card_image_for_authenticity_classification/resolve/main/Images/5648.jpeg"
+    }
+  },
+  {
+    "id": "rw2_lee_01",
+    "path": "benchmarks/raw_photos/rw2_lee_01.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/03e44eef74c5386e4330a092f092c15e.jpg",
+    "card_ids": [
+      "sv08.5-135"
+    ],
+    "expected_names": [
+      "Brassius"
+    ],
+    "expected_serials": [
+      "135/131"
+    ],
+    "tags": [
+      "low_res",
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0ef2692b3162545a37493bb8115062c7f3376178bcbf69ed5fd665b3cdd85fd6",
+    "notes": "Brassius 135/131 PRE FA Trainer (404x540)",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 44
+    }
+  },
+  {
+    "id": "rw2_lee_02",
+    "path": "benchmarks/raw_photos/rw2_lee_02.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/2901cf10ae8eeefd1e7cc5c6c803a275.jpg",
+    "card_ids": [
+      "me06-116"
+    ],
+    "expected_names": [
+      "Altaria"
+    ],
+    "expected_serials": [
+      "116/103"
+    ],
+    "tags": [
+      "holo_foil",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "2f96e1fc0da23265a4e6f76ea6664fd2a7b05320936952116c64ce45700d23d7",
+    "notes": "Altaria 116/103 DLR IR sleeved photo",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 402
+    }
+  },
+  {
+    "id": "rw2_lee_03",
+    "path": "benchmarks/raw_photos/rw2_lee_03.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/9134b825c7c6ec26aa90f99d5801b3bd.jpg",
+    "card_ids": [
+      "me04-105"
+    ],
+    "expected_names": [
+      "Cinccino ex"
+    ],
+    "expected_serials": [
+      "105/86"
+    ],
+    "tags": [
+      "holo_foil",
+      "sleeved",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "bdbc4a09485cd1a06418e611a5a870c7e7a65b5eb199882508d9884d0e29e8f2",
+    "notes": "Cinccino ex 105/086 CRI sleeved on cluttered wood table",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 638
+    }
+  },
+  {
+    "id": "rw2_lee_04",
+    "path": "benchmarks/raw_photos/rw2_lee_04.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/2a6ef6ff85286ee88a8519217b7223c2.jpg",
+    "card_ids": [
+      "sv08.5-135"
+    ],
+    "expected_names": [
+      "Brassius"
+    ],
+    "expected_serials": [
+      "135/131"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "75d95406e1edb6b189a11e4adfa2346cd249bec7154ec43cc5de47984cee474b",
+    "notes": "Brassius 135/131 PRE FA Trainer on counter",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 409
+    }
+  },
+  {
+    "id": "rw2_lee_05",
+    "path": "benchmarks/raw_photos/rw2_lee_05.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/025605cf9b1d741c3d44c9168985fd90.jpg",
+    "card_ids": [
+      "sv02-255"
+    ],
+    "expected_names": [
+      "Saguaro"
+    ],
+    "expected_serials": [
+      "255/193"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "f3bef3b3a5bd59693aa41ea2cbc4ec1690216fd46b6e38e0137e623570854e97",
+    "notes": "Saguaro 255/193 PAL FA Trainer on patterned cloth",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 26
+    }
+  },
+  {
+    "id": "rw2_lee_06",
+    "path": "benchmarks/raw_photos/rw2_lee_06.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/2907c0a1c11146a0f43e103b3ce467dd.jpg",
+    "card_ids": [
+      "me06-113"
+    ],
+    "expected_names": [
+      "Inkay"
+    ],
+    "expected_serials": [
+      "113/103"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "9526b638184fb0e94cefab1464b690f8d63f83b482d018d9f403b54fb222989c",
+    "notes": "Inkay 113/103 DLR IR sleeved photo",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 403
+    }
+  },
+  {
+    "id": "rw2_lee_07",
+    "path": "benchmarks/raw_photos/rw2_lee_07.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/05d1731eb51e6dc17f893083cfcb2128.jpg",
+    "card_ids": [
+      "sv02-255"
+    ],
+    "expected_names": [
+      "Saguaro"
+    ],
+    "expected_serials": [
+      "255/193"
+    ],
+    "tags": [
+      "holo_foil",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "5670eb90d113da5546595e3849a76163b692c82a484365510cc282ef5d86bfed",
+    "notes": "Saguaro 255/193 PAL FA Trainer on dark counter",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 63
+    }
+  },
+  {
+    "id": "rw2_lee_08",
+    "path": "benchmarks/raw_photos/rw2_lee_08.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/1560ae3b00db4f165d7b3389d7605206.jpg",
+    "card_ids": [
+      "g1-64"
+    ],
+    "expected_names": [
+      "Maintenance"
+    ],
+    "expected_serials": [
+      "64/83"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "82193025603860e6f7fbb60199c159014ed43755887dd65b5a529fd75144b299",
+    "notes": "Maintenance 64/83 Generations reverse holo glare",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 225
+    }
+  },
+  {
+    "id": "rw2_lee_09",
+    "path": "benchmarks/raw_photos/rw2_lee_09.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/2b2d467228ee73cdcb72a8017001b339.jpg",
+    "card_ids": [
+      "sv03.5-206"
+    ],
+    "expected_names": [
+      "Switch"
+    ],
+    "expected_serials": [
+      "206/165"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "87cb40fdaea4f391df99637c8518b925fc678a5b57bd8e237cd8a4ab6b522e6e",
+    "notes": "Switch 206/165 151 Gold Hyper Rare on dark mat",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 413
+    }
+  },
+  {
+    "id": "rw2_lee_10",
+    "path": "benchmarks/raw_photos/rw2_lee_10.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/02d0508d34ffbe67bd43d2859ae05a7a.jpg",
+    "card_ids": [
+      "sm5-173"
+    ],
+    "expected_names": [
+      "Solgaleo GX"
+    ],
+    "expected_serials": [
+      "173/156"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "438b779a6a0c70f135cb8057235e41d2c319747fc458e8f2b30019f19dfd0c09",
+    "notes": "Solgaleo GX 173/156 Ultra Prism gold secret green glare",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 30
+    }
+  },
+  {
+    "id": "rw2_lee_11",
+    "path": "benchmarks/raw_photos/rw2_lee_11.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/093696dc1d89d990cd190e6d77ac86be.jpg",
+    "card_ids": [
+      "sv07-166"
+    ],
+    "expected_names": [
+      "Lacey"
+    ],
+    "expected_serials": [
+      "166/142"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "sleeved",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "7b61cbfa4e741b90a14a236b45fa25ab82546d3a461d0ef147fe0d0450168ecf",
+    "notes": "Lacey 166/142 SCR FA Trainer sleeved on fabric",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 109
+    }
+  },
+  {
+    "id": "rw2_lee_12",
+    "path": "benchmarks/raw_photos/rw2_lee_12.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/2b1d8c94d6093e40647af85c0d7af253.jpg",
+    "card_ids": [
+      "ex3-100"
+    ],
+    "expected_names": [
+      "Charizard"
+    ],
+    "expected_serials": [
+      "100/97"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "0f2d8232323cf23f27028787f1ce91b0c3df167e9138536ff008a70f904ae243",
+    "notes": "Charizard 100/97 EX Dragon secret rare with glare",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 412
+    }
+  },
+  {
+    "id": "rw2_lee_13",
+    "path": "benchmarks/raw_photos/rw2_lee_13.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/06f19fc82fb146d6c2a048486b3517a9.jpg",
+    "card_ids": [
+      "me01-179"
+    ],
+    "expected_names": [
+      "Mega Lucario ex"
+    ],
+    "expected_serials": [
+      "179/132"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "4ea0f901e09c1fa4c70168425b07f5bd48eb0cc77ab4be8796fb96e7c1d0b91b",
+    "notes": "Mega Lucario ex 179/132 MEG SIR photo",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 80
+    }
+  },
+  {
+    "id": "rw2_lee_14",
+    "path": "benchmarks/raw_photos/rw2_lee_14.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/40e4c4f5a66b75c16e36299a8bea0f8d.jpg",
+    "card_ids": [
+      "swsh11-198"
+    ],
+    "expected_names": [
+      "Magnezone VSTAR"
+    ],
+    "expected_serials": [
+      "198/196"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "dark",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "18d2a0f6c828c0e2495942d43328ac939264b68ca7180771c63d10651169a381",
+    "notes": "Magnezone VSTAR 198/196 LOR rainbow secret on carpet",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 530
+    }
+  },
+  {
+    "id": "rw2_lee_15",
+    "path": "benchmarks/raw_photos/rw2_lee_15.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/045754c41729979d5d18f95803293da7.jpg",
+    "card_ids": [
+      "sm5-173"
+    ],
+    "expected_names": [
+      "Solgaleo GX"
+    ],
+    "expected_serials": [
+      "173/156"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "f302b843abe7b0b531941cfca22222ec75e9ac9943c2a55a28a85f612a022644",
+    "notes": "Solgaleo GX 173/156 Ultra Prism rainbow glare",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 47
+    }
+  },
+  {
+    "id": "rw2_lee_16",
+    "path": "benchmarks/raw_photos/rw2_lee_16.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/1d812744715ecc2c3828fba4f26f9d92.jpg",
+    "card_ids": [
+      "sv08-230"
+    ],
+    "expected_names": [
+      "Cyrano"
+    ],
+    "expected_serials": [
+      "230/191"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "sleeved"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "978b20c280365b0b41f0997d1219a52f0fe622d31f9a5606599fa0992bfb590c",
+    "notes": "Cyrano 230/191 SSP FA Trainer sleeved",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 301
+    }
+  },
+  {
+    "id": "rw2_lee_17",
+    "path": "benchmarks/raw_photos/rw2_lee_17.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/279f3bc0beb5c169bc30ab4762a84c9b.jpg",
+    "card_ids": [
+      "sv07-166"
+    ],
+    "expected_names": [
+      "Lacey"
+    ],
+    "expected_serials": [
+      "166/142"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "sleeved",
+      "hand_held"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "fd1fc0bb47d5fabcf2fb96e4a86bc796d5c349dae0155afcec834b387630ee6b",
+    "notes": "Lacey 166/142 SCR FA Trainer sleeved near fingers",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 391
+    }
+  },
+  {
+    "id": "rw2_lee_18",
+    "path": "benchmarks/raw_photos/rw2_lee_18.jpg",
+    "bucket": "real_wild",
+    "sub_bucket": "single",
+    "source": "LeoTri/pokemon-card-photos",
+    "source_url": "https://huggingface.co/datasets/LeoTri/pokemon-card-photos/resolve/ae8ecf96725dc0f1ec8274e37009befca5a6e270/data/eval-ebay/2c459527f6e6410dba69fcd63e33ce8a.jpg",
+    "card_ids": [
+      "sm12-251"
+    ],
+    "expected_names": [
+      "Charizard & Braixen GX"
+    ],
+    "expected_serials": [
+      "251/236"
+    ],
+    "tags": [
+      "holo_foil",
+      "glare",
+      "cluttered_bg"
+    ],
+    "verified_by_visual_inspection": true,
+    "excluded": false,
+    "sha256": "db5de6f3294ba0a8e950866351ca48520cf38b7340af4963553afb824a0ffa97",
+    "notes": "Charizard & Braixen GX 251/236 CEC secret rare on wood table",
+    "fetch": {
+      "kind": "hf_rows",
+      "dataset": "LeoTri/pokemon-card-photos",
+      "config": "eval-ebay",
+      "split": "train",
+      "row_idx": 422
+    }
+  }
+]

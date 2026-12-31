@@ -2,12 +2,12 @@
  * Live Rear Camera Green-Ring Card Scanner + Batch Upload / Drag-Drop / Clipboard Paste
  *
  * Samples video frames at ~5 Hz inside the 2.5:3.5 alignment ring to compute:
- *  - Laplacian sharpness variance (focus check)
+ *  - Laplacian sharpness variance + Tenengrad Sobel energy (focus check + blur coach)
  *  - Ring-edge contrast (card alignment presence check)
  *  - Glare ratio (overexposed specular highlight warning)
  *
- * Transitions ring state smoothly:
- *   Amber dashed ("Center card in ring") -> Glowing Emerald solid ("Locked — Ready!")
+ * Captures via Lucky-Imaging Burst (8 frames over ~500ms), selecting the single sharpest,
+ * lowest-glare frame, and safely requests continuous autofocus/exposure/white-balance.
  */
 
 const SAMPLE_W = 160;
@@ -16,6 +16,11 @@ const SAMPLE_INTERVAL_MS = 200; // ~5 Hz
 const AUTO_CAPTURE_STREAK = 3; // ~600ms steady lock
 const AUTO_CAPTURE_COOLDOWN_MS = 2500;
 const MAX_UPLOAD_LONG_EDGE = 1800;
+const BURST_FRAME_COUNT = 8;
+const BURST_DURATION_MS = 490;
+const BLUR_SHARPNESS_HARD_MIN = 55;
+const BLUR_SHARPNESS_SOFT_MIN = 80;
+const BLUR_TENENGRAD_SOFT_MIN = 220;
 
 export class GreenRingCamera {
   /**
@@ -49,10 +54,12 @@ export class GreenRingCamera {
     this.torchSupported = false;
     this.autoCapture = false;
     this.active = false;
-    this.qualityState = 'idle'; // 'idle' | 'searching' | 'aligning' | 'locked' | 'glare'
+    this.qualityState = 'idle'; // 'idle' | 'searching' | 'aligning' | 'locked' | 'glare' | 'blurry' | 'capturing'
     this.lockStreak = 0;
+    this.blurStreak = 0;
     this.lastAutoCaptureTs = 0;
     this.sampleTimer = null;
+    this._capturingBurst = false;
 
     this.sampleCanvas = document.createElement('canvas');
     this.sampleCanvas.width = SAMPLE_W;
@@ -112,14 +119,40 @@ export class GreenRingCamera {
 
     this.track = this.stream.getVideoTracks()[0] || null;
     this.torchOn = false;
+    await this._applyContinuousControls();
     this._detectTorchSupport();
     this._hideFallback();
     this.active = true;
     this.lockStreak = 0;
+    this.blurStreak = 0;
+    this._capturingBurst = false;
     this._setRingState('searching', 'Center card in ring');
 
     this.sampleTimer = window.setInterval(() => this._sampleFrame(), SAMPLE_INTERVAL_MS);
     return true;
+  }
+
+  async _applyContinuousControls() {
+    if (!this.track || typeof this.track.applyConstraints !== 'function') return;
+    try {
+      const caps = this.track.getCapabilities?.();
+      if (!caps || typeof caps !== 'object') return;
+      const adv = {};
+      if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+        adv.focusMode = 'continuous';
+      }
+      if (Array.isArray(caps.exposureMode) && caps.exposureMode.includes('continuous')) {
+        adv.exposureMode = 'continuous';
+      }
+      if (Array.isArray(caps.whiteBalanceMode) && caps.whiteBalanceMode.includes('continuous')) {
+        adv.whiteBalanceMode = 'continuous';
+      }
+      if (Object.keys(adv).length > 0) {
+        await this.track.applyConstraints({ advanced: [adv] });
+      }
+    } catch {
+      // Unsupported constraint on this camera/browser — fail silently
+    }
   }
 
   stop() {
@@ -143,6 +176,9 @@ export class GreenRingCamera {
     }
     this.active = false;
     this.torchOn = false;
+    this.lockStreak = 0;
+    this.blurStreak = 0;
+    this._capturingBurst = false;
     this._updateTorchButton();
     this._setRingState('idle', 'Camera paused');
   }
@@ -170,44 +206,126 @@ export class GreenRingCamera {
   }
 
   /**
-   * Captures a high-resolution crop around the 2.5:3.5 alignment ring
-   * (with a ~10% outer margin so quad-detector can refine corners accurately).
+   * Lucky-Imaging Burst Capture (default: 8 frames over ~490ms):
+   * Captures a small buffer of raw 2.5:3.5 ring crops (with ~10% outer margin so
+   * quad-detector can refine corners), scores each by (Laplacian + Tenengrad)
+   * penalized by glareRatio, and emits the single sharpest frame.
    */
-  captureFrame(sourceLabel = 'camera-manual') {
+  async captureFrame(sourceLabel = 'camera-manual', opts = {}) {
     if (!this.active || !this.videoEl || this.videoEl.videoWidth < 32) return null;
+    if (this._capturingBurst) return null;
 
-    const roi = this._computeVideoRingRect(0.10);
-    const outCanvas = document.createElement('canvas');
-    const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(roi.w, roi.h));
-    outCanvas.width = Math.max(120, Math.round(roi.w * scale));
-    outCanvas.height = Math.max(168, Math.round(roi.h * scale));
-    const ctx = outCanvas.getContext('2d');
-    ctx.drawImage(
-      this.videoEl,
-      roi.x,
-      roi.y,
-      roi.w,
-      roi.h,
-      0,
-      0,
-      outCanvas.width,
-      outCanvas.height
-    );
+    const burstCount = Math.max(1, Math.min(12, Number(opts.burstFrames) || BURST_FRAME_COUNT));
+    const totalMs = Math.max(0, Number(opts.burstDurationMs ?? BURST_DURATION_MS));
+    const stepMs = burstCount > 1 ? Math.max(30, Math.round(totalMs / (burstCount - 1))) : 0;
 
-    // Visual shutter flash + subtle mobile haptic
-    this._triggerShutterFlash();
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      try {
-        navigator.vibrate(30);
-      } catch {
-        // ignore
+    this._capturingBurst = true;
+    if (this.shutterBtnEl) this.shutterBtnEl.disabled = true;
+    if (burstCount > 1) {
+      this._setRingState('capturing', 'Picking sharpest frame…');
+    }
+
+    const buffer = [];
+    try {
+      for (let i = 0; i < burstCount; i++) {
+        if (!this.active || !this.videoEl || this.videoEl.readyState < 2 || this.videoEl.videoWidth < 32) {
+          break;
+        }
+
+        const roi = this._computeVideoRingRect(0.10);
+        const outCanvas = document.createElement('canvas');
+        const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(roi.w, roi.h));
+        outCanvas.width = Math.max(120, Math.round(roi.w * scale));
+        outCanvas.height = Math.max(168, Math.round(roi.h * scale));
+        const ctx = outCanvas.getContext('2d');
+        ctx.drawImage(
+          this.videoEl,
+          roi.x,
+          roi.y,
+          roi.w,
+          roi.h,
+          0,
+          0,
+          outCanvas.width,
+          outCanvas.height
+        );
+
+        // Score the inner card ring region for sharpness (Laplacian + Tenengrad) & glare
+        const innerRoi = this._computeVideoRingRect(0.03);
+        this.sampleCtx.drawImage(
+          this.videoEl,
+          innerRoi.x,
+          innerRoi.y,
+          innerRoi.w,
+          innerRoi.h,
+          0,
+          0,
+          SAMPLE_W,
+          SAMPLE_H
+        );
+        const img = this.sampleCtx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
+        const metrics = analyzeCardRingFrame(img.data, SAMPLE_W, SAMPLE_H);
+        const glarePenalty = Math.max(0.15, 1 - 2.0 * metrics.glareRatio);
+        const score = (metrics.sharpness + 0.5 * metrics.tenengrad) * glarePenalty;
+
+        buffer.push({ canvas: outCanvas, metrics, score });
+
+        if (i < burstCount - 1 && stepMs > 0) {
+          await new Promise((r) => window.setTimeout(r, stepMs));
+        }
+      }
+
+      if (!buffer.length || !this.active) return null;
+
+      let best = buffer[0];
+      for (let i = 1; i < buffer.length; i++) {
+        if (buffer[i].score > best.score) best = buffer[i];
+      }
+
+      const bestCanvas = best.canvas;
+      const bestMetrics = {
+        ...best.metrics,
+        burstFrames: buffer.length,
+        burstScore: Math.round(best.score),
+      };
+
+      // Release non-winning canvases immediately to keep mobile memory lean
+      for (const entry of buffer) {
+        if (entry.canvas !== bestCanvas) {
+          entry.canvas.width = 0;
+          entry.canvas.height = 0;
+        }
+      }
+      buffer.length = 0;
+
+      // Visual shutter flash + subtle mobile haptic
+      this._triggerShutterFlash();
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(30);
+        } catch {
+          // ignore
+        }
+      }
+
+      if (typeof this.onCapture === 'function') {
+        this.onCapture(bestCanvas, {
+          source: sourceLabel,
+          assumeSingleCard: true,
+          ringAligned: true,
+          qualityMetrics: bestMetrics,
+        });
+      }
+      return bestCanvas;
+    } finally {
+      this._capturingBurst = false;
+      if (this.shutterBtnEl && this.active) {
+        this.shutterBtnEl.disabled = false;
+      }
+      if (this.active) {
+        this._setRingState('searching', 'Center card in ring');
       }
     }
-
-    if (typeof this.onCapture === 'function') {
-      this.onCapture(outCanvas, { source: sourceLabel, assumeSingleCard: true });
-    }
-    return outCanvas;
   }
 
   _detectTorchSupport() {
@@ -301,7 +419,7 @@ export class GreenRingCamera {
   }
 
   _sampleFrame() {
-    if (!this.active || !this.videoEl || this.videoEl.readyState < 2 || this.videoEl.videoWidth < 32) {
+    if (this._capturingBurst || !this.active || !this.videoEl || this.videoEl.readyState < 2 || this.videoEl.videoWidth < 32) {
       return;
     }
 
@@ -321,7 +439,7 @@ export class GreenRingCamera {
     const img = this.sampleCtx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
     const metrics = analyzeCardRingFrame(img.data, SAMPLE_W, SAMPLE_H);
 
-    // Evaluate ring quality state
+    // Evaluate ring quality state + Focus / Blur Coach
     let nextState = 'searching';
     let message = 'Center card in ring';
 
@@ -329,7 +447,19 @@ export class GreenRingCamera {
       nextState = 'glare';
       message = 'Tilt slightly to cut glare';
       this.lockStreak = 0;
-    } else if (metrics.edgeContrast >= 14 && metrics.sharpness >= 65 && metrics.interiorStd >= 22) {
+      this.blurStreak = 0;
+    } else if (metrics.isBlurry && metrics.interiorStd >= 14) {
+      this.blurStreak += 1;
+      this.lockStreak = 0;
+      if (this.blurStreak >= 3 || metrics.sharpness < 35) {
+        nextState = 'blurry';
+        message = 'Too blurry / too close — pull card back 2–4 in & hold steady';
+      } else {
+        nextState = 'aligning';
+        message = 'Focus sharpening — hold steady';
+      }
+    } else if (metrics.edgeContrast >= 14 && metrics.sharpness >= 65 && !metrics.isBlurry && metrics.interiorStd >= 22) {
+      this.blurStreak = 0;
       this.lockStreak += 1;
       if (this.lockStreak >= 2) {
         nextState = 'locked';
@@ -339,10 +469,12 @@ export class GreenRingCamera {
         message = 'Hold steady…';
       }
     } else if (metrics.edgeContrast >= 10 && metrics.interiorStd >= 18) {
+      this.blurStreak = 0;
       nextState = 'aligning';
       message = metrics.sharpness < 65 ? 'Focus sharpening — hold steady' : 'Align card edges inside ring';
       this.lockStreak = 0;
     } else {
+      this.blurStreak = 0;
       nextState = 'searching';
       message = 'Center card in ring';
       this.lockStreak = 0;
@@ -364,12 +496,14 @@ export class GreenRingCamera {
 
   _setRingState(state, message, metrics = null) {
     this.qualityState = state;
+    // Map extended states onto existing ring CSS visual states cleanly
+    const visualState = state === 'blurry' ? 'glare' : state === 'capturing' ? 'locked' : state;
     if (this.overlayEl) {
-      this.overlayEl.dataset.ringState = state;
+      this.overlayEl.dataset.ringState = visualState;
     }
     if (this.statusPillEl) {
       this.statusPillEl.textContent = message;
-      this.statusPillEl.dataset.ringState = state;
+      this.statusPillEl.dataset.ringState = visualState;
     }
     if (typeof this.onStateChange === 'function') {
       this.onStateChange({ active: this.active, quality: state, message, metrics });
@@ -378,11 +512,13 @@ export class GreenRingCamera {
 }
 
 /**
- * Computes fast CV quality metrics on the 160×224 ring ROI:
+ * Computes fast CV quality metrics on a ring ROI (typically 160×224):
  * - sharpness: variance of 4-neighbor Laplacian in card interior
+ * - tenengrad: mean squared normalized Sobel gradient energy in card interior
  * - edgeContrast: mean gradient magnitude near the 4 perimeter strips
  * - glareRatio: fraction of near-white specular clipped pixels
  * - interiorStd: luma standard deviation (rejects flat walls/desks)
+ * - isBlurry: calibrated blur flag (catches out-of-focus / close-up shots)
  */
 export function analyzeCardRingFrame(rgba, w, h) {
   const n = w * h;
@@ -397,26 +533,38 @@ export function analyzeCardRingFrame(rgba, w, h) {
     if (r > 246 && g > 246 && b > 246) glareCount += 1;
   }
 
-  // Interior sharpness (Laplacian variance) + luma stddev
-  const x0 = Math.floor(w * 0.12);
-  const x1 = Math.floor(w * 0.88);
-  const y0 = Math.floor(h * 0.10);
-  const y1 = Math.floor(h * 0.90);
+  // Interior sharpness (Laplacian variance + Tenengrad Sobel energy) + luma stddev
+  const x0 = Math.max(1, Math.floor(w * 0.12));
+  const x1 = Math.min(w - 1, Math.floor(w * 0.88));
+  const y0 = Math.max(1, Math.floor(h * 0.10));
+  const y1 = Math.min(h - 1, Math.floor(h * 0.90));
 
   let lapSum = 0;
   let lapSqSum = 0;
+  let tenSum = 0;
   let lumaSum = 0;
   let lumaSqSum = 0;
   let count = 0;
 
   for (let y = y0; y < y1; y += 2) {
+    const rowUp = (y - 1) * w;
     const row = y * w;
+    const rowDn = (y + 1) * w;
     for (let x = x0; x < x1; x += 2) {
       const idx = row + x;
       const c = gray[idx];
-      const lap = -4 * c + gray[idx - 1] + gray[idx + 1] + gray[idx - w] + gray[idx + w];
+      const lap = -4 * c + gray[idx - 1] + gray[idx + 1] + gray[rowUp + x] + gray[rowDn + x];
+      const gx =
+        (gray[rowUp + x + 1] + 2 * gray[row + x + 1] + gray[rowDn + x + 1]) -
+        (gray[rowUp + x - 1] + 2 * gray[row + x - 1] + gray[rowDn + x - 1]);
+      const gy =
+        (gray[rowDn + x - 1] + 2 * gray[rowDn + x] + gray[rowDn + x + 1]) -
+        (gray[rowUp + x - 1] + 2 * gray[rowUp + x] + gray[rowUp + x + 1]);
+      const gxN = gx * 0.25;
+      const gyN = gy * 0.25;
       lapSum += lap;
       lapSqSum += lap * lap;
+      tenSum += gxN * gxN + gyN * gyN;
       lumaSum += c;
       lumaSqSum += c * c;
       count += 1;
@@ -425,6 +573,7 @@ export function analyzeCardRingFrame(rgba, w, h) {
 
   const lapMean = count > 0 ? lapSum / count : 0;
   const sharpness = count > 0 ? Math.max(0, lapSqSum / count - lapMean * lapMean) : 0;
+  const tenengrad = count > 0 ? tenSum / count : 0;
   const lumaMean = count > 0 ? lumaSum / count : 0;
   const interiorStd = count > 0 ? Math.sqrt(Math.max(0, lumaSqSum / count - lumaMean * lumaMean)) : 0;
 
@@ -460,13 +609,37 @@ export function analyzeCardRingFrame(rgba, w, h) {
 
   const edgeContrast = gradCount > 0 ? gradSum / gradCount : 0;
   const glareRatio = glareCount / Math.max(1, n);
+  const sharpnessRounded = Math.round(sharpness);
+  const tenengradRounded = Math.round(tenengrad);
+  const isBlurry =
+    sharpnessRounded < BLUR_SHARPNESS_HARD_MIN ||
+    (sharpnessRounded < BLUR_SHARPNESS_SOFT_MIN && tenengradRounded < BLUR_TENENGRAD_SOFT_MIN);
 
   return {
-    sharpness: Math.round(sharpness),
+    sharpness: sharpnessRounded,
+    tenengrad: tenengradRounded,
     edgeContrast: Math.round(edgeContrast * 10) / 10,
     interiorStd: Math.round(interiorStd * 10) / 10,
     glareRatio: Math.round(glareRatio * 1000) / 1000,
+    isBlurry,
   };
+}
+
+/**
+ * Convenience helper to compute sharpness/blur/glare quality metrics on any
+ * card crop canvas (including uploaded, dropped, or pasted photos).
+ */
+export function analyzeCanvasQuality(canvas) {
+  if (!canvas || !canvas.width || !canvas.height) return null;
+  const tmp = document.createElement('canvas');
+  tmp.width = SAMPLE_W;
+  tmp.height = SAMPLE_H;
+  const ctx = tmp.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'medium';
+  ctx.drawImage(canvas, 0, 0, SAMPLE_W, SAMPLE_H);
+  const img = ctx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
+  return analyzeCardRingFrame(img.data, SAMPLE_W, SAMPLE_H);
 }
 
 // ── File Upload / Drag & Drop / Clipboard Paste Helpers ─────────────────────

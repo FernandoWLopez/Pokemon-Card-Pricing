@@ -102,3 +102,60 @@ python benchmarks/evaluate.py --round 1 --phash-only --bucket all
 ```
 
 Detailed round reports (including full per-failure logs with `failure_category` in `missed_quad`, `wrong_look_alike`, `wrong_artwork`, `ocr_miss`, `timeout/error`) are written to `benchmarks/reports/round_<N>.json`, and the PWA-compatible summary is written to `benchmarks/reports/summary.json`.
+
+---
+
+## V2 Expanded Wild Photo Sourcing Log
+
+To strengthen real-world evaluation coverage—especially **modern Scarlet & Violet / Mega Evolution / 30th Celebration cards**, **blurry / low-resolution / webcam captures**, **rotated/skewed perspective shots**, **graded slabs**, and **multi-card tabletop/binder layouts**—V2 adds **186 new visually verified English `real_wild` photos** (`benchmarks/wild_sources_manifest_v2.json`, prefixed `rw2_*.jpg` in `benchmarks/raw_photos/`). Combined with the 79 active V1 photos, the benchmark now spans **265 active `real_wild` photos** (`256 single` + `9 multi_card`), totaling **50.79 MB** (`15.96 MB` V1 + `34.84 MB` V2, well under the 60 MB guardrail).
+
+All 186 V2 photos passed:
+1. Visual inspection via high-resolution contact sheets (`12–16` tiles/sheet), zoomed bottom-left serial crops, and side-by-side artwork checks against official TCGdex English scans.
+2. Exact `card_id` validation against `docs/data/cards-meta.json.gz` (211 labeled card instances across all 186 photos; 0 invalid IDs).
+3. SHA-256 deduplication against all 79 V1 photos and all V2 candidates (0 duplicates).
+4. EXIF-transposed resizing to `<= 1280 px` longest side (JPEG `q=85`).
+
+### V2 Accepted Open Sources (`real_wild`)
+
+| Source | Access Method | New Photos | What Was Used |
+|---|---|---:|---|
+| `github:brandanl33/pokemon-card-photos` | `raw.githubusercontent.com` | 35 | Modern English SV, Mega Evolution (`me01`), SWSH, and promo cards photographed on acrylic stands with sleeve glare and dark backgrounds (sampled across 164 photos in `ALL ENGLISH CARDS ONLY/`). |
+| `github:Deliver-Different-Testing/pokemon-card-photos` | `raw.githubusercontent.com` | 25 | English eBay listing photos in PSA/CGC slabs and top-loaders across Base, Fossil, Team Rocket, XY, SM, SV, ME, and `30th` Celebration—includes 6 true `low_res`/`blurry` angled shots (`159–269 px`). |
+| `github:Artur-Gar/pokemon-card-identification-computer-vision` | `raw.githubusercontent.com` | 24 | Messy real-world WOTC, e-Card, Call of Legends, and SM photos: hand-held, 90°/180° rotated slabs, laptop/comic/sticky-note backgrounds, and 7 true `low_res`/`blurry` captures (`168–363 px`). |
+| `stevelohwc/pokemon_card_image_for_authenticity_classification` (HuggingFace, MIT) | Direct `resolve/main/` JPEGs | 22 | Authentic (`side=0, labels=1` per `labels.csv` / README) English `me01` Mega Evolution phone photos on a dim desk surface (commons, uncommons, reverse holos, trainers, holos). Counterfeit (`labels=0`) and basic energy photos were excluded. |
+| `github:anneroyal/pokemon-card-images` | `raw.githubusercontent.com` | 18 | Modern English SV (`sv06`, `sv08.5`, `sv10`, `svp`) and Mega Evolution (`me01`–`me05`) ex / Stadium fronts photographed on a dark textured mat with holo glare. |
+| `LeoTri/pokemon-card-photos` (`eval-ebay` config, HuggingFace, CC-BY-NC-4.0) | Direct `resolve/` URLs via viewer metadata | 18 | Real English raw photos spanning EX, Generations, SM, SWSH, SV, and `me01`/`me04`/`me06` (including full-art trainers, rainbow/gold secrets, and `404×540` `low_res`). Excluded French/foreign titles and clean digital scans. |
+| `github:Bejochan/pokemon-card-value-analytic-tool` | `raw.githubusercontent.com` | 17 | Real desk, laptop-keyboard, tilted, reverse-holo, and webcam (`me2pt5-80__Togepi__oncam.webp`, `370×518` — visually corrected to **`sv08-070` Togepi**) photos from `backend/dataset/val_samples/` (`frontend/public/organic-cards/` duplicates were skipped). |
+| `Alexleplusmeilleur/pokemon-card-dataset` (HuggingFace) | Direct `resolve/main/` JPEGs | 13 | Real Pixel phone photos with steep perspective skew, 90° rotation, holo glare, and dark backgrounds (visually corrected mislabeled folders such as `rotom_079_196_lost_origin` → **`sv01-070`**). |
+| `github:suwungtandon/pokeCardDetection` | `raw.githubusercontent.com` | 12 | 8 single + 4 `multi_card` (`2`, `4`, `8`, and `8` card layouts) real EX/BW/XY English photos on a green mat with shadows and slight tilt. |
+| `github:ZeeshanGeoPk/pokemon-card-detection` | `raw.githubusercontent.com` | 1 | `perrserker_firstgen_1.png` (`swsh2-127`, `413×553` `low_res` desk photo; other clean digital scans skipped). |
+| `github:gael-gitgit/pokemon-card-detector` | `raw.githubusercontent.com` | 1 | `completed-my-sun-moon-alternate-art-collection` — 8-card English Cosmic Eclipse (`sm12`) Tag Team / GX Alt Art binder page with rainbow sleeve glare. |
+
+### V2 Checked but Blocked, Rate-Limited, or Skipped
+
+| Source | Status | Reason |
+|---|---|---|
+| HuggingFace `datasets-server.huggingface.co/rows` (during secondary probing) | **HTTP 429** | Rate-limited after fetching `LeoTri/eval-ebay` metadata (700 rows). Stopped hitting the viewer API immediately without workaround; used direct `resolve/main/` URLs for `stevelohwc` and `Alexleplusmeilleur` and skipped `lukassvihel`, `vwu142`, `heftyTuna`, and `turing552`. |
+| `dimasreza/pokemondetector-fake-or-real-pokemoncards` (HuggingFace) | **HTTP 501** | Splits endpoint unavailable on HuggingFace viewer; skipped. |
+| `tooni/pokemoncards` (HuggingFace) | **HTTP 501** | Rows endpoint unavailable on HuggingFace viewer; skipped. |
+| `antokun/pokemon-card-segmentation` (HuggingFace) | No splits | Viewer exposes no splits; skipped. |
+| `xxlillusion/card-lab-log` (GitHub, 186 webps) | Skipped | Contact-sheet sample showed mostly flat-cropped Japanese/Indonesian/English scans rather than real camera environments. |
+| `Openverse API` (Flickr CC) | Skipped | API returned HTTP 200, but top results were predominantly event/crowd/meme photos or distant piles unsuitable for exact per-card ground truth. |
+| `brassmonkey381/pokemon_card_scanner` & `masonmmorano/packcapture` (GitHub) | Skipped | Clean digital card images / set thumbnails, not real-world camera photos. |
+| `0x4rch/gradeorskip` & `owengenge/Skewtle` (GitHub) | Skipped | Synthetic test fixtures / annotated UI screenshots. |
+| `gael-gitgit/pokemon-card-detector` (`87lc.jpg`, `found-my-old-pokemon-card-binder`, `my-modern-alt-art-collection`, `Lot-n°3`) | Skipped after visual check | `87lc.jpg` and `Lot-n°3` are French; `found-my-old-pokemon-card-binder` contains a Japanese Lt. Surge's Raichu; `my-modern-alt-art-collection` contains `TG` / `cel25cc` cards absent from `docs/data/cards-meta.json.gz`. |
+| `Alexleplusmeilleur` (`manglouton_12_12`, `drifloon_055_182`) | Skipped after visual check | `manglouton` is French (`Manglouton`); `drifloon_055_182` (`Pull` attack) did not match available entries in `docs/data/cards-meta.json.gz`. |
+| `brandanl33` (`MEP 007/008/009`, `TG29/TG30`, late `SVP 191/209/210/212/217/218`, 2 dup angles) & `anneroyal` (`MEP 011/012`) & `Artur-Gar` (`swsh10tg-TG10/TG13/TG23`) | Skipped | Catalog gaps: `mep`, `swsh*tg`, and late `svp` promos are not present in `docs/data/cards-meta.json.gz`. |
+| `Deliver-Different-Testing` (8 Japanese slabs, `cel25-25`, 1 dup, 1 cropped) | Skipped after visual check | Non-English cards, catalog gap (`cel25-25`), duplicate listing, and truncated frame. |
+| `Artur-Gar` (`ancient_origins_inkay.jpg`, `florizare_base_set_2.jpg`, `elektek_base_set.jpg`) | Skipped | Clean digital scan and images with red-arrow / text overlays. |
+| `LeoTri/eval-ebay` (6 sampled items) | Skipped after visual check | Clean white/black-background studio scans or watermarked images. |
+
+### Reproducing V2
+
+```bash
+# Re-fetch the 186 verified V2 real_wild photos (<=1280px JPEG q=85, rw2_*.jpg)
+python benchmarks/fetch_wild_photos_v2.py --skip-existing
+```
+
+Combined V1 + V2 active `real_wild` coverage: **265 photos** (`256 single` + `9 multi_card`; **18 `low_res`**, **15 `blurry`**, **44 `tilted`**, **15 `hand_held`**, **166 `glare`**, **170 `dark`**, **126 `sleeved`**, **196 `holo_foil`**, **93 `cluttered_bg`**, **30 `binder`**, **23 `promo_or_reprint`**).
+

@@ -12,12 +12,22 @@ import {
   renderConditionLab,
   openConditionComparator,
 } from './condition-guide.js';
-import { GreenRingCamera, wireBatchImageInputs } from './camera.js';
-import { fetchCardPricing, formatFinishLabel, getEurToUsdRate } from './pricing.js';
+import {
+  GreenRingCamera,
+  wireBatchImageInputs,
+  analyzeCanvasQuality,
+} from './camera.js';
+import {
+  fetchCardPricing,
+  formatFinishLabel,
+  formatPriceSourceStrip,
+  getEurToUsdRate,
+} from './pricing.js';
 import {
   DEFAULT_SETTINGS,
   PLATFORM_DEFINITIONS,
   formatUsd,
+  formatEur,
   describePreset,
   valuateItem,
   summarizePortfolio,
@@ -35,6 +45,8 @@ import {
   saveSettings,
   getJustTcgApiKey,
   setJustTcgApiKey,
+  getGeminiApiKey,
+  setGeminiApiKey,
   clearPriceCache,
   clearSnapshots,
   resetAllData,
@@ -61,13 +73,17 @@ const state = {
     sortDir: 'desc',
   },
   scannerMod: null,
-  scannerStatus: { stage: 'init', message: 'Initializing index…', progress: 0.1, mode: 'loading', count: 0, modelReady: false },
+  scannerStatus: { stage: 'init', message: 'Initializing index…', progress: 0.1, mode: 'loading', count: 0, modelReady: false, modelFailed: false },
+  drainingPendingQueue: false,
   conditionLabMounted: false,
   searchModalTargetQid: null, // null = add to portfolio/queue directly, string = override queue item
   camera: null,
   processingCount: 0,
   eurToUsd: 1.08,
 };
+
+const GEMINI_VISION_URL =
+  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
 // ── Utility Helpers ─────────────────────────────────────────────────────────
 
@@ -138,8 +154,48 @@ function registerServiceWorker() {
 
 // ── Scanner Engine Dynamic Loader (Contract: docs/js/scanner-engine.js) ────
 
+function isVisionModelReady() {
+  return Boolean(
+    state.scannerStatus.modelReady ||
+      state.scannerMod?.getScannerStatus?.()?.modelReady
+  );
+}
+
+function isVisionModelUnavailable() {
+  if (isVisionModelReady()) return false;
+  const st = state.scannerMod?.getScannerStatus?.();
+  return Boolean(
+    state.scannerStatus.modelFailed ||
+      state.scannerStatus.mode === 'error' ||
+      (st && st.indexLoaded && !st.modelReady && !st.modelLoading) ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+  );
+}
+
+function getModelProgressPct() {
+  return Math.max(4, Math.min(99, Math.round((state.scannerStatus.progress ?? 0.15) * 100)));
+}
+
 function updateEngineUI(info) {
-  state.scannerStatus = { ...state.scannerStatus, ...info };
+  const modStatus = state.scannerMod?.getScannerStatus?.() || {};
+  const prevModelFailed = Boolean(state.scannerStatus.modelFailed);
+  const nextModelReady = Boolean(
+    info?.modelReady || info?.mode === 'full-ready' || modStatus.modelReady
+  );
+  const nextModelFailed =
+    !nextModelReady &&
+    Boolean(
+      info?.stage === 'phash-only' ||
+        info?.mode === 'error' ||
+        (modStatus.indexLoaded && !modStatus.modelReady && !modStatus.modelLoading)
+    );
+
+  state.scannerStatus = {
+    ...state.scannerStatus,
+    ...info,
+    modelReady: nextModelReady,
+    modelFailed: nextModelFailed,
+  };
   const mode = state.scannerStatus.mode || 'loading';
   const pct = Math.max(4, Math.min(100, Math.round((state.scannerStatus.progress ?? 0.2) * 100)));
 
@@ -151,7 +207,9 @@ function updateEngineUI(info) {
     mode === 'full-ready'
       ? 'DINOv2 + OCR Ready'
       : mode === 'phash-ready'
-        ? 'pHash Fast Ready'
+        ? nextModelFailed
+          ? 'Offline Fast Mode'
+          : `Loading AI Vision (${pct}%)…`
         : mode === 'error'
           ? 'Offline / Manual Mode'
           : 'Loading Scanner…';
@@ -160,7 +218,9 @@ function updateEngineUI(info) {
     mode === 'full-ready'
       ? 'AI Ready'
       : mode === 'phash-ready'
-        ? 'Fast Ready'
+        ? nextModelFailed
+          ? 'Offline'
+          : `AI ${pct}%`
         : mode === 'error'
           ? 'Manual'
           : 'Loading…';
@@ -184,11 +244,32 @@ function updateEngineUI(info) {
     modeBadge.className = `badge ${mode === 'full-ready' ? 'badge-emerald' : mode === 'phash-ready' ? 'badge-amber' : ''}`;
   }
   if (idxCountEl) {
-    const count = state.scannerStatus.count || state.scannerMod?.getScannerStatus?.()?.count || 0;
+    const count = state.scannerStatus.count || modStatus.count || 0;
     idxCountEl.textContent = count > 0 ? count.toLocaleString() : '—';
   }
   if (modelStateEl) {
-    modelStateEl.textContent = mode === 'full-ready' ? 'DINOv2-small Loaded' : mode === 'phash-ready' ? 'pHash Active (ONNX Standby)' : 'Not Loaded';
+    modelStateEl.textContent =
+      mode === 'full-ready'
+        ? 'DINOv2-small Loaded'
+        : nextModelFailed
+          ? 'Offline (pHash Standby)'
+          : mode === 'phash-ready'
+            ? `Downloading DINOv2 (${pct}%)`
+            : 'Not Loaded';
+  }
+
+  // Handle any scans queued while DINOv2 WASM was downloading
+  const hasPending = state.scanQueue.some((q) => q.pendingModel);
+  if (hasPending) {
+    if (nextModelReady) {
+      drainPendingModelQueue();
+    } else if (nextModelFailed && !prevModelFailed) {
+      renderScanQueue();
+    } else {
+      document.querySelectorAll('[data-pending-model-msg]').forEach((el) => {
+        el.textContent = `Waiting for AI Vision model (${getModelProgressPct()}%)…`;
+      });
+    }
   }
 }
 
@@ -204,7 +285,7 @@ async function bootScannerEngine() {
       count: res?.count || status?.count || 0,
       modelReady: Boolean(res?.modelReady || status?.modelReady),
       mode: res?.mode || (res?.modelReady ? 'full-ready' : 'phash-ready'),
-      progress: res?.modelReady ? 1 : 0.75,
+      progress: res?.modelReady ? 1 : Math.max(state.scannerStatus.progress || 0.65, 0.65),
       message: res?.count
         ? `${res.count.toLocaleString()} cards indexed`
         : 'Scanner engine ready',
@@ -306,14 +387,24 @@ function initCameraAndInputs() {
     shutterBtnEl,
     fallbackEl,
     onCapture: (canvas, meta) => {
-      processInputImages([{ canvas, filename: 'camera-capture.jpg', source: meta.source, assumeSingleCard: true }]);
+      processInputImages([
+        {
+          canvas,
+          filename: 'camera-capture.jpg',
+          source: meta.source,
+          assumeSingleCard: true,
+          ringAligned: Boolean(meta.ringAligned),
+          qualityMetrics: meta.qualityMetrics || null,
+        },
+      ]);
     },
     onStateChange: ({ active, metrics }) => {
       syncCameraButtonState();
       if (metricsBadgeEl) {
         if (active && metrics) {
           metricsBadgeEl.hidden = false;
-          metricsBadgeEl.textContent = `Sharp ${metrics.sharpness} · Edge ${metrics.edgeContrast} · Glare ${Math.round(metrics.glareRatio * 100)}%`;
+          const blurTag = metrics.isBlurry ? ' · Blurry' : '';
+          metricsBadgeEl.textContent = `Sharp ${metrics.sharpness} · Edge ${metrics.edgeContrast} · Glare ${Math.round(metrics.glareRatio * 100)}%${blurTag}`;
         } else {
           metricsBadgeEl.hidden = true;
         }
@@ -383,6 +474,67 @@ function updateProcessingBanner(text) {
   if (text && textEl) textEl.textContent = text;
 }
 
+async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
+  const qItem = state.scanQueue.find((q) => q.qid === qid);
+  if (!qItem || !qItem.cropCanvas || !state.scannerMod?.identifyCard) return;
+
+  qItem.identifying = true;
+  renderScanQueue();
+
+  try {
+    const idRes = await state.scannerMod.identifyCard(qItem.cropCanvas, {
+      topK: 5,
+      useOcr: Boolean(state.settings.useOcr),
+      forcePhashOnly: Boolean(forcePhashOnly),
+      qualityMetrics: qItem.qualityMetrics || null,
+    });
+    const latest = state.scanQueue.find((q) => q.qid === qid);
+    if (!latest) return;
+
+    const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
+    latest.candidates = candidates;
+    latest.selectedIdx = 0;
+    latest.lookAlikeWarning = Boolean(idRes?.lookAlikeWarning);
+    latest.lookAlikeReason = idRes?.lookAlikeReason || null;
+    latest.ocr = idRes?.ocr || null;
+    latest.mode = idRes?.mode || (forcePhashOnly ? 'phash-only' : 'manual');
+    latest.timingsMs = idRes?.timingsMs || null;
+    latest.quality = idRes?.quality || latest.qualityMetrics || null;
+    latest.pendingModel = false;
+    latest.identifying = false;
+    latest.pricing = null;
+    latest.pricingLoading = candidates.length > 0;
+
+    renderScanQueue();
+    syncHeaderAndBadges();
+
+    if (candidates[0]) {
+      loadPricingForQueueItem(latest.qid);
+    }
+  } catch (err) {
+    console.warn('[scan] identifyQueuedItem failed:', err);
+    const latest = state.scanQueue.find((q) => q.qid === qid);
+    if (latest) {
+      latest.identifying = false;
+      renderScanQueue();
+    }
+  }
+}
+
+async function drainPendingModelQueue() {
+  if (state.drainingPendingQueue || !isVisionModelReady()) return;
+  state.drainingPendingQueue = true;
+  try {
+    while (isVisionModelReady()) {
+      const next = state.scanQueue.find((q) => q.pendingModel && !q.identifying && q.cropCanvas);
+      if (!next) break;
+      await identifyQueuedItem(next.qid, { forcePhashOnly: false });
+    }
+  } finally {
+    state.drainingPendingQueue = false;
+  }
+}
+
 async function processInputImages(imageItems) {
   if (!imageItems.length) return;
   state.processingCount += imageItems.length;
@@ -396,6 +548,7 @@ async function processInputImages(imageItems) {
           crops = await state.scannerMod.detectCardsInImage(item.canvas, {
             maxCards: item.assumeSingleCard ? 1 : 9,
             assumeSingleCard: Boolean(item.assumeSingleCard),
+            ringAligned: Boolean(item.ringAligned),
           });
         } catch (err) {
           console.warn('[scan] detectCardsInImage failed, using full frame:', err);
@@ -414,12 +567,50 @@ async function processInputImages(imageItems) {
       }
 
       for (const crop of crops) {
+        const cropQuality = item.qualityMetrics || analyzeCanvasQuality(crop.cropCanvas) || null;
+        const modelReadyNow = isVisionModelReady();
+
+        if (!modelReadyNow) {
+          // Never silently run low-accuracy pHash-only while DINOv2 WASM is still loading!
+          const qItem = {
+            qid: generateUid(),
+            previewDataUrl: crop.previewDataUrl || crop.cropCanvas.toDataURL('image/jpeg', 0.85),
+            cropCanvas: crop.cropCanvas,
+            candidates: [],
+            selectedIdx: 0,
+            lookAlikeWarning: false,
+            lookAlikeReason: null,
+            ocr: null,
+            mode: 'pending-model',
+            pendingModel: true,
+            identifying: false,
+            geminiLoading: false,
+            qualityMetrics: cropQuality,
+            quality: cropQuality,
+            timingsMs: null,
+            finish: 'holofoil',
+            condition: 'NM',
+            qty: 1,
+            pricing: null,
+            pricingLoading: false,
+            sourceLabel: item.filename || item.source || 'scan',
+          };
+          state.scanQueue.unshift(qItem);
+          renderScanQueue();
+          syncHeaderAndBadges();
+          if (isVisionModelReady()) {
+            drainPendingModelQueue();
+          }
+          continue;
+        }
+
         let idRes = null;
         if (state.scannerMod?.identifyCard) {
           try {
             idRes = await state.scannerMod.identifyCard(crop.cropCanvas, {
               topK: 5,
               useOcr: Boolean(state.settings.useOcr),
+              qualityMetrics: cropQuality,
             });
           } catch (err) {
             console.warn('[scan] identifyCard failed:', err);
@@ -437,6 +628,11 @@ async function processInputImages(imageItems) {
           lookAlikeReason: idRes?.lookAlikeReason || null,
           ocr: idRes?.ocr || null,
           mode: idRes?.mode || 'manual',
+          pendingModel: false,
+          identifying: false,
+          geminiLoading: false,
+          qualityMetrics: cropQuality,
+          quality: idRes?.quality || cropQuality || null,
           timingsMs: idRes?.timingsMs || null,
           finish: 'holofoil',
           condition: 'NM',
@@ -459,6 +655,196 @@ async function processInputImages(imageItems) {
   } finally {
     state.processingCount = 0;
     updateProcessingBanner('');
+  }
+}
+
+// ── Optional 1-Tap Free Gemini 2.5 Flash Vision Rescue ──────────────────────
+
+function extractBase64JpegFromQueueItem(qItem) {
+  let dataUrl = '';
+  if (qItem.cropCanvas) {
+    try {
+      dataUrl = qItem.cropCanvas.toDataURL('image/jpeg', 0.9);
+    } catch {
+      dataUrl = qItem.previewDataUrl || '';
+    }
+  } else {
+    dataUrl = qItem.previewDataUrl || '';
+  }
+  const m = String(dataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!m) return null;
+  return { mimeType: m[1], base64: m[2] };
+}
+
+function pickBestCatalogMatchForGemini({ name, number, setName }) {
+  if (!state.scannerMod?.searchCatalog) return null;
+  const cleanName = String(name || '').trim();
+  const cleanNumRaw = String(number || '').trim();
+  const cleanSet = String(setName || '').trim();
+  const numParts = cleanNumRaw.split('/');
+  const localRaw = (numParts[0] || '').replace(/^#/, '').trim();
+  const localNz = localRaw.replace(/^([A-Za-z]*)0+(\d+)$/, '$1$2').toLowerCase();
+  const setTotal = numParts[1] ? parseInt(numParts[1].replace(/\D/g, ''), 10) : null;
+
+  const queries = [];
+  if (cleanName && localRaw) queries.push(`${cleanName} ${localRaw}`);
+  if (cleanName && cleanSet) queries.push(`${cleanName} ${cleanSet}`);
+  if (cleanName) queries.push(cleanName);
+  if (localRaw) queries.push(localRaw);
+
+  const byId = new Map();
+  for (const q of queries) {
+    const hits = state.scannerMod.searchCatalog(q, 25) || [];
+    for (const h of hits) {
+      if (h?.id && !byId.has(h.id)) byId.set(h.id, h);
+    }
+    if (byId.size >= 40) break;
+  }
+
+  if (byId.size === 0) return null;
+
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const targetName = norm(cleanName);
+  const targetSet = norm(cleanSet);
+
+  let best = null;
+  let bestScore = -1;
+  for (const card of byId.values()) {
+    let sc = 0;
+    const cName = norm(card.name);
+    const cSet = norm(card.setName);
+    const cLocalRaw = String(card.localId || '').trim().toLowerCase();
+    const cLocalNz = cLocalRaw.replace(/^([a-z]*)0+(\d+)$/, '$1$2');
+
+    if (targetName && cName === targetName) sc += 50;
+    else if (targetName && (cName.includes(targetName) || targetName.includes(cName))) sc += 30;
+
+    if (localNz && (cLocalRaw === localRaw.toLowerCase() || cLocalNz === localNz)) sc += 60;
+    if (Number.isFinite(setTotal) && card.setOfficial != null && Number(card.setOfficial) === setTotal) sc += 35;
+    if (targetSet && cSet && (cSet === targetSet || cSet.includes(targetSet) || targetSet.includes(cSet))) sc += 25;
+
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = card;
+    }
+  }
+  return bestScore >= 30 ? best : null;
+}
+
+async function runGeminiRescueForQueueItem(qid) {
+  const qItem = state.scanQueue.find((q) => q.qid === qid);
+  if (!qItem || qItem.geminiLoading) return;
+
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    showToast('Add a free Google AI Studio (Gemini) API key in Benchmarks & Settings to use AI Identify', 'warning', 4500);
+    switchTab('settings');
+    window.setTimeout(() => {
+      const inp = document.getElementById('geminiKeyInput');
+      if (inp) {
+        inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        inp.focus();
+      }
+    }, 150);
+    return;
+  }
+
+  const imgPayload = extractBase64JpegFromQueueItem(qItem);
+  if (!imgPayload) {
+    showToast('No card image available to send to Gemini', 'warning');
+    return;
+  }
+
+  qItem.geminiLoading = true;
+  renderScanQueue();
+
+  try {
+    const resp = await fetch(`${GEMINI_VISION_URL}?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              {
+                text: 'Identify this Pokémon TCG card. Return ONLY a JSON object with exact keys {"name": string, "number": string, "setName": string}. Use the English card name (e.g. "Charizard ex", "Zekrom-EX"), the bottom printed number (e.g. "199/165" or "BW38"), and English set name if known. No markdown.',
+              },
+              {
+                inline_data: {
+                  mime_type: imgPayload.mimeType,
+                  data: imgPayload.base64,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.1,
+        },
+      }),
+    });
+
+    if (!resp.ok) {
+      const errBody = await resp.text().catch(() => '');
+      throw new Error(`Gemini API HTTP ${resp.status}${errBody ? `: ${errBody.slice(0, 120)}` : ''}`);
+    }
+
+    const data = await resp.json();
+    const rawText =
+      data?.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text || '')
+        .join('')
+        .trim() || '';
+    const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    const parsed = JSON.parse(cleanedJson);
+    const gName = String(parsed?.name || '').trim();
+    const gNum = String(parsed?.number || '').trim();
+    const gSet = String(parsed?.setName || '').trim();
+
+    const latest = state.scanQueue.find((q) => q.qid === qid);
+    if (!latest) return;
+    latest.geminiLoading = false;
+
+    const match = pickBestCatalogMatchForGemini({ name: gName, number: gNum, setName: gSet });
+    if (match) {
+      const normalized = { ...match, score: 0.99, geminiMatch: true };
+      const existingIdx = latest.candidates.findIndex((c) => c.id === match.id);
+      if (existingIdx >= 0) {
+        latest.candidates.splice(existingIdx, 1);
+      }
+      latest.candidates.unshift(normalized);
+      latest.selectedIdx = 0;
+      latest.pendingModel = false;
+      latest.identifying = false;
+      latest.mode = 'gemini-rescue';
+      latest.lookAlikeWarning = false;
+      latest.lookAlikeReason = null;
+      latest.pricing = null;
+      latest.pricingLoading = true;
+      renderScanQueue();
+      syncHeaderAndBadges();
+      await loadPricingForQueueItem(latest.qid, true);
+      showToast(`Gemini identified: ${match.name} (${formatSerial(match.localId, match.setOfficial)} · ${match.setName})`, 'success', 4000);
+    } else {
+      renderScanQueue();
+      const queryHint = `${gName} ${gNum.split('/')[0] || ''}`.trim();
+      showToast(`Gemini read "${queryHint || gSet}" — pick exact print from catalog`, 'warning', 4500);
+      openSearchModal(qid);
+      const inp = document.getElementById('catalogSearchInput');
+      if (inp && queryHint) {
+        inp.value = queryHint;
+        runCatalogSearch(queryHint);
+      }
+    }
+  } catch (err) {
+    console.warn('[gemini] Vision rescue failed:', err);
+    const latest = state.scanQueue.find((q) => q.qid === qid);
+    if (latest) {
+      latest.geminiLoading = false;
+      renderScanQueue();
+    }
+    showToast(`Gemini Identify failed: ${err?.message || 'check API key / network'}`, 'error', 4500);
   }
 }
 
@@ -530,7 +916,73 @@ function renderScanQueue() {
   listEl.innerHTML = state.scanQueue.map((q) => renderReviewQueueCard(q)).join('');
 }
 
+function renderBlurWarningHtml(q) {
+  const isBlurry = Boolean(q.quality?.isBlurry || q.qualityMetrics?.isBlurry);
+  if (!isBlurry) return '';
+  const ocrSkipNote = q.ocr?.skippedLowSharpness
+    ? ' (OCR skipped automatically to avoid blurry text errors.)'
+    : '';
+  return `
+    <div class="lookalike-banner" data-blur-warning role="alert" style="background:rgba(239,68,68,0.12);border-color:rgba(239,68,68,0.42);color:#fecaca;">
+      <span>📷</span>
+      <div>
+        <strong style="color:#fca5a5;">Blurry photo</strong> — pull back 2–4 in &amp; retake for best accuracy, or tap <strong>AI Identify (Gemini)</strong>.${esc(ocrSkipNote)}
+      </div>
+    </div>
+  `;
+}
+
+function renderGeminiButtonHtml(q) {
+  if (!q.cropCanvas && !q.previewDataUrl) return '';
+  const hasKey = Boolean(getGeminiApiKey());
+  const title = hasKey
+    ? 'Identify this card using your free Google AI Studio (Gemini 2.5 Flash) key'
+    : 'Add a free Google AI Studio (Gemini) API key in Benchmarks & Settings to enable 1-tap Gemini Vision rescue';
+  return `
+    <button class="btn btn-secondary btn-sm" type="button" data-qaction="gemini-rescue" data-qid="${esc(q.qid)}" title="${esc(title)}" ${q.geminiLoading ? 'disabled' : ''}>
+      ${q.geminiLoading ? 'Gemini Identifying…' : '✨ AI Identify (Gemini)'}
+    </button>
+  `;
+}
+
 function renderReviewQueueCard(q) {
+  const blurWarningHtml = renderBlurWarningHtml(q);
+  const geminiBtnHtml = renderGeminiButtonHtml(q);
+
+  // Pending AI Vision model card (never silently falls back to garbage pHash-only while DINOv2 loads)
+  if (q.pendingModel) {
+    const unavailable = isVisionModelUnavailable();
+    const pct = getModelProgressPct();
+    const statusText = q.identifying
+      ? 'Running AI Vision identification…'
+      : unavailable
+        ? 'AI Vision model unavailable offline. Retry online, use Fast Offline Match, or pick manually.'
+        : `Waiting for AI Vision model (${pct}%)…`;
+    return `
+      <article class="review-card" data-qid="${esc(q.qid)}" data-pending-model="true">
+        <div class="review-card-top">
+          <div class="thumb-box">
+            <img src="${esc(q.previewDataUrl)}" alt="Captured card crop" />
+            <span class="thumb-tag">Queued</span>
+          </div>
+          <div class="review-meta">
+            <div class="review-header-row">
+              <h3 class="review-card-name" data-pending-model-msg>${esc(statusText)}</h3>
+              <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}">✕</button>
+            </div>
+            <p class="review-card-set">Queued automatically — full DINOv2 identification starts as soon as the model finishes loading.</p>
+            <div class="review-badges" style="margin-top:8px;">
+              ${unavailable ? `<button class="btn btn-secondary btn-sm" type="button" data-qaction="run-fast-offline" data-qid="${esc(q.qid)}">Try Fast Offline Match</button>` : `<span class="badge badge-amber">Queued for DINOv2</span>`}
+              ${geminiBtnHtml}
+              <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Manual Search</button>
+            </div>
+          </div>
+        </div>
+        ${blurWarningHtml}
+      </article>
+    `;
+  }
+
   const card = q.candidates[q.selectedIdx] || null;
   if (!card) {
     return `
@@ -545,12 +997,14 @@ function renderReviewQueueCard(q) {
               <h3 class="review-card-name">No Automatic Match</h3>
               <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}">✕</button>
             </div>
-            <p class="review-card-set">Vision index not loaded or card unreadable. Pick it manually below.</p>
+            <p class="review-card-set">Vision index not loaded or card unreadable. Pick it manually or try Gemini rescue below.</p>
             <div class="review-badges">
               <button class="btn btn-primary btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Search / Pick Card</button>
+              ${geminiBtnHtml}
             </div>
           </div>
         </div>
+        ${blurWarningHtml}
       </article>
     `;
   }
@@ -573,18 +1027,27 @@ function renderReviewQueueCard(q) {
   };
   const val = valuateItem(virtualItem, state.settings);
   const links = buildDeepLinks(card, q.pricing, q.finish);
+  const priceSourceLine = formatPriceSourceStrip(q.pricing, q.finish, state.settings, {
+    loading: q.pricingLoading,
+    condition: q.condition,
+  });
 
   const ocrTag = q.ocr?.normalizedSerial
     ? `<span class="badge">OCR #${esc(q.ocr.normalizedSerial)}</span>`
-    : '';
-  const timingTag = q.timingsMs?.total
-    ? `<span class="badge">${Math.round(q.timingsMs.total)}ms · ${esc(q.mode)}</span>`
-    : '';
+    : q.ocr?.skippedLowSharpness
+      ? `<span class="badge badge-amber" title="OCR skipped because image text strips were too blurry">OCR Skipped (Blurry)</span>`
+      : '';
+  const timingTag =
+    q.mode === 'gemini-rescue'
+      ? `<span class="badge badge-emerald">Gemini Vision</span>`
+      : q.timingsMs?.total
+        ? `<span class="badge">${Math.round(q.timingsMs.total)}ms · ${esc(q.mode)}</span>`
+        : '';
   const sourceBadge =
     q.pricing?.sources?.tcgplayer === 'tcgcsv-fallback'
-      ? `<span class="badge badge-amber" title="Loaded from offline TCGCSV fallback snapshot">TCGCSV Fallback</span>`
+      ? `<span class="badge badge-amber" title="Loaded from offline TCGCSV fallback snapshot (USD)">TCGCSV Fallback (USD)</span>`
       : q.pricing?.sources?.tcgplayer === 'tcgdex-live'
-        ? `<span class="badge badge-emerald">TCGdex Live</span>`
+        ? `<span class="badge badge-emerald">TCGplayer Live (USD)</span>`
         : '';
   const spreadBadge = val.spreadWarning
     ? `<span class="badge badge-danger" title="TCGplayer Market is ${val.spreadRatio}x Cardmarket USD Trend — possible buyout spike">⚠ Buyout Spread ${val.spreadRatio}×</span>`
@@ -649,6 +1112,7 @@ function renderReviewQueueCard(q) {
         </div>
       </div>
 
+      ${blurWarningHtml}
       ${lookAlikeHtml}
       ${altPillsHtml}
 
@@ -687,21 +1151,25 @@ function renderReviewQueueCard(q) {
 
       <div class="price-waterfall">
         <div class="wf-cell">
-          <span class="wf-label">Market</span>
+          <span class="wf-label">Market (USD)</span>
           <strong class="wf-val">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalMarket) : '—'}</strong>
         </div>
         <div class="wf-cell">
-          <span class="wf-label">Cond-Adj</span>
+          <span class="wf-label">Cond-Adj (USD)</span>
           <strong class="wf-val">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCondAdj) : '—'}</strong>
         </div>
         <div class="wf-cell">
-          <span class="wf-label">Cash</span>
+          <span class="wf-label">Cash (USD)</span>
           <strong class="wf-val emerald">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCash) : '—'}</strong>
         </div>
         <div class="wf-cell">
-          <span class="wf-label">Credit</span>
+          <span class="wf-label">Credit (USD)</span>
           <strong class="wf-val">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCredit) : '—'}</strong>
         </div>
+      </div>
+
+      <div class="muted-note" data-price-source-strip style="font-size:0.73rem;line-height:1.4;padding:6px 9px;border-radius:8px;background:rgba(148,163,184,0.08);border:1px solid var(--border-subtle);">
+        ${esc(priceSourceLine)}
       </div>
 
       <div class="review-footer-row">
@@ -709,6 +1177,7 @@ function renderReviewQueueCard(q) {
           <a class="deep-link" href="${esc(links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
           <a class="deep-link" href="${esc(links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
           <a class="deep-link" href="${esc(links.priceCharting)}" target="_blank" rel="noopener noreferrer">PriceCharting ↗</a>
+          ${geminiBtnHtml}
           <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Override Card</button>
         </div>
 
@@ -793,6 +1262,25 @@ function renderPortfolioTab() {
   const presets = state.settings.presets || DEFAULT_SETTINGS.presets;
   const activePreset = presets[state.settings.activePresetId] || presets.lgs_cash;
 
+  // Currency Clarity Indicator
+  const curBadge = document.getElementById('portfolioCurrencyBadge');
+  const curNote = document.getElementById('portfolioCurrencyNote');
+  const cmEnabled = Boolean(
+    state.settings.activePlatforms?.cardmarketTrendUsd ||
+      state.settings.activePlatforms?.cardmarketAvg30Usd
+  );
+  if (curBadge) {
+    curBadge.textContent = cmEnabled
+      ? 'All prices in USD · Blended (incl. EUR→USD)'
+      : 'All prices in USD · TCGplayer Market';
+  }
+  if (curNote) {
+    const fx = Number(state.eurToUsd || 1.08).toFixed(2);
+    curNote.textContent = cmEnabled
+      ? `Cardmarket EUR converted @ ${formatEur(1)} = $${fx} USD`
+      : `EU Cardmarket EUR shown separately for reference (@ ${fx})`;
+  }
+
   // KPIs
   document.getElementById('kpiMarket').textContent = formatUsd(summary.totalCondAdj);
   document.getElementById('kpiMarketSub').textContent = `NM basis: ${formatUsd(summary.totalMarket)}`;
@@ -875,10 +1363,14 @@ function renderPortfolioRow(item, val, activePreset) {
     : '';
   const srcChip =
     val.sources?.tcgplayer === 'tcgcsv-fallback'
-      ? `<span class="badge badge-amber">Fallback</span>`
+      ? `<span class="badge badge-amber">TCGCSV Fallback (USD)</span>`
       : val.usedJustTcgCondition
-        ? `<span class="badge badge-emerald">JustTCG</span>`
+        ? `<span class="badge badge-emerald">JustTCG (USD)</span>`
         : '';
+  const priceSourceLine = formatPriceSourceStrip(item.pricing, item.finish, state.settings, {
+    loading: false,
+    condition: item.condition,
+  });
 
   return `
     <article class="portfolio-item-card" data-uid="${esc(item.uid)}">
@@ -892,6 +1384,7 @@ function renderPortfolioRow(item, val, activePreset) {
           ${srcChip}
         </div>
         <div class="pf-set">${esc(item.setName || item.setId)} · <code>${esc(item.cardId)}</code></div>
+        <div class="muted-note" data-price-source-strip style="font-size:0.72rem;line-height:1.35;margin-top:4px;">${esc(priceSourceLine)}</div>
         <div class="deep-links-row" style="margin-top:6px;">
           <a class="deep-link" href="${esc(links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
           <a class="deep-link" href="${esc(links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
@@ -1175,7 +1668,7 @@ function buildBenchmarkChartSvg(rounds, rawPctVal) {
 }
 
 function renderSettingsTab() {
-  document.getElementById('settingsFxRate').textContent = `$${Number(state.eurToUsd || 1.08).toFixed(3)}`;
+  document.getElementById('settingsFxRate').textContent = `€1 = $${Number(state.eurToUsd || 1.08).toFixed(3)} USD`;
   const useOcrCheck = document.getElementById('settingsUseOcrCheck');
   if (useOcrCheck) useOcrCheck.checked = Boolean(state.settings.useOcr);
 
@@ -1264,6 +1757,12 @@ function renderSettingsTab() {
   const keyInput = document.getElementById('justTcgKeyInput');
   if (keyInput) {
     keyInput.value = getJustTcgApiKey();
+  }
+
+  // Optional Free Gemini API Key
+  const geminiInput = document.getElementById('geminiKeyInput');
+  if (geminiInput) {
+    geminiInput.value = getGeminiApiKey();
   }
 }
 
@@ -1386,6 +1885,8 @@ async function applyPickedCatalogCard(card) {
       }
       qItem.lookAlikeWarning = false;
       qItem.lookAlikeReason = null;
+      qItem.pendingModel = false;
+      qItem.identifying = false;
       renderScanQueue();
       await loadPricingForQueueItem(qItem.qid);
       showToast(`Updated match to ${card.name} (${card.id})`, 'success');
@@ -1491,6 +1992,10 @@ function wireGlobalEvents() {
       }
     } else if (action === 'override') {
       openSearchModal(qid);
+    } else if (action === 'gemini-rescue') {
+      await runGeminiRescueForQueueItem(qid);
+    } else if (action === 'run-fast-offline') {
+      await identifyQueuedItem(qid, { forcePhashOnly: true });
     } else if (action === 'qty-inc') {
       qItem.qty += 1;
       renderScanQueue();
@@ -1544,6 +2049,7 @@ function wireGlobalEvents() {
     await saveSettings(state.settings);
     syncHeaderAndBadges();
     renderPortfolioTab();
+    renderScanQueue();
   });
 
   document.getElementById('portfolioPresetPills')?.addEventListener('click', async (e) => {
@@ -1792,6 +2298,7 @@ function wireGlobalEvents() {
     state.settings.activePlatforms = next;
     await saveSettings(state.settings);
     syncHeaderAndBadges();
+    renderScanQueue();
   });
 
   // JustTCG local-only API key
@@ -1816,6 +2323,30 @@ function wireGlobalEvents() {
     showToast('Cleared JustTCG API key');
   });
 
+  // Optional Free Gemini local-only API key
+  document.getElementById('toggleGeminiVisBtn')?.addEventListener('click', (e) => {
+    const inp = document.getElementById('geminiKeyInput');
+    if (!inp) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    e.currentTarget.textContent = show ? 'Hide' : 'Show';
+  });
+
+  document.getElementById('saveGeminiKeyBtn')?.addEventListener('click', () => {
+    const inp = document.getElementById('geminiKeyInput');
+    setGeminiApiKey(inp?.value || '');
+    renderScanQueue();
+    showToast(inp?.value?.trim() ? 'Saved Gemini API key to localStorage' : 'Cleared Gemini API key', 'success');
+  });
+
+  document.getElementById('clearGeminiKeyBtn')?.addEventListener('click', () => {
+    const inp = document.getElementById('geminiKeyInput');
+    if (inp) inp.value = '';
+    setGeminiApiKey('');
+    renderScanQueue();
+    showToast('Cleared Gemini API key');
+  });
+
   // Maintenance
   document.getElementById('clearPriceCacheBtn')?.addEventListener('click', async () => {
     await clearPriceCache();
@@ -1832,6 +2363,7 @@ function wireGlobalEvents() {
     if (!window.confirm('Erase all local portfolio items, cached prices, history snapshots, and settings?')) return;
     await resetAllData();
     setJustTcgApiKey('');
+    setGeminiApiKey('');
     state.settings = structuredClone(DEFAULT_SETTINGS);
     state.portfolio = [];
     state.snapshots = [];

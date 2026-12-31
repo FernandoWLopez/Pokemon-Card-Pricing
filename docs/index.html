@@ -70,8 +70,8 @@
         </div>
 
         <div class="sidebar-mini-kpi">
-          <span class="mini-kpi-label">Portfolio Est.</span>
-          <strong class="mini-kpi-val" data-header-total>$0.00</strong>
+          <span class="mini-kpi-label">Portfolio Est. (USD)</span>
+          <strong class="mini-kpi-val" data-header-total>$0.00 USD</strong>
         </div>
       </div>
     </aside>
@@ -90,7 +90,7 @@
             <span data-engine-short>Loading…</span>
           </button>
           <button class="total-chip" id="mobileTotalChip" type="button" title="Jump to Portfolio">
-            <span data-header-total>$0.00</span>
+            <span data-header-total>$0.00 USD</span>
           </button>
         </div>
       </header>
@@ -225,21 +225,27 @@
 
         <!-- ═══════════════ TAB 2: PORTFOLIO VALUATION ═══════════════ -->
         <section class="tab-panel" id="tab-portfolio" role="tabpanel" aria-label="Portfolio Valuation" hidden>
+          <!-- Currency Clarity Header Strip -->
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+            <span class="badge badge-emerald" id="portfolioCurrencyBadge">All prices in USD · TCGplayer Market</span>
+            <span class="muted-note" id="portfolioCurrencyNote">EU Cardmarket EUR shown separately for reference</span>
+          </div>
+
           <!-- Hero KPI Deck -->
           <div class="kpi-grid" id="portfolioKpiGrid">
             <div class="kpi-card kpi-primary">
-              <span class="kpi-label">Est. Portfolio Market</span>
-              <strong class="kpi-value" id="kpiMarket">$0.00</strong>
-              <span class="kpi-sub" id="kpiMarketSub">NM basis: $0.00</span>
+              <span class="kpi-label">Est. Portfolio Market (USD)</span>
+              <strong class="kpi-value" id="kpiMarket">$0.00 USD</strong>
+              <span class="kpi-sub" id="kpiMarketSub">NM basis: $0.00 USD</span>
             </div>
             <div class="kpi-card">
-              <span class="kpi-label">Cash Payout</span>
-              <strong class="kpi-value accent-text" id="kpiCash">$0.00</strong>
+              <span class="kpi-label">Cash Payout (USD)</span>
+              <strong class="kpi-value accent-text" id="kpiCash">$0.00 USD</strong>
               <span class="kpi-sub" id="kpiCashSub">LGS Cash · 60%</span>
             </div>
             <div class="kpi-card">
-              <span class="kpi-label">Store Credit</span>
-              <strong class="kpi-value" id="kpiCredit">$0.00</strong>
+              <span class="kpi-label">Store Credit (USD)</span>
+              <strong class="kpi-value" id="kpiCredit">$0.00 USD</strong>
               <span class="kpi-sub" id="kpiCreditSub">LGS Credit · 75%</span>
             </div>
             <div class="kpi-card">
@@ -437,6 +443,17 @@
                   <button class="btn btn-ghost btn-sm" id="toggleJustTcgVisBtn" type="button">Show</button>
                   <button class="btn btn-secondary btn-sm" id="saveJustTcgKeyBtn" type="button">Save</button>
                   <button class="btn btn-ghost btn-sm" id="clearJustTcgKeyBtn" type="button">Clear</button>
+                </div>
+              </div>
+
+              <div class="control-block divider-top">
+                <label class="control-label" for="geminiKeyInput">Optional Free Google AI Studio (Gemini) API Key (localStorage only)</label>
+                <p class="muted-note">Stored strictly on this device, never exported in backups. Enables 1-tap Gemini 2.5 Flash Vision rescue on blurry or tough cards.</p>
+                <div class="inline-input-row">
+                  <input type="password" id="geminiKeyInput" class="text-input" placeholder="Paste free Gemini API key (optional)" autocomplete="off" />
+                  <button class="btn btn-ghost btn-sm" id="toggleGeminiVisBtn" type="button">Show</button>
+                  <button class="btn btn-secondary btn-sm" id="saveGeminiKeyBtn" type="button">Save</button>
+                  <button class="btn btn-ghost btn-sm" id="clearGeminiKeyBtn" type="button">Clear</button>
                 </div>
               </div>
             </div>

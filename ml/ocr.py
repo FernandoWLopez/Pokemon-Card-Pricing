@@ -464,17 +464,47 @@ async def _winrt_recognize_pil_async(img: Image.Image) -> str:
     return (res.text or "").strip()
 
 
+_MIN_STRIP_SHARPNESS_BOTH = 18.0
+_MIN_STRIP_CONTRAST_BOTH = 22.0
+_MIN_SINGLE_STRIP_SHARPNESS = 14.0
+_MIN_SINGLE_STRIP_CONTRAST = 18.0
+
+
+def _measure_strip_readability(crop_pil: Image.Image, box: tuple[float, float, float, float]) -> tuple[float, float]:
+    """Compute canonical-scale (245x342) Laplacian sharpness variance and 2%..98% contrast."""
+    gray = crop_pil.convert("L")
+    if gray.size != (245, 342):
+        gray = gray.resize((245, 342), Image.Resampling.BILINEAR)
+    w, h = 245, 342
+    x0 = max(0, int(round(box[0] * w)))
+    y0 = max(0, int(round(box[1] * h)))
+    x1 = min(w, max(x0 + 6, int(round(box[2] * w))))
+    y1 = min(h, max(y0 + 6, int(round(box[3] * h))))
+    arr = np.asarray(gray.crop((x0, y0, x1, y1)), dtype=np.float32)
+    if arr.size < 16:
+        return 0.0, 0.0
+    p2, p98 = np.percentile(arr, [2, 98])
+    lap = -4.0 * arr[1:-1, 1:-1] + arr[1:-1, :-2] + arr[1:-1, 2:] + arr[:-2, 1:-1] + arr[2:, 1:-1]
+    return float(np.var(lap)), float(max(0.0, p98 - p2))
+
+
 def _prep_strip_variants(strip: Image.Image, scale: int = 3) -> list[Image.Image]:
-    """Generate dual-polarity high-contrast upscaled variants for tiny card text."""
+    """Generate dual-polarity upscaled variants using 2%..98% percentile stretch + gentle unsharp mask."""
     w, h = strip.size
     up = strip.convert("L").resize((max(16, w * scale), max(16, h * scale)), Image.Resampling.BICUBIC)
-    up = ImageOps.autocontrast(up, cutoff=1)
-    up = ImageEnhance.Contrast(up).enhance(1.45)
-    up = up.filter(ImageFilter.SHARPEN)
-    # Add white/black padding border because WinRT OCR performs much better with margin around text
+    arr = np.asarray(up, dtype=np.float32)
+    p2, p98 = np.percentile(arr, [2, 98])
+    low = float(p2) if p98 > p2 else float(arr.min())
+    high = float(p98) if p98 > p2 else float(arr.max())
+    span = max(1.0, high - low)
+    stretched = np.clip(((arr - low) * 255.0) / span, 0.0, 255.0)
+    stretched = np.clip((stretched - 128.0) * 1.35 + 128.0, 0.0, 255.0).astype(np.uint8)
+    up_img = Image.fromarray(stretched, mode="L")
+    up_img = up_img.filter(ImageFilter.UnsharpMask(radius=1, percent=65, threshold=2))
+    # Add white padding border because WinRT OCR performs much better with margin around text
     pad = 12
-    normal = ImageOps.expand(up, border=pad, fill=255)
-    inverted = ImageOps.expand(ImageOps.invert(up), border=pad, fill=255)
+    normal = ImageOps.expand(up_img, border=pad, fill=255)
+    inverted = ImageOps.expand(ImageOps.invert(up_img), border=pad, fill=255)
     return [normal, inverted]
 
 
@@ -487,18 +517,31 @@ def _crop_frac(img: Image.Image, box: tuple[float, float, float, float]) -> Imag
     return img.crop((x0, y0, x1, y1))
 
 
-async def _run_card_ocr_async(crop_pil: Image.Image) -> dict[str, Any]:
+async def _run_card_ocr_async(crop_pil: Image.Image, is_blurry: bool = False) -> dict[str, Any]:
+    empty: dict[str, Any] = {
+        "rawName": "",
+        "cleanedName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "localPart": "",
+        "promoSetHint": None,
+        "setTotal": None,
+        "skippedLowSharpness": False,
+    }
+    if is_blurry:
+        return {**empty, "skippedLowSharpness": True}
+
+    name_sharp, name_contrast = _measure_strip_readability(crop_pil, (0.04, 0.02, 0.80, 0.15))
+    serial_sharp, serial_contrast = _measure_strip_readability(crop_pil, (0.02, 0.86, 0.98, 0.99))
+    if (
+        (name_sharp < _MIN_STRIP_SHARPNESS_BOTH and serial_sharp < _MIN_STRIP_SHARPNESS_BOTH)
+        or (name_contrast < _MIN_STRIP_CONTRAST_BOTH and serial_contrast < _MIN_STRIP_CONTRAST_BOTH)
+    ):
+        return {**empty, "skippedLowSharpness": True}
+
     engine = _get_winrt_engine()
     if engine is None:
-        return {
-            "rawName": "",
-            "cleanedName": "",
-            "rawSerial": "",
-            "normalizedSerial": "",
-            "localPart": "",
-            "promoSetHint": None,
-            "setTotal": None,
-        }
+        return empty
 
     # Adaptive upscale factor depending on input resolution
     w_in = crop_pil.size[0]
@@ -506,12 +549,13 @@ async def _run_card_ocr_async(crop_pil: Image.Image) -> dict[str, Any]:
     serial_scale = 2 if w_in >= 450 else 4
 
     # 1. Name strip: x: 0.04..0.80, y: 0.02..0.15
-    name_strip = _crop_frac(crop_pil, (0.04, 0.02, 0.80, 0.15))
     name_texts = []
-    for var in _prep_strip_variants(name_strip, scale=name_scale):
-        txt = await _winrt_recognize_pil_async(var)
-        if txt:
-            name_texts.append(txt)
+    if name_sharp >= _MIN_SINGLE_STRIP_SHARPNESS and name_contrast >= _MIN_SINGLE_STRIP_CONTRAST:
+        name_strip = _crop_frac(crop_pil, (0.04, 0.02, 0.80, 0.15))
+        for var in _prep_strip_variants(name_strip, scale=name_scale):
+            txt = await _winrt_recognize_pil_async(var)
+            if txt:
+                name_texts.append(txt)
 
     # Pick the pass that yields the cleanest alphabetic name
     best_raw_name = ""
@@ -539,31 +583,32 @@ async def _run_card_ocr_async(crop_pil: Image.Image) -> dict[str, Any]:
     best_parsed = parse_serial_text("")
     all_raw_serials: list[str] = []
 
-    for zone in serial_zones:
-        strip = _crop_frac(crop_pil, zone)
-        for var in _prep_strip_variants(strip, scale=serial_scale):
-            txt = await _winrt_recognize_pil_async(var)
-            if not txt:
-                continue
-            all_raw_serials.append(txt)
-            parsed = parse_serial_text(txt)
-            if parsed["normalizedSerial"]:
-                # Rank parsed hits: fraction with setTotal or promo code > solo gallery
-                cur_rank = (
-                    2 if (parsed["setTotal"] is not None or parsed["promoSetHint"]) else 1,
-                    len(parsed["normalizedSerial"]),
-                )
-                best_rank = (
-                    2 if (best_parsed["setTotal"] is not None or best_parsed["promoSetHint"]) else (1 if best_parsed["normalizedSerial"] else 0),
-                    len(best_parsed["normalizedSerial"]),
-                )
-                if cur_rank > best_rank:
-                    best_parsed = parsed
-                # Early exit if we got a crisp high-confidence serial with setTotal or promoSetHint!
-                if best_rank[0] >= 2 and cur_rank[0] >= 2:
-                    break
-        if best_parsed["setTotal"] is not None or best_parsed["promoSetHint"]:
-            break
+    if serial_sharp >= _MIN_SINGLE_STRIP_SHARPNESS and serial_contrast >= _MIN_SINGLE_STRIP_CONTRAST:
+        for zone in serial_zones:
+            strip = _crop_frac(crop_pil, zone)
+            for var in _prep_strip_variants(strip, scale=serial_scale):
+                txt = await _winrt_recognize_pil_async(var)
+                if not txt:
+                    continue
+                all_raw_serials.append(txt)
+                parsed = parse_serial_text(txt)
+                if parsed["normalizedSerial"]:
+                    # Rank parsed hits: fraction with setTotal or promo code > solo gallery
+                    cur_rank = (
+                        2 if (parsed["setTotal"] is not None or parsed["promoSetHint"]) else 1,
+                        len(parsed["normalizedSerial"]),
+                    )
+                    best_rank = (
+                        2 if (best_parsed["setTotal"] is not None or best_parsed["promoSetHint"]) else (1 if best_parsed["normalizedSerial"] else 0),
+                        len(best_parsed["normalizedSerial"]),
+                    )
+                    if cur_rank > best_rank:
+                        best_parsed = parsed
+                    # Early exit if we got a crisp high-confidence serial with setTotal or promoSetHint!
+                    if best_rank[0] >= 2 and cur_rank[0] >= 2:
+                        break
+            if best_parsed["setTotal"] is not None or best_parsed["promoSetHint"]:
+                break
 
     raw_serial_out = best_parsed["rawSerial"] or (" | ".join(dict.fromkeys(all_raw_serials))[:60] if all_raw_serials else "")
 
@@ -575,11 +620,23 @@ async def _run_card_ocr_async(crop_pil: Image.Image) -> dict[str, Any]:
         "localPart": best_parsed["localPart"],
         "promoSetHint": best_parsed["promoSetHint"],
         "setTotal": best_parsed["setTotal"],
+        "skippedLowSharpness": False,
     }
 
 
-def run_card_ocr(crop_pil: Image.Image) -> dict[str, Any]:
+def run_card_ocr(crop_pil: Image.Image, is_blurry: bool = False) -> dict[str, Any]:
     """Run targeted zone OCR (Name Strip + Serial Strip) on a canonical ~245x342 card crop."""
+    if is_blurry:
+        return {
+            "rawName": "",
+            "cleanedName": "",
+            "rawSerial": "",
+            "normalizedSerial": "",
+            "localPart": "",
+            "promoSetHint": None,
+            "setTotal": None,
+            "skippedLowSharpness": True,
+        }
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -590,5 +647,5 @@ def run_card_ocr(crop_pil: Image.Image) -> dict[str, Any]:
         from concurrent.futures import ThreadPoolExecutor
 
         with ThreadPoolExecutor(max_workers=1) as ex:
-            return ex.submit(lambda: asyncio.run(_run_card_ocr_async(crop_pil))).result()
-    return asyncio.run(_run_card_ocr_async(crop_pil))
+            return ex.submit(lambda: asyncio.run(_run_card_ocr_async(crop_pil, is_blurry=is_blurry))).result()
+    return asyncio.run(_run_card_ocr_async(crop_pil, is_blurry=is_blurry))

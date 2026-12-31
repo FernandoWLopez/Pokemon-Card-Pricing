@@ -255,8 +255,23 @@ def test_ocr_parser_js_module_when_present():
 
 
 # ---------------------------------------------------------------------------
-# 3. Binary Index Decode Parity & Manifest Sanity
+# 3. Binary Index Decode Parity & V2 Manifest Sanity
 # ---------------------------------------------------------------------------
+
+def _assert_unit_norm_i8_bin(path: Path, count: int, dim: int, qscale: float, label: str):
+    assert path.is_file(), f"Missing binary index file: {path}"
+    raw = gzip.decompress(path.read_bytes())
+    assert len(raw) == count * dim, f"{label} bytes {len(raw)} != {count * dim}"
+    arr_i8 = np.frombuffer(raw, dtype=np.int8).reshape(count, dim)
+    sample_idx = np.linspace(0, count - 1, num=min(500, count), dtype=int)
+    arr_f32 = arr_i8[sample_idx].astype(np.float32) / qscale
+    assert np.isfinite(arr_f32).all(), f"Non-finite values in decoded {label}"
+    norms = np.linalg.norm(arr_f32, axis=1)
+    assert float(np.median(norms)) == pytest.approx(1.0, abs=0.08), f"{label} unexpected median L2 norm: {np.median(norms)}"
+    assert float(norms.min()) > 0.75 and float(norms.max()) < 1.25, (
+        f"{label} L2 norm out of range: min={norms.min():.3f}, max={norms.max():.3f}"
+    )
+
 
 def test_binary_index_manifest_and_decode_parity():
     manifest_path = DATA / "index-manifest.json"
@@ -264,27 +279,32 @@ def test_binary_index_manifest_and_decode_parity():
         pytest.skip("docs/data/index-manifest.json not generated yet")
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    for key in ["version", "modelId", "dim", "count", "quantScale", "phashBytesPerCard", "files"]:
+    for key in ["version", "modelId", "dim", "count", "quantScale", "phashBytesPerCard", "files", "spatialConfig"]:
         assert key in manifest, f"Manifest missing key: {key}"
 
+    assert manifest["version"] == "2.0.0", f"Expected V2 manifest version 2.0.0, got {manifest['version']}"
     count = int(manifest["count"])
     dim = int(manifest["dim"])
+    spatial_dim = int(manifest["spatialConfig"]["dim"])
     qscale = float(manifest["quantScale"])
     phash_bytes = int(manifest["phashBytesPerCard"])
 
-    assert count > 1000, f"Unexpectedly small card index count: {count}"
+    assert count == 22127, f"Expected 22127 indexed cards, got {count}"
     assert dim == 384, f"Expected DINOv2-small dim=384, got {dim}"
+    assert spatial_dim == 366, f"Expected spatial layout dim=366, got {spatial_dim}"
     assert phash_bytes == 28, f"Expected phashBytesPerCard=28, got {phash_bytes}"
 
     meta_path = DATA / "cards-meta.json.gz"
     emb_path = DATA / "embeddings-int8.bin.gz"
+    blur_path = DATA / "embeddings-blur-int8.bin.gz"
+    spatial_path = DATA / "spatial-layout-int8.bin.gz"
     phash_path = DATA / "phash-index.bin.gz"
-    assert meta_path.is_file() and emb_path.is_file() and phash_path.is_file()
+    assert all(p.is_file() for p in (meta_path, emb_path, blur_path, spatial_path, phash_path))
 
-    # Lean disk guardrail: docs/data/ < 15 MB
+    # V2 lean disk guardrail: docs/data/ < 20 MB (actual ~17.79 MB)
     total_data_bytes = sum(p.stat().st_size for p in DATA.rglob("*") if p.is_file())
-    assert total_data_bytes < 15 * 1024 * 1024, (
-        f"docs/data/ exceeds 15 MB guardrail: {total_data_bytes / (1024 * 1024):.2f} MB"
+    assert total_data_bytes < 20 * 1024 * 1024, (
+        f"docs/data/ exceeds V2 20 MB guardrail: {total_data_bytes / (1024 * 1024):.2f} MB"
     )
 
     # Meta tuple contract
@@ -294,18 +314,17 @@ def test_binary_index_manifest_and_decode_parity():
     assert isinstance(sample_row, list) and len(sample_row) == 7, f"Expected 7-element tuple, got {sample_row}"
     assert all(isinstance(meta[i][0], str) and meta[i][0] for i in range(0, count, max(1, count // 50)))
 
-    # Embeddings decode & L2 norm sanity
-    emb_raw = gzip.decompress(emb_path.read_bytes())
-    assert len(emb_raw) == count * dim, f"Embeddings bytes {len(emb_raw)} != {count * dim}"
-    emb_i8 = np.frombuffer(emb_raw, dtype=np.int8).reshape(count, dim)
-    sample_idx = np.linspace(0, count - 1, num=min(500, count), dtype=int)
-    emb_f32 = emb_i8[sample_idx].astype(np.float32) / qscale
-    assert np.isfinite(emb_f32).all(), "Non-finite values in decoded embeddings"
-    norms = np.linalg.norm(emb_f32, axis=1)
-    assert float(np.median(norms)) == pytest.approx(1.0, abs=0.08), f"Unexpected median L2 norm: {np.median(norms)}"
-    assert float(norms.min()) > 0.75 and float(norms.max()) < 1.25, (
-        f"L2 norm out of range: min={norms.min():.3f}, max={norms.max():.3f}"
-    )
+    # Sharp & Blur DINOv2 embeddings decode & L2 norm sanity
+    _assert_unit_norm_i8_bin(emb_path, count, dim, qscale, "embeddings-int8")
+    _assert_unit_norm_i8_bin(blur_path, count, dim, qscale, "embeddings-blur-int8")
+
+    # Spatial layout descriptor decode & non-degenerate variance
+    sp_raw = gzip.decompress(spatial_path.read_bytes())
+    assert len(sp_raw) == count * spatial_dim, f"spatial-layout bytes {len(sp_raw)} != {count * spatial_dim}"
+    sp_arr = np.frombuffer(sp_raw, dtype=np.int8).reshape(count, spatial_dim)
+    sp_sample = sp_arr[::max(1, count // 500)].astype(np.float32) / float(manifest["spatialConfig"]["quantScale"])
+    assert np.isfinite(sp_sample).all(), "Non-finite values in spatial-layout-int8"
+    assert float(sp_sample.std()) > 0.01, f"spatial-layout appears degenerate: std={sp_sample.std()}"
 
     # pHash binary size & non-degenerate byte distribution
     phash_raw = gzip.decompress(phash_path.read_bytes())
@@ -313,6 +332,95 @@ def test_binary_index_manifest_and_decode_parity():
     phash_arr = np.frombuffer(phash_raw, dtype=np.uint8).reshape(count, phash_bytes)
     assert float(phash_arr[:, :16].std()) > 20.0, "dHash bytes appear degenerate/constant"
     assert float(phash_arr[:, 16:].std()) > 15.0, "2x2 RGB color bytes appear degenerate/constant"
+
+
+def test_v2_adapter_weights_binary_integrity():
+    import struct
+
+    adapter_path = DATA / "adapter-weights.bin.gz"
+    assert adapter_path.is_file(), "Missing docs/data/adapter-weights.bin.gz"
+    comp_size = adapter_path.stat().st_size
+    assert comp_size < 1024 * 1024, f"Adapter exceeds 1 MB cap: {comp_size} bytes"
+
+    raw = gzip.decompress(adapter_path.read_bytes())
+    assert len(raw) >= 32
+    magic, ver, in_dim, rank, out_dim, flags, alpha_s, alpha_b = struct.unpack_from("<IIIIIIff", raw, 0)
+    assert magic == 0x41445032, f"Bad adapter magic: {hex(magic)}"
+    assert ver == 1, f"Unexpected adapter version: {ver}"
+    assert (in_dim, rank, out_dim) == (768, 128, 384), f"Unexpected dims: {(in_dim, rank, out_dim)}"
+    assert math.isfinite(alpha_s) and math.isfinite(alpha_b) and alpha_s > 0 and alpha_b > 0
+
+    off = 32
+    def read_mat(rows, cols, name):
+        nonlocal off
+        q = np.frombuffer(raw, dtype=np.int8, count=rows * cols, offset=off).reshape(rows, cols)
+        off += rows * cols
+        sc = np.frombuffer(raw, dtype=np.float32, count=rows, offset=off)
+        off += rows * 4
+        assert np.isfinite(sc).all(), f"Non-finite scales in {name}"
+        w = q.astype(np.float32) * sc[:, None]
+        assert np.isfinite(w).all() and float(np.abs(w).max()) > 0.0, f"Invalid weights in {name}"
+
+    def read_vec(n, name):
+        nonlocal off
+        v = np.frombuffer(raw, dtype=np.float32, count=n, offset=off)
+        off += n * 4
+        assert np.isfinite(v).all(), f"Non-finite bias in {name}"
+
+    read_mat(in_dim, rank, "W1")
+    read_vec(rank, "b1")
+    read_mat(rank, out_dim, "W2s")
+    read_vec(out_dim, "b2s")
+    read_mat(rank, out_dim, "W2b")
+    read_vec(out_dim, "b2b")
+    assert off == len(raw), f"Trailing/missing adapter bytes: parsed {off} vs actual {len(raw)}"
+
+
+def test_v2_currency_defaults_and_blurry_ocr_skip():
+    from PIL import Image
+    from ml.ocr import run_card_ocr
+
+    portfolio_src = (JS / "portfolio.js").read_text(encoding="utf-8")
+    assert "tcgplayerMarket: true" in portfolio_src
+    assert "cardmarketTrendUsd: false" in portfolio_src
+    assert "cardmarketAvg30Usd: false" in portfolio_src
+    assert "tcgplayerLow: false" in portfolio_src
+    assert "tcgplayerMid: false" in portfolio_src
+    assert "${formatted} USD" in portfolio_src
+
+    dummy = Image.new("RGB", (245, 342), (120, 120, 120))
+    ocr_res = run_card_ocr(dummy, is_blurry=True)
+    assert ocr_res.get("skippedLowSharpness") is True
+    assert ocr_res.get("normalizedSerial") == ""
+    assert ocr_res.get("rawName") == ""
+
+
+def test_v2_zero_leakage_and_git_size_cap():
+    held_out = set(json.loads((ROOT / "benchmarks" / "held_out_ids.json").read_text(encoding="utf-8")))
+    assert len(held_out) == 394, f"Expected 394 held-out IDs, got {len(held_out)}"
+    for fname in ("ground_truth.json", "ground_truth_v2.json", "gauntlet_manifest.json"):
+        entries = json.loads((ROOT / "benchmarks" / fname).read_text(encoding="utf-8"))
+        for row in entries:
+            for cid in row.get("card_ids") or []:
+                assert cid not in set() and cid in held_out, f"Test ID {cid} from {fname} missing from held_out_ids.json!"
+
+    trainer_src = (ROOT / "ml" / "train_adapter.py").read_text(encoding="utf-8")
+    assert "all_excluded_ids" in trainer_src and "held_out_ids" in trainer_src
+    assert "is_held_out_test_card" in trainer_src
+
+    # Working-tree tracked estimate < 25 MB (decimal)
+    ignored = (".git", "ml/.cache", "benchmarks/raw_photos", "benchmarks/stress_images", "tmp", "tests/screenshots", ".pytest_cache")
+    wt_bytes = 0
+    for p in ROOT.rglob("*"):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(ROOT).as_posix()
+        if any(rel == ip or rel.startswith(ip + "/") for ip in ignored):
+            continue
+        if p.suffix in {".onnx", ".pyc", ".pyo", ".tmp", ".log"} or "__pycache__" in p.parts:
+            continue
+        wt_bytes += p.stat().st_size
+    assert wt_bytes < 25 * 1024 * 1024, f"Estimated git-tracked repo exceeds 25 MB: {wt_bytes / (1024 * 1024):.2f} MiB"
 
 
 # ---------------------------------------------------------------------------

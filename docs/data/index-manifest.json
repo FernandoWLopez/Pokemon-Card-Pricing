@@ -1,21 +1,89 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "modelId": "onnx-community/dinov2-small",
   "onnxVariant": "onnx/model_quantized.onnx",
   "dim": 384,
+  "patchTokenStart": 1,
   "count": 22127,
-  "createdAt": "2026-12-30T21:16:07Z",
+  "createdAt": "2026-12-30T23:50:00Z",
   "quantization": "int8_unit_norm_127",
   "quantScale": 127.0,
   "phashBytesPerCard": 28,
+  "blurRecipe": {
+    "views": [
+      {
+        "name": "webcam_84x117_blur_r3.2",
+        "canonicalSize": [
+          245,
+          342
+        ],
+        "downsampleSize": [
+          84,
+          117
+        ],
+        "downsampleResample": "bilinear",
+        "upsampleResample": "bilinear",
+        "gaussianBlurRadius": 3.2
+      }
+    ],
+    "clsTokenIndex": 0,
+    "patchTokenStart": 1,
+    "patchMeanAlpha": 0.6,
+    "prototypeFormula": "L2Norm(L2Norm(CLS_blur) + patchMeanAlpha * L2Norm(PatchMean_blur))",
+    "queryFormula": "L2Norm(L2Norm(CLS_query) + patchMeanAlpha * L2Norm(PatchMean_query))",
+    "quantization": "int8_unit_norm_127",
+    "quantScale": 127.0
+  },
+  "spatialConfig": {
+    "dim": 366,
+    "canonicalSize": [
+      245,
+      342
+    ],
+    "fullGrid": [
+      8,
+      12
+    ],
+    "useArtBox": true,
+    "artGrid": [
+      6,
+      4
+    ],
+    "artBox": [
+      0.08,
+      0.12,
+      0.92,
+      0.52
+    ],
+    "artWeight": 0.85,
+    "normMode": "per_channel_chroma",
+    "chromaWeight": 0.35,
+    "eps": 0.001,
+    "resample": "box",
+    "quantMode": "fixed",
+    "quantScale": 127.0,
+    "layoutOrder": "row_major_hwc_rgb"
+  },
+  "quantParity": {
+    "sharpSelfCosMean": 0.999012,
+    "sharpSelfCosMin": 0.998832,
+    "blurSelfCosMean": 0.999012,
+    "blurSelfCosMin": 0.998833,
+    "spatialSelfCosMean": 0.999058,
+    "spatialSelfCosMin": 0.998866
+  },
   "files": {
     "meta": "data/cards-meta.json.gz",
     "embeddings": "data/embeddings-int8.bin.gz",
+    "embeddingsBlur": "data/embeddings-blur-int8.bin.gz",
+    "spatialLayout": "data/spatial-layout-int8.bin.gz",
     "phash": "data/phash-index.bin.gz"
   },
   "sizesBytes": {
-    "meta": 299558,
-    "embeddings": 5641622,
-    "phash": 582103
+    "meta": 299565,
+    "embeddings": 5641505,
+    "embeddingsBlur": 5637807,
+    "spatialLayout": 5058158,
+    "phash": 582110
   }
 }

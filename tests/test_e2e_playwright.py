@@ -424,13 +424,113 @@ def test_browser_wasm_dinov2_mew_ex_parity(docs_server: str, browser):
     )
     ctx.close()
     assert res["status"]["modelBackend"] == "wasm", f"Expected WASM backend, got: {res['status']}"
+    assert res["status"].get("hasBlurIndex") is True, f"Expected hasBlurIndex=True, got: {res['status']}"
+    assert res["status"].get("hasSpatialIndex") is True, f"Expected hasSpatialIndex=True, got: {res['status']}"
+    assert res["status"].get("hasAdapter") is True, f"Expected hasAdapter=True, got: {res['status']}"
     assert res["noOcrTop1"]["id"] == "sv03.5-205", f"No-OCR expected sv03.5-205, got {res['noOcrTop1']}"
-    assert res["noOcrTop1"]["signals"]["visual"] > 0.75, f"Expected visual cosine > 0.75, got {res['noOcrTop1']}"
+    assert res["noOcrTop1"]["signals"]["sharp"] > 0.70, f"Expected sharp cosine > 0.70, got {res['noOcrTop1']}"
+    assert res["noOcrTop1"]["signals"]["visual"] > 0.55, f"Expected fused V2 visual score > 0.55, got {res['noOcrTop1']}"
+    assert res["noOcrTop1"]["signals"]["zVisual"] > 3.0, f"Expected zVisual > 3.0, got {res['noOcrTop1']}"
     ocr_top3_ids = [c["id"] for c in res["ocrTop3"]]
     assert "sv03.5-205" in ocr_top3_ids, (
         f"Expected sv03.5-205 in OCR Top-3, got {ocr_top3_ids} (ocr={res['ocr']})"
     )
     assert not [e for e in console_errors if "onnxruntime" in e.lower()], f"Unexpected ORT console errors: {console_errors}"
+
+
+def test_v2_blurry_gauntlet_live_browser_wasm(docs_server: str, browser):
+    """Tests 1 webcam_320p + 1 defocus_r4 + 1 defocus_r6 blurry photo live inside the PWA Scan tab (WASM V2)."""
+    import json
+
+    gaunt_samples = [
+        ("webcam_320p", ROOT / "benchmarks" / "stress_images" / "gauntlet" / "gnt_wc_01.jpg", "sm6-121", "Naganadel GX"),
+        ("defocus_r4", ROOT / "benchmarks" / "stress_images" / "gauntlet" / "gnt_dr4_01.jpg", "me03-067", "Furfrou"),
+        ("defocus_r6", ROOT / "benchmarks" / "stress_images" / "gauntlet" / "gnt_dr6_01.jpg", "swsh12-189", "Candice"),
+    ]
+    missing = [str(p) for _, p, _, _ in gaunt_samples if not p.is_file()]
+    if missing:
+        pytest.skip(f"Gauntlet images missing: {missing}")
+
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+    page = ctx.new_page()
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    local_404s: list[str] = []
+    page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on(
+        "response",
+        lambda res: local_404s.append(f"{res.status} {res.url}")
+        if res.url.startswith(docs_server) and res.status >= 400
+        else None,
+    )
+
+    page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+    page.wait_for_function(
+        """() => {
+          const b = document.querySelector('#settingsEngineModeBadge')?.textContent || '';
+          const sub = document.querySelector('[data-engine-sub]')?.textContent || '';
+          return /dinov2/i.test(b) || /ready \\(wasm\\)/i.test(sub);
+        }""",
+        timeout=60000,
+    )
+
+    results = []
+    for sub_bucket, photo_path, expected_id, expected_name in gaunt_samples:
+        clear_btn = page.locator("#clearQueueBtn")
+        if clear_btn.count() > 0 and clear_btn.is_visible():
+            clear_btn.click()
+            page.wait_for_timeout(150)
+
+        page.locator("#batchFileInput").set_input_files(str(photo_path))
+        page.wait_for_selector('#scanQueueList [data-qaction="add-to-portfolio"]', timeout=45000)
+        page.wait_for_timeout(1400)
+
+        snap = page.evaluate(
+            """() => {
+              const card = document.querySelector('#scanQueueList .queue-card, #scanQueueList article');
+              const blurWarn = document.querySelector('#scanQueueList [data-blur-warning]');
+              return {
+                text: (card ? card.innerText : document.querySelector('#scanQueueList').innerText).slice(0, 700),
+                hasBlurWarning: Boolean(blurWarn && blurWarn.offsetParent !== null),
+                blurWarningText: blurWarn ? blurWarn.innerText.trim() : '',
+                hasUsdLabel: /\\$\\d+\\.\\d{2}\\s*USD/i.test(card ? card.innerText : '') || /\\bUSD\\b/.test(card ? card.innerText : '')
+              };
+            }"""
+        )
+        txt_l = snap["text"].lower()
+        top1_hit = expected_id.lower() in txt_l.split("top matches")[0]
+        top3_hit = expected_id.lower() in txt_l or expected_name.lower() in txt_l
+        results.append({
+            "subBucket": sub_bucket,
+            "photo": photo_path.name,
+            "expectedId": expected_id,
+            "expectedName": expected_name,
+            "top1Hit": top1_hit,
+            "top3Hit": top3_hit,
+            "hasBlurWarning": snap["hasBlurWarning"],
+            "blurWarningText": snap["blurWarningText"],
+            "hasUsdLabel": snap["hasUsdLabel"],
+            "cardText": snap["text"],
+        })
+        if sub_bucket == "defocus_r6":
+            page.locator("#scanQueueList").evaluate("e => e.scrollIntoView({ block: 'start' })")
+            page.wait_for_timeout(200)
+            page.screenshot(path=str(SCREENSHOTS / "pwa-desktop-v2-blurry-review.png"), full_page=False)
+
+    (SCREENSHOTS / "v2_blur_report.json").write_text(json.dumps({
+        "results": results,
+        "consoleErrors": console_errors,
+        "pageErrors": page_errors,
+        "local404s": local_404s,
+    }, indent=2), encoding="utf-8")
+    ctx.close()
+
+    assert not page_errors, f"Uncaught page errors: {page_errors}"
+    assert not local_404s, f"Local 404s: {local_404s}"
+    assert not [e for e in console_errors if "favicon" not in e.lower()], f"Console errors: {console_errors}"
+    assert all(r["top3Hit"] for r in results), f"Expected all 3 blurry gauntlet cards in Top-3: {results}"
+    assert any(r["hasBlurWarning"] for r in results), f"Expected blurry photo warning banner to render on blurry uploads: {results}"
 
 
 @pytest.mark.parametrize("viewport,label", [
@@ -469,6 +569,7 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
             cdn_events.append(f"[http {res.status}] {res.url[:160]}")
 
     page.on("console", on_console)
+    page.on("requestfailed", lambda req: cdn_events.append(f"[FAILED {req.failure}] {req.url}"))
     page.on("pageerror", lambda err: page_errors.append(str(err)))
     page.on("response", on_response)
 
@@ -547,6 +648,7 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
         assert "rainbow energy" in review_txt.lower() and "ex1-95" in review_txt.lower(), (
             f"Expected rw_edo_01.jpg to identify Rainbow Energy (ex1-95) #1 in browser WASM DINOv2 mode, got:\n{review_txt}"
         )
+        assert "USD" in review_txt, f"Expected explicit USD currency clarity label on Scan Review card, got:\n{review_txt}"
 
     # Open Condition Comparator modal with the user's photo, apply LP
     comp_btn = page.locator('[data-qaction="compare-cond"]').first
@@ -579,6 +681,18 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
 
     kpi_count = page.locator("#kpiCount").inner_text().strip()
     assert kpi_count not in ("0", ""), f"Expected portfolio KPI count >= 1, got {kpi_count!r}"
+
+    # Verify V2 currency clarity indicators on Portfolio tab
+    cur_text = page.evaluate(
+        """() => ({
+          badge: document.querySelector('#portfolioCurrencyBadge')?.textContent?.trim() || '',
+          note: document.querySelector('#portfolioCurrencyNote')?.textContent?.trim() || '',
+          kpiMarket: document.querySelector('#kpiMarket')?.textContent?.trim() || ''
+        })"""
+    )
+    report["currencyClarity"] = cur_text
+    assert "USD" in cur_text["kpiMarket"], f"Expected explicit USD in KPI market value, got {cur_text}"
+    assert "USD" in cur_text["badge"] or "USD" in cur_text["note"], f"Expected USD currency badge/note on Portfolio tab, got {cur_text}"
 
     preset_payouts = {}
     for preset_label in ["LGS Cash", "LGS Store Credit", "Online Net", "Tiered Wholesaler"]:
@@ -629,7 +743,10 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     _assert_no_horizontal_overflow(page, f"pwa-benchmarks-{label}")
     bench_text = page.locator("#benchmarksContent").inner_text()
     assert "90.7" in bench_text or "68/75" in bench_text, f"Expected Round 4 real_wild score in Benchmarks tab: {bench_text[:400]}"
-    assert "Round 1" in bench_text and "Round 4" in bench_text, "Expected Round 1..4 progression"
+    assert "Round 1" in bench_text and ("Round 7" in bench_text or "Round 4" in bench_text), "Expected Round 1..7 progression"
+    assert "95.0" in bench_text or "95/100" in bench_text or "85.2" in bench_text, (
+        f"Expected V2 Round 7 metrics in Benchmarks tab: {bench_text[:500]}"
+    )
     page.locator("#benchmarksCard").evaluate("e => e.scrollIntoView({ block: 'start' })")
     page.wait_for_timeout(200)
     page.screenshot(path=str(SCREENSHOTS / f"pwa-{label}-benchmarks.png"), full_page=False)

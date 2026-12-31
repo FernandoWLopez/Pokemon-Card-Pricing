@@ -5,7 +5,7 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v1';
+const CACHE_NAME = 'pokevault-static-v2';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -19,6 +19,11 @@ const CORE_ASSETS = [
   './js/portfolio.js',
   './js/storage.js',
   './js/deep-links.js',
+  './js/condition-guide.js',
+  './js/image-enhance.js',
+  './js/quad-detector.js',
+  './js/ocr-parser.js',
+  './js/scanner-engine.js',
 ];
 
 self.addEventListener('install', (event) => {

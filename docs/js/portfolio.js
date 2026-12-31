@@ -5,19 +5,20 @@
 export const CONDITION_ORDER = ['NM', 'LP', 'MP', 'HP', 'DMG'];
 
 export const PLATFORM_DEFINITIONS = [
-  { key: 'tcgplayerMarket', label: 'TCGplayer Market', shortLabel: 'TCG Mkt', group: 'TCGplayer' },
-  { key: 'tcgplayerLow', label: 'TCGplayer Low', shortLabel: 'TCG Low', group: 'TCGplayer' },
-  { key: 'tcgplayerMid', label: 'TCGplayer Mid', shortLabel: 'TCG Mid', group: 'TCGplayer' },
-  { key: 'cardmarketTrendUsd', label: 'Cardmarket Trend (USD)', shortLabel: 'CM Trend', group: 'Cardmarket' },
-  { key: 'cardmarketAvg30Usd', label: 'Cardmarket 30d Avg (USD)', shortLabel: 'CM 30d', group: 'Cardmarket' },
+  { key: 'tcgplayerMarket', label: 'TCGplayer Market (USD)', shortLabel: 'TCG Mkt (USD)', group: 'TCGplayer', currency: 'USD' },
+  { key: 'tcgplayerLow', label: 'TCGplayer Low (USD)', shortLabel: 'TCG Low (USD)', group: 'TCGplayer', currency: 'USD' },
+  { key: 'tcgplayerMid', label: 'TCGplayer Mid (USD)', shortLabel: 'TCG Mid (USD)', group: 'TCGplayer', currency: 'USD' },
+  { key: 'cardmarketTrendUsd', label: 'Cardmarket Trend (EUR→USD)', shortLabel: 'CM Trend (EUR→USD)', group: 'Cardmarket', currency: 'EUR→USD' },
+  { key: 'cardmarketAvg30Usd', label: 'Cardmarket 30d Avg (EUR→USD)', shortLabel: 'CM 30d (EUR→USD)', group: 'Cardmarket', currency: 'EUR→USD' },
 ];
 
 export const DEFAULT_SETTINGS = {
+  settingsVersion: 2,
   activePlatforms: {
     tcgplayerMarket: true,
     tcgplayerLow: false,
     tcgplayerMid: false,
-    cardmarketTrendUsd: true,
+    cardmarketTrendUsd: false,
     cardmarketAvg30Usd: false,
   },
   basisMode: 'blendedAvg', // 'blendedAvg' | 'blendedMedian' | 'rangeMin' | 'rangeMax'
@@ -69,12 +70,24 @@ export const DEFAULT_SETTINGS = {
 
 export function formatUsd(amount) {
   if (amount == null || !Number.isFinite(amount)) return '—';
-  return new Intl.NumberFormat('en-US', {
+  const formatted = new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount);
+  return `${formatted} USD`;
+}
+
+export function formatEur(amount) {
+  if (amount == null || !Number.isFinite(amount)) return '—';
+  const formatted = new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+  return `${formatted} EUR`;
 }
 
 export function getFinishMetrics(pricingBundle, finish) {
@@ -96,6 +109,7 @@ export function computePlatformStats(finishMetrics, settings = DEFAULT_SETTINGS)
   if (!finishMetrics) {
     return {
       values: [],
+      usedPlatforms: [],
       blendedAvg: null,
       blendedMedian: null,
       rangeMin: null,
@@ -106,10 +120,14 @@ export function computePlatformStats(finishMetrics, settings = DEFAULT_SETTINGS)
   }
 
   let values = [];
+  let usedPlatforms = [];
   for (const def of PLATFORM_DEFINITIONS) {
     if (activePlatforms[def.key]) {
       const v = finishMetrics[def.key];
-      if (Number.isFinite(v) && v > 0) values.push(v);
+      if (Number.isFinite(v) && v > 0) {
+        values.push(v);
+        usedPlatforms.push(def.key);
+      }
     }
   }
 
@@ -117,7 +135,10 @@ export function computePlatformStats(finishMetrics, settings = DEFAULT_SETTINGS)
   if (values.length === 0) {
     for (const def of PLATFORM_DEFINITIONS) {
       const v = finishMetrics[def.key];
-      if (Number.isFinite(v) && v > 0) values.push(v);
+      if (Number.isFinite(v) && v > 0) {
+        values.push(v);
+        usedPlatforms.push(def.key);
+      }
     }
     if (values.length > 0) usedFallbackPlatform = true;
   }
@@ -125,6 +146,7 @@ export function computePlatformStats(finishMetrics, settings = DEFAULT_SETTINGS)
   if (values.length === 0) {
     return {
       values: [],
+      usedPlatforms: [],
       blendedAvg: null,
       blendedMedian: null,
       rangeMin: null,
@@ -150,6 +172,7 @@ export function computePlatformStats(finishMetrics, settings = DEFAULT_SETTINGS)
 
   return {
     values: sorted,
+    usedPlatforms,
     blendedAvg,
     blendedMedian,
     rangeMin,
@@ -245,11 +268,17 @@ export function valuateItem(item, settings = DEFAULT_SETTINGS) {
     rangeMin: stats.rangeMin,
     rangeMax: stats.rangeMax,
     usedFallbackPlatform: stats.usedFallbackPlatform,
+    usedPlatforms: stats.usedPlatforms,
     usedJustTcgCondition: hasJustTcg,
     spreadWarning: Boolean(finishMetrics?.spreadWarning),
     spreadRatio: finishMetrics?.spreadRatio ?? null,
     tcgplayerMarket: finishMetrics?.tcgplayerMarket ?? null,
+    tcgplayerLow: finishMetrics?.tcgplayerLow ?? null,
+    tcgplayerMid: finishMetrics?.tcgplayerMid ?? null,
     cardmarketTrendUsd: finishMetrics?.cardmarketTrendUsd ?? null,
+    cardmarketTrendEur: finishMetrics?.cardmarketTrendEur ?? null,
+    cardmarketAvg30Eur: finishMetrics?.cardmarketAvg30Eur ?? null,
+    eurToUsd: item?.pricing?.eurToUsd ?? null,
     sources: item?.pricing?.sources || { tcgplayer: 'none', cardmarket: 'none', justtcg: 'off' },
   };
 }

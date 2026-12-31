@@ -1,0 +1,4014 @@
+{
+  "round": 4,
+  "label": "V1 Baseline on V2 Gauntlet",
+  "mode": "full",
+  "bucketFilter": "webcam_blur_gauntlet",
+  "changes": "V1 Round 4 baseline evaluated unmodified on the 100-case V2 webcam_blur_gauntlet",
+  "createdAt": "2026-12-30T23:13:31Z",
+  "groundTruthPath": "benchmarks/ground_truth_v2.json",
+  "mergeStats": {
+    "sources": {
+      "v1_ground_truth": {
+        "present": true,
+        "loaded": 144,
+        "kept": 144
+      },
+      "wild_sources_manifest_v2": {
+        "present": false,
+        "loaded": 0,
+        "kept": 0
+      },
+      "gauntlet_manifest": {
+        "present": true,
+        "loaded": 100,
+        "kept": 100
+      }
+    },
+    "duplicatesDroppedBySha": 0,
+    "duplicatesDroppedById": 0,
+    "missingFiles": 5,
+    "totalMerged": 244,
+    "activeMerged": 239,
+    "excludedMerged": 5
+  },
+  "sharpnessThresholdNorm480": 120.0,
+  "blurryHardTags": [
+    "blurry",
+    "dark",
+    "defocus",
+    "low_res",
+    "motion_blur",
+    "out_of_focus",
+    "webcam"
+  ],
+  "ringAlignedParamSupported": false,
+  "real_wild_all": {},
+  "real_wild_sharp": {},
+  "real_wild_blurry_hard": {},
+  "webcam_blur_gauntlet": {
+    "total": 100,
+    "top1": 64,
+    "top3": 74,
+    "top5": 78,
+    "top1Rate": 0.64,
+    "top3Rate": 0.74,
+    "top5Rate": 0.78,
+    "serialExact": 64,
+    "serialExactRate": 0.64,
+    "ocrSerialExact": 0,
+    "ocrSerialExactRate": 0.0,
+    "warningCount": 74,
+    "warningRecall": 0.74,
+    "medianLatencyMs": 1584.9,
+    "p95LatencyMs": 2106.5,
+    "medianSharpnessNorm480": 20.8,
+    "failureCategories": {
+      "wrong_artwork": 22,
+      "ocr_miss": 14
+    },
+    "byTag": {
+      "blurry": {
+        "total": 100,
+        "top1": 64,
+        "top3": 74,
+        "top5": 78,
+        "top1Rate": 0.64,
+        "top3Rate": 0.74
+      },
+      "clipped": {
+        "total": 10,
+        "top1": 5,
+        "top3": 6,
+        "top5": 6,
+        "top1Rate": 0.5,
+        "top3Rate": 0.6
+      },
+      "cluttered_bg": {
+        "total": 5,
+        "top1": 2,
+        "top3": 3,
+        "top5": 3,
+        "top1Rate": 0.4,
+        "top3Rate": 0.6
+      },
+      "dark": {
+        "total": 10,
+        "top1": 5,
+        "top3": 6,
+        "top5": 6,
+        "top1Rate": 0.5,
+        "top3Rate": 0.6
+      },
+      "defocus_r4": {
+        "total": 20,
+        "top1": 11,
+        "top3": 14,
+        "top5": 17,
+        "top1Rate": 0.55,
+        "top3Rate": 0.7
+      },
+      "defocus_r6": {
+        "total": 15,
+        "top1": 8,
+        "top3": 9,
+        "top5": 9,
+        "top1Rate": 0.5333,
+        "top3Rate": 0.6
+      },
+      "glare": {
+        "total": 10,
+        "top1": 5,
+        "top3": 6,
+        "top5": 6,
+        "top1Rate": 0.5,
+        "top3Rate": 0.6
+      },
+      "hand_held": {
+        "total": 10,
+        "top1": 5,
+        "top3": 6,
+        "top5": 6,
+        "top1Rate": 0.5,
+        "top3Rate": 0.6
+      },
+      "look_alike": {
+        "total": 15,
+        "top1": 14,
+        "top3": 15,
+        "top5": 15,
+        "top1Rate": 0.9333,
+        "top3Rate": 1.0
+      },
+      "low_res": {
+        "total": 25,
+        "top1": 16,
+        "top3": 17,
+        "top5": 17,
+        "top1Rate": 0.64,
+        "top3Rate": 0.68
+      },
+      "motion_blur": {
+        "total": 15,
+        "top1": 10,
+        "top3": 13,
+        "top5": 14,
+        "top1Rate": 0.6667,
+        "top3Rate": 0.8667
+      },
+      "promo_or_reprint": {
+        "total": 15,
+        "top1": 14,
+        "top3": 15,
+        "top5": 15,
+        "top1Rate": 0.9333,
+        "top3Rate": 1.0
+      },
+      "ring_aligned": {
+        "total": 21,
+        "top1": 17,
+        "top3": 17,
+        "top5": 17,
+        "top1Rate": 0.8095,
+        "top3Rate": 0.8095
+      },
+      "sleeved": {
+        "total": 41,
+        "top1": 27,
+        "top3": 29,
+        "top5": 29,
+        "top1Rate": 0.6585,
+        "top3Rate": 0.7073
+      },
+      "tilted": {
+        "total": 30,
+        "top1": 18,
+        "top3": 22,
+        "top5": 23,
+        "top1Rate": 0.6,
+        "top3Rate": 0.7333
+      },
+      "warm_light": {
+        "total": 25,
+        "top1": 20,
+        "top3": 21,
+        "top5": 21,
+        "top1Rate": 0.8,
+        "top3Rate": 0.84
+      },
+      "webcam": {
+        "total": 25,
+        "top1": 16,
+        "top3": 17,
+        "top5": 17,
+        "top1Rate": 0.64,
+        "top3Rate": 0.68
+      }
+    },
+    "bySubBucket": {
+      "webcam_320p": {
+        "total": 25,
+        "top1": 16,
+        "top3": 17,
+        "top5": 17,
+        "top1Rate": 0.64,
+        "top3Rate": 0.68,
+        "top5Rate": 0.68,
+        "serialExact": 16,
+        "serialExactRate": 0.64,
+        "ocrSerialExact": 0,
+        "ocrSerialExactRate": 0.0,
+        "warningCount": 23,
+        "warningRecall": 0.92,
+        "medianLatencyMs": 1365.03,
+        "p95LatencyMs": 1932.61,
+        "medianSharpnessNorm480": 22.78,
+        "failureCategories": {
+          "wrong_artwork": 8,
+          "ocr_miss": 1
+        },
+        "byTag": {
+          "blurry": {
+            "total": 25,
+            "top1": 16,
+            "top3": 17,
+            "top5": 17,
+            "top1Rate": 0.64,
+            "top3Rate": 0.68
+          },
+          "low_res": {
+            "total": 25,
+            "top1": 16,
+            "top3": 17,
+            "top5": 17,
+            "top1Rate": 0.64,
+            "top3Rate": 0.68
+          },
+          "ring_aligned": {
+            "total": 10,
+            "top1": 8,
+            "top3": 8,
+            "top5": 8,
+            "top1Rate": 0.8,
+            "top3Rate": 0.8
+          },
+          "sleeved": {
+            "total": 25,
+            "top1": 16,
+            "top3": 17,
+            "top5": 17,
+            "top1Rate": 0.64,
+            "top3Rate": 0.68
+          },
+          "tilted": {
+            "total": 15,
+            "top1": 8,
+            "top3": 9,
+            "top5": 9,
+            "top1Rate": 0.5333,
+            "top3Rate": 0.6
+          },
+          "warm_light": {
+            "total": 10,
+            "top1": 6,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.6,
+            "top3Rate": 0.6
+          },
+          "webcam": {
+            "total": 25,
+            "top1": 16,
+            "top3": 17,
+            "top5": 17,
+            "top1Rate": 0.64,
+            "top3Rate": 0.68
+          }
+        },
+        "byRingAligned": {
+          "true": {
+            "total": 10,
+            "top1": 8,
+            "top3": 8,
+            "top5": 8,
+            "top1Rate": 0.8,
+            "top3Rate": 0.8,
+            "top5Rate": 0.8,
+            "serialExact": 8,
+            "serialExactRate": 0.8,
+            "ocrSerialExact": 0,
+            "ocrSerialExactRate": 0.0,
+            "warningCount": 9,
+            "warningRecall": 0.9,
+            "medianLatencyMs": 1629.68,
+            "p95LatencyMs": 2151.46,
+            "medianSharpnessNorm480": 21.56,
+            "failureCategories": {
+              "wrong_artwork": 2
+            },
+            "byTag": {
+              "blurry": {
+                "total": 10,
+                "top1": 8,
+                "top3": 8,
+                "top5": 8,
+                "top1Rate": 0.8,
+                "top3Rate": 0.8
+              },
+              "low_res": {
+                "total": 10,
+                "top1": 8,
+                "top3": 8,
+                "top5": 8,
+                "top1Rate": 0.8,
+                "top3Rate": 0.8
+              },
+              "ring_aligned": {
+                "total": 10,
+                "top1": 8,
+                "top3": 8,
+                "top5": 8,
+                "top1Rate": 0.8,
+                "top3Rate": 0.8
+              },
+              "sleeved": {
+                "total": 10,
+                "top1": 8,
+                "top3": 8,
+                "top5": 8,
+                "top1Rate": 0.8,
+                "top3Rate": 0.8
+              },
+              "warm_light": {
+                "total": 5,
+                "top1": 3,
+                "top3": 3,
+                "top5": 3,
+                "top1Rate": 0.6,
+                "top3Rate": 0.6
+              },
+              "webcam": {
+                "total": 10,
+                "top1": 8,
+                "top3": 8,
+                "top5": 8,
+                "top1Rate": 0.8,
+                "top3Rate": 0.8
+              }
+            }
+          },
+          "false": {
+            "total": 15,
+            "top1": 8,
+            "top3": 9,
+            "top5": 9,
+            "top1Rate": 0.5333,
+            "top3Rate": 0.6,
+            "top5Rate": 0.6,
+            "serialExact": 8,
+            "serialExactRate": 0.5333,
+            "ocrSerialExact": 0,
+            "ocrSerialExactRate": 0.0,
+            "warningCount": 14,
+            "warningRecall": 0.9333,
+            "medianLatencyMs": 1205.08,
+            "p95LatencyMs": 1378.29,
+            "medianSharpnessNorm480": 24.18,
+            "failureCategories": {
+              "wrong_artwork": 6,
+              "ocr_miss": 1
+            },
+            "byTag": {
+              "blurry": {
+                "total": 15,
+                "top1": 8,
+                "top3": 9,
+                "top5": 9,
+                "top1Rate": 0.5333,
+                "top3Rate": 0.6
+              },
+              "low_res": {
+                "total": 15,
+                "top1": 8,
+                "top3": 9,
+                "top5": 9,
+                "top1Rate": 0.5333,
+                "top3Rate": 0.6
+              },
+              "sleeved": {
+                "total": 15,
+                "top1": 8,
+                "top3": 9,
+                "top5": 9,
+                "top1Rate": 0.5333,
+                "top3Rate": 0.6
+              },
+              "tilted": {
+                "total": 15,
+                "top1": 8,
+                "top3": 9,
+                "top5": 9,
+                "top1Rate": 0.5333,
+                "top3Rate": 0.6
+              },
+              "warm_light": {
+                "total": 5,
+                "top1": 3,
+                "top3": 3,
+                "top5": 3,
+                "top1Rate": 0.6,
+                "top3Rate": 0.6
+              },
+              "webcam": {
+                "total": 15,
+                "top1": 8,
+                "top3": 9,
+                "top5": 9,
+                "top1Rate": 0.5333,
+                "top3Rate": 0.6
+              }
+            }
+          }
+        }
+      },
+      "defocus_r4": {
+        "total": 20,
+        "top1": 11,
+        "top3": 14,
+        "top5": 17,
+        "top1Rate": 0.55,
+        "top3Rate": 0.7,
+        "top5Rate": 0.85,
+        "serialExact": 11,
+        "serialExactRate": 0.55,
+        "ocrSerialExact": 0,
+        "ocrSerialExactRate": 0.0,
+        "warningCount": 12,
+        "warningRecall": 0.6,
+        "medianLatencyMs": 1619.3,
+        "p95LatencyMs": 2246.39,
+        "medianSharpnessNorm480": 5.49,
+        "failureCategories": {
+          "wrong_artwork": 3,
+          "ocr_miss": 6
+        },
+        "byTag": {
+          "blurry": {
+            "total": 20,
+            "top1": 11,
+            "top3": 14,
+            "top5": 17,
+            "top1Rate": 0.55,
+            "top3Rate": 0.7
+          },
+          "cluttered_bg": {
+            "total": 3,
+            "top1": 1,
+            "top3": 2,
+            "top5": 2,
+            "top1Rate": 0.3333,
+            "top3Rate": 0.6667
+          },
+          "defocus_r4": {
+            "total": 20,
+            "top1": 11,
+            "top3": 14,
+            "top5": 17,
+            "top1Rate": 0.55,
+            "top3Rate": 0.7
+          },
+          "ring_aligned": {
+            "total": 6,
+            "top1": 6,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 1.0,
+            "top3Rate": 1.0
+          }
+        }
+      },
+      "defocus_r6": {
+        "total": 15,
+        "top1": 8,
+        "top3": 9,
+        "top5": 9,
+        "top1Rate": 0.5333,
+        "top3Rate": 0.6,
+        "top5Rate": 0.6,
+        "serialExact": 8,
+        "serialExactRate": 0.5333,
+        "ocrSerialExact": 0,
+        "ocrSerialExactRate": 0.0,
+        "warningCount": 11,
+        "warningRecall": 0.7333,
+        "medianLatencyMs": 1709.39,
+        "p95LatencyMs": 2160.13,
+        "medianSharpnessNorm480": 3.77,
+        "failureCategories": {
+          "wrong_artwork": 6,
+          "ocr_miss": 1
+        },
+        "byTag": {
+          "blurry": {
+            "total": 15,
+            "top1": 8,
+            "top3": 9,
+            "top5": 9,
+            "top1Rate": 0.5333,
+            "top3Rate": 0.6
+          },
+          "cluttered_bg": {
+            "total": 2,
+            "top1": 1,
+            "top3": 1,
+            "top5": 1,
+            "top1Rate": 0.5,
+            "top3Rate": 0.5
+          },
+          "defocus_r6": {
+            "total": 15,
+            "top1": 8,
+            "top3": 9,
+            "top5": 9,
+            "top1Rate": 0.5333,
+            "top3Rate": 0.6
+          },
+          "ring_aligned": {
+            "total": 5,
+            "top1": 3,
+            "top3": 3,
+            "top5": 3,
+            "top1Rate": 0.6,
+            "top3Rate": 0.6
+          }
+        }
+      },
+      "motion_blur": {
+        "total": 15,
+        "top1": 10,
+        "top3": 13,
+        "top5": 14,
+        "top1Rate": 0.6667,
+        "top3Rate": 0.8667,
+        "top5Rate": 0.9333,
+        "serialExact": 10,
+        "serialExactRate": 0.6667,
+        "ocrSerialExact": 0,
+        "ocrSerialExactRate": 0.0,
+        "warningCount": 9,
+        "warningRecall": 0.6,
+        "medianLatencyMs": 1539.04,
+        "p95LatencyMs": 1879.48,
+        "medianSharpnessNorm480": 113.64,
+        "failureCategories": {
+          "ocr_miss": 4,
+          "wrong_artwork": 1
+        },
+        "byTag": {
+          "blurry": {
+            "total": 15,
+            "top1": 10,
+            "top3": 13,
+            "top5": 14,
+            "top1Rate": 0.6667,
+            "top3Rate": 0.8667
+          },
+          "motion_blur": {
+            "total": 15,
+            "top1": 10,
+            "top3": 13,
+            "top5": 14,
+            "top1Rate": 0.6667,
+            "top3Rate": 0.8667
+          },
+          "tilted": {
+            "total": 15,
+            "top1": 10,
+            "top3": 13,
+            "top5": 14,
+            "top1Rate": 0.6667,
+            "top3Rate": 0.8667
+          }
+        }
+      },
+      "bad_framing_glare": {
+        "total": 10,
+        "top1": 5,
+        "top3": 6,
+        "top5": 6,
+        "top1Rate": 0.5,
+        "top3Rate": 0.6,
+        "top5Rate": 0.6,
+        "serialExact": 5,
+        "serialExactRate": 0.5,
+        "ocrSerialExact": 0,
+        "ocrSerialExactRate": 0.0,
+        "warningCount": 6,
+        "warningRecall": 0.6,
+        "medianLatencyMs": 1963.69,
+        "p95LatencyMs": 2076.32,
+        "medianSharpnessNorm480": 22.57,
+        "failureCategories": {
+          "wrong_artwork": 4,
+          "ocr_miss": 1
+        },
+        "byTag": {
+          "blurry": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          },
+          "clipped": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          },
+          "dark": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          },
+          "glare": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          },
+          "hand_held": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          },
+          "sleeved": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          }
+        }
+      },
+      "look_alike_blur": {
+        "total": 15,
+        "top1": 14,
+        "top3": 15,
+        "top5": 15,
+        "top1Rate": 0.9333,
+        "top3Rate": 1.0,
+        "top5Rate": 1.0,
+        "serialExact": 14,
+        "serialExactRate": 0.9333,
+        "ocrSerialExact": 0,
+        "ocrSerialExactRate": 0.0,
+        "warningCount": 13,
+        "warningRecall": 0.8667,
+        "medianLatencyMs": 1574.56,
+        "p95LatencyMs": 2049.62,
+        "medianSharpnessNorm480": 93.7,
+        "failureCategories": {
+          "ocr_miss": 1
+        },
+        "byTag": {
+          "blurry": {
+            "total": 15,
+            "top1": 14,
+            "top3": 15,
+            "top5": 15,
+            "top1Rate": 0.9333,
+            "top3Rate": 1.0
+          },
+          "look_alike": {
+            "total": 15,
+            "top1": 14,
+            "top3": 15,
+            "top5": 15,
+            "top1Rate": 0.9333,
+            "top3Rate": 1.0
+          },
+          "promo_or_reprint": {
+            "total": 15,
+            "top1": 14,
+            "top3": 15,
+            "top5": 15,
+            "top1Rate": 0.9333,
+            "top3Rate": 1.0
+          },
+          "sleeved": {
+            "total": 6,
+            "top1": 6,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 1.0,
+            "top3Rate": 1.0
+          },
+          "warm_light": {
+            "total": 15,
+            "top1": 14,
+            "top3": 15,
+            "top5": 15,
+            "top1Rate": 0.9333,
+            "top3Rate": 1.0
+          }
+        }
+      }
+    },
+    "byRingAligned": {
+      "true": {
+        "total": 21,
+        "top1": 17,
+        "top3": 17,
+        "top5": 17,
+        "top1Rate": 0.8095,
+        "top3Rate": 0.8095,
+        "top5Rate": 0.8095,
+        "serialExact": 17,
+        "serialExactRate": 0.8095,
+        "ocrSerialExact": 0,
+        "ocrSerialExactRate": 0.0,
+        "warningCount": 15,
+        "warningRecall": 0.7143,
+        "medianLatencyMs": 1800.02,
+        "p95LatencyMs": 2310.62,
+        "medianSharpnessNorm480": 5.33,
+        "failureCategories": {
+          "wrong_artwork": 4
+        },
+        "byTag": {
+          "blurry": {
+            "total": 21,
+            "top1": 17,
+            "top3": 17,
+            "top5": 17,
+            "top1Rate": 0.8095,
+            "top3Rate": 0.8095
+          },
+          "defocus_r4": {
+            "total": 6,
+            "top1": 6,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 1.0,
+            "top3Rate": 1.0
+          },
+          "defocus_r6": {
+            "total": 5,
+            "top1": 3,
+            "top3": 3,
+            "top5": 3,
+            "top1Rate": 0.6,
+            "top3Rate": 0.6
+          },
+          "low_res": {
+            "total": 10,
+            "top1": 8,
+            "top3": 8,
+            "top5": 8,
+            "top1Rate": 0.8,
+            "top3Rate": 0.8
+          },
+          "ring_aligned": {
+            "total": 21,
+            "top1": 17,
+            "top3": 17,
+            "top5": 17,
+            "top1Rate": 0.8095,
+            "top3Rate": 0.8095
+          },
+          "sleeved": {
+            "total": 10,
+            "top1": 8,
+            "top3": 8,
+            "top5": 8,
+            "top1Rate": 0.8,
+            "top3Rate": 0.8
+          },
+          "warm_light": {
+            "total": 5,
+            "top1": 3,
+            "top3": 3,
+            "top5": 3,
+            "top1Rate": 0.6,
+            "top3Rate": 0.6
+          },
+          "webcam": {
+            "total": 10,
+            "top1": 8,
+            "top3": 8,
+            "top5": 8,
+            "top1Rate": 0.8,
+            "top3Rate": 0.8
+          }
+        }
+      },
+      "false": {
+        "total": 79,
+        "top1": 47,
+        "top3": 57,
+        "top5": 61,
+        "top1Rate": 0.5949,
+        "top3Rate": 0.7215,
+        "top5Rate": 0.7722,
+        "serialExact": 47,
+        "serialExactRate": 0.5949,
+        "ocrSerialExact": 0,
+        "ocrSerialExactRate": 0.0,
+        "warningCount": 59,
+        "warningRecall": 0.7468,
+        "medianLatencyMs": 1539.04,
+        "p95LatencyMs": 2000.39,
+        "medianSharpnessNorm480": 25.1,
+        "failureCategories": {
+          "wrong_artwork": 18,
+          "ocr_miss": 14
+        },
+        "byTag": {
+          "blurry": {
+            "total": 79,
+            "top1": 47,
+            "top3": 57,
+            "top5": 61,
+            "top1Rate": 0.5949,
+            "top3Rate": 0.7215
+          },
+          "clipped": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          },
+          "cluttered_bg": {
+            "total": 5,
+            "top1": 2,
+            "top3": 3,
+            "top5": 3,
+            "top1Rate": 0.4,
+            "top3Rate": 0.6
+          },
+          "dark": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          },
+          "defocus_r4": {
+            "total": 14,
+            "top1": 5,
+            "top3": 8,
+            "top5": 11,
+            "top1Rate": 0.3571,
+            "top3Rate": 0.5714
+          },
+          "defocus_r6": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          },
+          "glare": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          },
+          "hand_held": {
+            "total": 10,
+            "top1": 5,
+            "top3": 6,
+            "top5": 6,
+            "top1Rate": 0.5,
+            "top3Rate": 0.6
+          },
+          "look_alike": {
+            "total": 15,
+            "top1": 14,
+            "top3": 15,
+            "top5": 15,
+            "top1Rate": 0.9333,
+            "top3Rate": 1.0
+          },
+          "low_res": {
+            "total": 15,
+            "top1": 8,
+            "top3": 9,
+            "top5": 9,
+            "top1Rate": 0.5333,
+            "top3Rate": 0.6
+          },
+          "motion_blur": {
+            "total": 15,
+            "top1": 10,
+            "top3": 13,
+            "top5": 14,
+            "top1Rate": 0.6667,
+            "top3Rate": 0.8667
+          },
+          "promo_or_reprint": {
+            "total": 15,
+            "top1": 14,
+            "top3": 15,
+            "top5": 15,
+            "top1Rate": 0.9333,
+            "top3Rate": 1.0
+          },
+          "sleeved": {
+            "total": 31,
+            "top1": 19,
+            "top3": 21,
+            "top5": 21,
+            "top1Rate": 0.6129,
+            "top3Rate": 0.6774
+          },
+          "tilted": {
+            "total": 30,
+            "top1": 18,
+            "top3": 22,
+            "top5": 23,
+            "top1Rate": 0.6,
+            "top3Rate": 0.7333
+          },
+          "warm_light": {
+            "total": 20,
+            "top1": 17,
+            "top3": 18,
+            "top5": 18,
+            "top1Rate": 0.85,
+            "top3Rate": 0.9
+          },
+          "webcam": {
+            "total": 15,
+            "top1": 8,
+            "top3": 9,
+            "top5": 9,
+            "top1Rate": 0.5333,
+            "top3Rate": 0.6
+          }
+        }
+      }
+    }
+  },
+  "look_alike_traps": {
+    "v1_synthetic_look_alike": {},
+    "gauntlet_look_alike_blur": {
+      "total": 15,
+      "top1": 14,
+      "top3": 15,
+      "top5": 15,
+      "top1Rate": 0.9333,
+      "top3Rate": 1.0,
+      "top5Rate": 1.0,
+      "serialExact": 14,
+      "serialExactRate": 0.9333,
+      "ocrSerialExact": 0,
+      "ocrSerialExactRate": 0.0,
+      "warningCount": 13,
+      "warningRecall": 0.8667,
+      "medianLatencyMs": 1574.56,
+      "p95LatencyMs": 2049.62,
+      "medianSharpnessNorm480": 93.7,
+      "failureCategories": {
+        "ocr_miss": 1
+      },
+      "byTag": {
+        "blurry": {
+          "total": 15,
+          "top1": 14,
+          "top3": 15,
+          "top5": 15,
+          "top1Rate": 0.9333,
+          "top3Rate": 1.0
+        },
+        "look_alike": {
+          "total": 15,
+          "top1": 14,
+          "top3": 15,
+          "top5": 15,
+          "top1Rate": 0.9333,
+          "top3Rate": 1.0
+        },
+        "promo_or_reprint": {
+          "total": 15,
+          "top1": 14,
+          "top3": 15,
+          "top5": 15,
+          "top1Rate": 0.9333,
+          "top3Rate": 1.0
+        },
+        "sleeved": {
+          "total": 6,
+          "top1": 6,
+          "top3": 6,
+          "top5": 6,
+          "top1Rate": 1.0,
+          "top3Rate": 1.0
+        },
+        "warm_light": {
+          "total": 15,
+          "top1": 14,
+          "top3": 15,
+          "top5": 15,
+          "top1Rate": 0.9333,
+          "top3Rate": 1.0
+        }
+      }
+    },
+    "combined": {
+      "total": 15,
+      "top1": 14,
+      "top3": 15,
+      "top5": 15,
+      "top1Rate": 0.9333,
+      "top3Rate": 1.0,
+      "top5Rate": 1.0,
+      "serialExact": 14,
+      "serialExactRate": 0.9333,
+      "ocrSerialExact": 0,
+      "ocrSerialExactRate": 0.0,
+      "warningCount": 13,
+      "warningRecall": 0.8667,
+      "medianLatencyMs": 1574.56,
+      "p95LatencyMs": 2049.62,
+      "medianSharpnessNorm480": 93.7,
+      "failureCategories": {
+        "ocr_miss": 1
+      },
+      "byTag": {
+        "blurry": {
+          "total": 15,
+          "top1": 14,
+          "top3": 15,
+          "top5": 15,
+          "top1Rate": 0.9333,
+          "top3Rate": 1.0
+        },
+        "look_alike": {
+          "total": 15,
+          "top1": 14,
+          "top3": 15,
+          "top5": 15,
+          "top1Rate": 0.9333,
+          "top3Rate": 1.0
+        },
+        "promo_or_reprint": {
+          "total": 15,
+          "top1": 14,
+          "top3": 15,
+          "top5": 15,
+          "top1Rate": 0.9333,
+          "top3Rate": 1.0
+        },
+        "sleeved": {
+          "total": 6,
+          "top1": 6,
+          "top3": 6,
+          "top5": 6,
+          "top1Rate": 1.0,
+          "top3Rate": 1.0
+        },
+        "warm_light": {
+          "total": 15,
+          "top1": 14,
+          "top3": 15,
+          "top5": 15,
+          "top1Rate": 0.9333,
+          "top3Rate": 1.0
+        }
+      }
+    }
+  },
+  "multi_card": {
+    "real_wild": {},
+    "synthetic_stress": {}
+  },
+  "synthetic_stress": {},
+  "failures": [
+    {
+      "image_id": "gnt_wc_02",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "webcam_320p",
+      "split": "held_out_test",
+      "ring_aligned": true,
+      "expected": {
+        "id": "sm3-72",
+        "name": "Sawk",
+        "serial": "72/147"
+      },
+      "predicted_top3": [
+        {
+          "id": "me04-057",
+          "name": "Garbodor",
+          "localId": "057",
+          "setId": "me04",
+          "score": 0.5748,
+          "signals": {
+            "visual": 0.55917,
+            "phash": 0.56875,
+            "color": 0.80882,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sv05-083",
+          "name": "Medicham",
+          "localId": "083",
+          "setId": "sv05",
+          "score": 0.5732,
+          "signals": {
+            "visual": 0.55168,
+            "phash": 0.57344,
+            "color": 0.88562,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "neo2-54",
+          "name": "Dunsparce",
+          "localId": "54",
+          "setId": "neo2",
+          "score": 0.5717,
+          "signals": {
+            "visual": 0.56886,
+            "phash": 0.38672,
+            "color": 0.82941,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0016,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Garbodor #057 vs Medicham #083). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 237,
+        "height": 320,
+        "sharpness_native": 53.3,
+        "sharpness_norm480": 11.43,
+        "brightness_mean": 127.62
+      },
+      "tags": [
+        "blurry",
+        "low_res",
+        "ring_aligned",
+        "sleeved",
+        "warm_light",
+        "webcam"
+      ],
+      "latency_ms": 1507.11,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_wc_09",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "webcam_320p",
+      "split": "held_out_test",
+      "ring_aligned": true,
+      "expected": {
+        "id": "xy12-7",
+        "name": "Beedrill",
+        "serial": "7/108"
+      },
+      "predicted_top3": [
+        {
+          "id": "sv10-019",
+          "name": "Team Rocket's Tarountula",
+          "localId": "019",
+          "setId": "sv10",
+          "score": 0.5463,
+          "signals": {
+            "visual": 0.52263,
+            "phash": 0.54922,
+            "color": 0.88562,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "base2-1",
+          "name": "Clefable",
+          "localId": "1",
+          "setId": "base2",
+          "score": 0.5453,
+          "signals": {
+            "visual": 0.5185,
+            "phash": 0.61953,
+            "color": 0.84771,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex1-20",
+          "name": "Sceptile",
+          "localId": "20",
+          "setId": "ex1",
+          "score": 0.5397,
+          "signals": {
+            "visual": 0.51734,
+            "phash": 0.55234,
+            "color": 0.84967,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0009,
+      "look_alike_warning": true,
+      "look_alike_reason": "Team Rocket's Tarountula (Destined Rivals #019) has a visually close reprint/promo (Ascended Heroes #018). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 237,
+        "height": 320,
+        "sharpness_native": 102.07,
+        "sharpness_norm480": 20.34,
+        "brightness_mean": 127.37
+      },
+      "tags": [
+        "blurry",
+        "low_res",
+        "ring_aligned",
+        "sleeved",
+        "warm_light",
+        "webcam"
+      ],
+      "latency_ms": 1743.17,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_wc_11",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "webcam_320p",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "sm10-196",
+        "name": "Muk & Alolan Muk GX",
+        "serial": "196/214"
+      },
+      "predicted_top3": [
+        {
+          "id": "sm12-262",
+          "name": "Silvally GX",
+          "localId": "262",
+          "setId": "sm12",
+          "score": 0.6429,
+          "signals": {
+            "visual": 0.64049,
+            "phash": 0.53594,
+            "color": 0.80261,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sm4-103",
+          "name": "Nihilego GX",
+          "localId": "103",
+          "setId": "sm4",
+          "score": 0.6383,
+          "signals": {
+            "visual": 0.62912,
+            "phash": 0.53984,
+            "color": 0.88595,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swshp-SWSH096",
+          "name": "Dragapult V",
+          "localId": "SWSH096",
+          "setId": "swshp",
+          "score": 0.6349,
+          "signals": {
+            "visual": 0.62319,
+            "phash": 0.6125,
+            "color": 0.83105,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0046,
+      "look_alike_warning": true,
+      "look_alike_reason": "Silvally GX (Cosmic Eclipse #262) has a visually close reprint/promo (Crimson Invasion #119). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 240,
+        "height": 320,
+        "sharpness_native": 466.17,
+        "sharpness_norm480": 79.31,
+        "brightness_mean": 79.13
+      },
+      "tags": [
+        "blurry",
+        "low_res",
+        "sleeved",
+        "tilted",
+        "webcam"
+      ],
+      "latency_ms": 1365.2,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_wc_12",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "webcam_320p",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "neo4-18",
+        "name": "Dark Magcargo",
+        "serial": "18/105"
+      },
+      "predicted_top3": [
+        {
+          "id": "neo4-61",
+          "name": "Cyndaquil",
+          "localId": "61",
+          "setId": "neo4",
+          "score": 0.7023,
+          "signals": {
+            "visual": 0.69704,
+            "phash": 0.62422,
+            "color": 0.86961,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "base2-6",
+          "name": "Mr. Mime",
+          "localId": "6",
+          "setId": "base2",
+          "score": 0.7011,
+          "signals": {
+            "visual": 0.6854,
+            "phash": 0.74844,
+            "color": 0.87353,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex15-4",
+          "name": "Meganium \u03b4",
+          "localId": "4",
+          "setId": "ex15",
+          "score": 0.6985,
+          "signals": {
+            "visual": 0.70246,
+            "phash": 0.48828,
+            "color": 0.8866,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0012,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Cyndaquil #61 vs Mr. Mime #6). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 240,
+        "height": 320,
+        "sharpness_native": 53.35,
+        "sharpness_norm480": 10.58,
+        "brightness_mean": 67.76
+      },
+      "tags": [
+        "blurry",
+        "low_res",
+        "sleeved",
+        "tilted",
+        "warm_light",
+        "webcam"
+      ],
+      "latency_ms": 1403.89,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_wc_13",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "webcam_320p",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "sv03-059",
+        "name": "Wugtrio",
+        "serial": "059/197"
+      },
+      "predicted_top3": [
+        {
+          "id": "sm1-29",
+          "name": "Golduck",
+          "localId": "29",
+          "setId": "sm1",
+          "score": 0.6339,
+          "signals": {
+            "visual": 0.61418,
+            "phash": 0.62813,
+            "color": 0.92614,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex15-98",
+          "name": "Salamence ex \u03b4",
+          "localId": "98",
+          "setId": "ex15",
+          "score": 0.6334,
+          "signals": {
+            "visual": 0.62928,
+            "phash": 0.47344,
+            "color": 0.88007,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sm5-30",
+          "name": "Alolan Vulpix",
+          "localId": "30",
+          "setId": "sm5",
+          "score": 0.6329,
+          "signals": {
+            "visual": 0.62543,
+            "phash": 0.53828,
+            "color": 0.85163,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0005,
+      "look_alike_warning": true,
+      "look_alike_reason": "Golduck (Sun & Moon #29) has a visually close reprint/promo (Sandstorm #17). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 240,
+        "height": 320,
+        "sharpness_native": 81.32,
+        "sharpness_norm480": 15.6,
+        "brightness_mean": 114.42
+      },
+      "tags": [
+        "blurry",
+        "low_res",
+        "sleeved",
+        "tilted",
+        "webcam"
+      ],
+      "latency_ms": 1316.56,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_wc_15",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "webcam_320p",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "xy4-33",
+        "name": "Crobat",
+        "serial": "33/119"
+      },
+      "predicted_top3": [
+        {
+          "id": "xy11-2",
+          "name": "Tangrowth",
+          "localId": "2",
+          "setId": "xy11",
+          "score": 0.7015,
+          "signals": {
+            "visual": 0.69226,
+            "phash": 0.65312,
+            "color": 0.89183,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex14-28",
+          "name": "Venusaur",
+          "localId": "28",
+          "setId": "ex14",
+          "score": 0.6997,
+          "signals": {
+            "visual": 0.69604,
+            "phash": 0.57812,
+            "color": 0.89412,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swsh6-64",
+          "name": "Cresselia",
+          "localId": "64",
+          "setId": "swsh6",
+          "score": 0.6978,
+          "signals": {
+            "visual": 0.69607,
+            "phash": 0.58359,
+            "color": 0.85686,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0018,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Tangrowth #2 vs Venusaur #28). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 240,
+        "height": 320,
+        "sharpness_native": 178.92,
+        "sharpness_norm480": 31.81,
+        "brightness_mean": 88.86
+      },
+      "tags": [
+        "blurry",
+        "low_res",
+        "sleeved",
+        "tilted",
+        "webcam"
+      ],
+      "latency_ms": 1367.32,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_wc_20",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "webcam_320p",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "neo3-28",
+        "name": "Flaaffy",
+        "serial": "28/64"
+      },
+      "predicted_top3": [
+        {
+          "id": "neo3-55",
+          "name": "Snubbull",
+          "localId": "55",
+          "setId": "neo3",
+          "score": 0.7618,
+          "signals": {
+            "visual": 0.76386,
+            "phash": 0.60547,
+            "color": 0.91471,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "gym1-25",
+          "name": "Erika's Clefairy",
+          "localId": "25",
+          "setId": "gym1",
+          "score": 0.756,
+          "signals": {
+            "visual": 0.75612,
+            "phash": 0.63594,
+            "color": 0.8951,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "neo2-63",
+          "name": "Sentret",
+          "localId": "63",
+          "setId": "neo2",
+          "score": 0.7446,
+          "signals": {
+            "visual": 0.74478,
+            "phash": 0.60781,
+            "color": 0.90196,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0058,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Snubbull #55 vs Erika's Clefairy #25). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 240,
+        "height": 320,
+        "sharpness_native": 132.76,
+        "sharpness_norm480": 24.18,
+        "brightness_mean": 88.56
+      },
+      "tags": [
+        "blurry",
+        "low_res",
+        "sleeved",
+        "tilted",
+        "warm_light",
+        "webcam"
+      ],
+      "latency_ms": 1169.82,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_wc_23",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "webcam_320p",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "ecard1-39",
+        "name": "Charizard",
+        "serial": "39/165"
+      },
+      "predicted_top3": [
+        {
+          "id": "ecard2-77",
+          "name": "Exeggcute",
+          "localId": "77",
+          "setId": "ecard2",
+          "score": 0.5949,
+          "signals": {
+            "visual": 0.58016,
+            "phash": 0.51953,
+            "color": 0.89739,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ecard2-49",
+          "name": "Gloom",
+          "localId": "49",
+          "setId": "ecard2",
+          "score": 0.5855,
+          "signals": {
+            "visual": 0.57001,
+            "phash": 0.52656,
+            "color": 0.87843,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex13-15",
+          "name": "Raichu \u03b4",
+          "localId": "15",
+          "setId": "ex13",
+          "score": 0.5823,
+          "signals": {
+            "visual": 0.57079,
+            "phash": 0.51875,
+            "color": 0.82288,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0095,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Exeggcute #77 vs Gloom #49). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 240,
+        "height": 320,
+        "sharpness_native": 142.81,
+        "sharpness_norm480": 25.55,
+        "brightness_mean": 79.73
+      },
+      "tags": [
+        "blurry",
+        "low_res",
+        "sleeved",
+        "tilted",
+        "webcam"
+      ],
+      "latency_ms": 1303.91,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_wc_24",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "webcam_320p",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "hgss2-83",
+        "name": "Super Scoop Up",
+        "serial": "83/95"
+      },
+      "predicted_top3": [
+        {
+          "id": "sv08-014",
+          "name": "Rabsca",
+          "localId": "014",
+          "setId": "sv08",
+          "score": 0.6761,
+          "signals": {
+            "visual": 0.66023,
+            "phash": 0.67266,
+            "color": 0.91013,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex5-45",
+          "name": "Nuzleaf",
+          "localId": "45",
+          "setId": "ex5",
+          "score": 0.6498,
+          "signals": {
+            "visual": 0.65056,
+            "phash": 0.475,
+            "color": 0.84346,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "hgss2-83",
+          "name": "Super Scoop Up",
+          "localId": "83",
+          "setId": "hgss2",
+          "score": 0.6492,
+          "signals": {
+            "visual": 0.62098,
+            "phash": 0.77422,
+            "color": 0.91275,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0262,
+      "look_alike_warning": true,
+      "look_alike_reason": "Rabsca (Surging Sparks #014) has a visually close reprint/promo (Temporal Forces #024). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 240,
+        "height": 320,
+        "sharpness_native": 229.83,
+        "sharpness_norm480": 41.33,
+        "brightness_mean": 90.13
+      },
+      "tags": [
+        "blurry",
+        "low_res",
+        "sleeved",
+        "tilted",
+        "webcam"
+      ],
+      "latency_ms": 1170.7,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr4_08",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r4",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "svp-077",
+        "name": "Floragato",
+        "serial": "077/225"
+      },
+      "predicted_top3": [
+        {
+          "id": "sv04.5-106",
+          "name": "Capsakid",
+          "localId": "106",
+          "setId": "sv04.5",
+          "score": 0.6575,
+          "signals": {
+            "visual": 0.64057,
+            "phash": 0.64688,
+            "color": 0.91471,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "30th-048",
+          "name": "Pikachu",
+          "localId": "048",
+          "setId": "30th",
+          "score": 0.6492,
+          "signals": {
+            "visual": 0.63592,
+            "phash": 0.59922,
+            "color": 0.9,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sv04.5-103",
+          "name": "Dolliv",
+          "localId": "103",
+          "setId": "sv04.5",
+          "score": 0.6452,
+          "signals": {
+            "visual": 0.62505,
+            "phash": 0.65391,
+            "color": 0.92647,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0083,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Capsakid #106 vs Pikachu #048). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 2.41,
+        "sharpness_norm480": 7.84,
+        "brightness_mean": 119.76
+      },
+      "tags": [
+        "blurry",
+        "cluttered_bg",
+        "defocus_r4"
+      ],
+      "latency_ms": 1574.46,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr4_11",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r4",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "bw2-89",
+        "name": "Tornadus",
+        "serial": "89/98"
+      },
+      "predicted_top3": [
+        {
+          "id": "bwp-BW42",
+          "name": "Tornadus",
+          "localId": "BW42",
+          "setId": "bwp",
+          "score": 0.6788,
+          "signals": {
+            "visual": 0.67132,
+            "phash": 0.53516,
+            "color": 0.95425,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "bw2-89",
+          "name": "Tornadus",
+          "localId": "89",
+          "setId": "bw2",
+          "score": 0.649,
+          "signals": {
+            "visual": 0.61792,
+            "phash": 0.75391,
+            "color": 0.97647,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex14-41",
+          "name": "Skitty",
+          "localId": "41",
+          "setId": "ex14",
+          "score": 0.6304,
+          "signals": {
+            "visual": 0.60521,
+            "phash": 0.66406,
+            "color": 0.95654,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0298,
+      "look_alike_warning": false,
+      "look_alike_reason": null,
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 2.79,
+        "sharpness_norm480": 5.37,
+        "brightness_mean": 123.08
+      },
+      "tags": [
+        "blurry",
+        "defocus_r4"
+      ],
+      "latency_ms": 1869.98,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr4_12",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r4",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "ex16-30",
+        "name": "Glalie",
+        "serial": "30/108"
+      },
+      "predicted_top3": [
+        {
+          "id": "neo3-37",
+          "name": "Seaking",
+          "localId": "37",
+          "setId": "neo3",
+          "score": 0.4714,
+          "signals": {
+            "visual": 0.43958,
+            "phash": 0.50859,
+            "color": 0.8902,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ecard2-59",
+          "name": "Seaking",
+          "localId": "59",
+          "setId": "ecard2",
+          "score": 0.4663,
+          "signals": {
+            "visual": 0.43132,
+            "phash": 0.575,
+            "color": 0.84641,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex16-30",
+          "name": "Glalie",
+          "localId": "30",
+          "setId": "ex16",
+          "score": 0.4517,
+          "signals": {
+            "visual": 0.41504,
+            "phash": 0.55547,
+            "color": 0.86176,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0052,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Seaking #37 vs Seaking #59). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 2.52,
+        "sharpness_norm480": 10.71,
+        "brightness_mean": 104.35
+      },
+      "tags": [
+        "blurry",
+        "cluttered_bg",
+        "defocus_r4"
+      ],
+      "latency_ms": 1906.69,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr4_13",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r4",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "ex4-6",
+        "name": "Team Aqua's Walrein",
+        "serial": "6/95"
+      },
+      "predicted_top3": [
+        {
+          "id": "base2-1",
+          "name": "Clefable",
+          "localId": "1",
+          "setId": "base2",
+          "score": 0.7364,
+          "signals": {
+            "visual": 0.73016,
+            "phash": 0.64531,
+            "color": 0.93235,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex4-6",
+          "name": "Team Aqua's Walrein",
+          "localId": "6",
+          "setId": "ex4",
+          "score": 0.7096,
+          "signals": {
+            "visual": 0.6734,
+            "phash": 0.92734,
+            "color": 0.98105,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex1-29",
+          "name": "Delcatty",
+          "localId": "29",
+          "setId": "ex1",
+          "score": 0.7091,
+          "signals": {
+            "visual": 0.70823,
+            "phash": 0.58672,
+            "color": 0.86405,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0267,
+      "look_alike_warning": true,
+      "look_alike_reason": "Clefable (Jungle #1) has a visually close reprint/promo (Base Set 2 #5). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 2.2,
+        "sharpness_norm480": 5.87,
+        "brightness_mean": 78.45
+      },
+      "tags": [
+        "blurry",
+        "defocus_r4"
+      ],
+      "latency_ms": 1543.73,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr4_15",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r4",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "swsh3.5-12",
+        "name": "Sharpedo",
+        "serial": "12/73"
+      },
+      "predicted_top3": [
+        {
+          "id": "sm5-33",
+          "name": "Prinplup",
+          "localId": "33",
+          "setId": "sm5",
+          "score": 0.6925,
+          "signals": {
+            "visual": 0.69404,
+            "phash": 0.59219,
+            "color": 0.78725,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swsh10-093",
+          "name": "Hisuian Sneasler",
+          "localId": "093",
+          "setId": "swsh10",
+          "score": 0.674,
+          "signals": {
+            "visual": 0.67029,
+            "phash": 0.59766,
+            "color": 0.81699,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex15-12",
+          "name": "Typhlosion \u03b4",
+          "localId": "12",
+          "setId": "ex15",
+          "score": 0.671,
+          "signals": {
+            "visual": 0.66536,
+            "phash": 0.54141,
+            "color": 0.90425,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0185,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Prinplup #33 vs Hisuian Sneasler #093). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 2.25,
+        "sharpness_norm480": 5.75,
+        "brightness_mean": 74.34
+      },
+      "tags": [
+        "blurry",
+        "defocus_r4"
+      ],
+      "latency_ms": 1430.71,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr4_16",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r4",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "bw4-7",
+        "name": "Simisage",
+        "serial": "7/99"
+      },
+      "predicted_top3": [
+        {
+          "id": "me05-005",
+          "name": "Poltchageist",
+          "localId": "005",
+          "setId": "me05",
+          "score": 0.6792,
+          "signals": {
+            "visual": 0.6733,
+            "phash": 0.52812,
+            "color": 0.94118,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "bw2-8",
+          "name": "Leavanny",
+          "localId": "8",
+          "setId": "bw2",
+          "score": 0.6604,
+          "signals": {
+            "visual": 0.65215,
+            "phash": 0.50547,
+            "color": 0.96144,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "xy10-8",
+          "name": "Deerling",
+          "localId": "8",
+          "setId": "xy10",
+          "score": 0.6592,
+          "signals": {
+            "visual": 0.65054,
+            "phash": 0.54531,
+            "color": 0.9183,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0188,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Poltchageist #005 vs Leavanny #8). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 2.97,
+        "sharpness_norm480": 6.29,
+        "brightness_mean": 116.71
+      },
+      "tags": [
+        "blurry",
+        "defocus_r4"
+      ],
+      "latency_ms": 1801.25,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr4_17",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r4",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "me04-060",
+        "name": "Metang",
+        "serial": "060/86"
+      },
+      "predicted_top3": [
+        {
+          "id": "ecard2-19",
+          "name": "Kingdra",
+          "localId": "19",
+          "setId": "ecard2",
+          "score": 0.6442,
+          "signals": {
+            "visual": 0.64299,
+            "phash": 0.42891,
+            "color": 0.91373,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "hgss2-16",
+          "name": "Floatzel",
+          "localId": "16",
+          "setId": "hgss2",
+          "score": 0.6137,
+          "signals": {
+            "visual": 0.60219,
+            "phash": 0.55703,
+            "color": 0.84706,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex13-15",
+          "name": "Raichu \u03b4",
+          "localId": "15",
+          "setId": "ex13",
+          "score": 0.6136,
+          "signals": {
+            "visual": 0.59445,
+            "phash": 0.57187,
+            "color": 0.94052,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0305,
+      "look_alike_warning": false,
+      "look_alike_reason": null,
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 2.92,
+        "sharpness_norm480": 7.63,
+        "brightness_mean": 109.56
+      },
+      "tags": [
+        "blurry",
+        "defocus_r4"
+      ],
+      "latency_ms": 1664.14,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr4_19",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r4",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "sv07-127",
+        "name": "Cyclizar",
+        "serial": "127/142"
+      },
+      "predicted_top3": [
+        {
+          "id": "sv06-004",
+          "name": "Spinarak",
+          "localId": "004",
+          "setId": "sv06",
+          "score": 0.6085,
+          "signals": {
+            "visual": 0.58313,
+            "phash": 0.68125,
+            "color": 0.89052,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sv06-071",
+          "name": "Heliolisk",
+          "localId": "071",
+          "setId": "sv06",
+          "score": 0.5841,
+          "signals": {
+            "visual": 0.56257,
+            "phash": 0.61094,
+            "color": 0.86503,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex16-59",
+          "name": "Ralts",
+          "localId": "59",
+          "setId": "ex16",
+          "score": 0.5787,
+          "signals": {
+            "visual": 0.56133,
+            "phash": 0.49687,
+            "color": 0.92549,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0243,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Spinarak #004 vs Heliolisk #071). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 1.84,
+        "sharpness_norm480": 5.53,
+        "brightness_mean": 89.44
+      },
+      "tags": [
+        "blurry",
+        "defocus_r4"
+      ],
+      "latency_ms": 1539.52,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr4_20",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r4",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "swsh4.5-5",
+        "name": "Tropius",
+        "serial": "5/72"
+      },
+      "predicted_top3": [
+        {
+          "id": "smp-SM112",
+          "name": "Ash's Pikachu",
+          "localId": "SM112",
+          "setId": "smp",
+          "score": 0.6807,
+          "signals": {
+            "visual": 0.67953,
+            "phash": 0.51641,
+            "color": 0.8902,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sm5-11",
+          "name": "Cherrim",
+          "localId": "11",
+          "setId": "sm5",
+          "score": 0.6798,
+          "signals": {
+            "visual": 0.67616,
+            "phash": 0.53672,
+            "color": 0.9,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "smp-SM119",
+          "name": "Exeggcute",
+          "localId": "SM119",
+          "setId": "smp",
+          "score": 0.6684,
+          "signals": {
+            "visual": 0.65352,
+            "phash": 0.59609,
+            "color": 0.96863,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0009,
+      "look_alike_warning": true,
+      "look_alike_reason": "Ash's Pikachu (SM Black Star Promos #SM112) has a visually close reprint/promo (SM Black Star Promos #SM113). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 2.67,
+        "sharpness_norm480": 5.37,
+        "brightness_mean": 120.32
+      },
+      "tags": [
+        "blurry",
+        "defocus_r4"
+      ],
+      "latency_ms": 1277.19,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr6_02",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r6",
+      "split": "held_out_test",
+      "ring_aligned": true,
+      "expected": {
+        "id": "bw10-49",
+        "name": "Machamp",
+        "serial": "49/101"
+      },
+      "predicted_top3": [
+        {
+          "id": "smp-SM112",
+          "name": "Ash's Pikachu",
+          "localId": "SM112",
+          "setId": "smp",
+          "score": 0.6285,
+          "signals": {
+            "visual": 0.62025,
+            "phash": 0.52969,
+            "color": 0.8634,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ecard2-77",
+          "name": "Exeggcute",
+          "localId": "77",
+          "setId": "ecard2",
+          "score": 0.6213,
+          "signals": {
+            "visual": 0.61676,
+            "phash": 0.42734,
+            "color": 0.91405,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sma-SV92",
+          "name": "Tapu Fini-GX",
+          "localId": "SV92",
+          "setId": "sma",
+          "score": 0.6195,
+          "signals": {
+            "visual": 0.60785,
+            "phash": 0.55234,
+            "color": 0.86732,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0072,
+      "look_alike_warning": true,
+      "look_alike_reason": "Ash's Pikachu (SM Black Star Promos #SM112) has a visually close reprint/promo (SM Black Star Promos #SM113). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 480,
+        "height": 640,
+        "sharpness_native": 3.69,
+        "sharpness_norm480": 4.24,
+        "brightness_mean": 144.8
+      },
+      "tags": [
+        "blurry",
+        "defocus_r6",
+        "ring_aligned"
+      ],
+      "latency_ms": 2310.62,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr6_03",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r6",
+      "split": "held_out_test",
+      "ring_aligned": true,
+      "expected": {
+        "id": "si1-16",
+        "name": "Lickitung",
+        "serial": "16/18"
+      },
+      "predicted_top3": [
+        {
+          "id": "ecard2-12",
+          "name": "Exeggutor",
+          "localId": "12",
+          "setId": "ecard2",
+          "score": 0.584,
+          "signals": {
+            "visual": 0.57949,
+            "phash": 0.41094,
+            "color": 0.85131,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "neo3-55",
+          "name": "Snubbull",
+          "localId": "55",
+          "setId": "neo3",
+          "score": 0.5747,
+          "signals": {
+            "visual": 0.55828,
+            "phash": 0.55234,
+            "color": 0.83922,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "neo4-65",
+          "name": "Gastly",
+          "localId": "65",
+          "setId": "neo4",
+          "score": 0.567,
+          "signals": {
+            "visual": 0.54605,
+            "phash": 0.525,
+            "color": 0.91961,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0093,
+      "look_alike_warning": true,
+      "look_alike_reason": "Exeggutor (Aquapolis #12) has a visually close reprint/promo (Aquapolis #13). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 480,
+        "height": 640,
+        "sharpness_native": 2.95,
+        "sharpness_norm480": 3.34,
+        "brightness_mean": 149.39
+      },
+      "tags": [
+        "blurry",
+        "defocus_r6",
+        "ring_aligned"
+      ],
+      "latency_ms": 1968.56,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr6_06",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r6",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "gym1-17",
+        "name": "Lt. Surge",
+        "serial": "17/132"
+      },
+      "predicted_top3": [
+        {
+          "id": "gym1-102",
+          "name": "Misty",
+          "localId": "102",
+          "setId": "gym1",
+          "score": 0.6012,
+          "signals": {
+            "visual": 0.5684,
+            "phash": 0.71406,
+            "color": 0.9451,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "gym1-99",
+          "name": "Charity",
+          "localId": "99",
+          "setId": "gym1",
+          "score": 0.6011,
+          "signals": {
+            "visual": 0.5688,
+            "phash": 0.68437,
+            "color": 0.9732,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "neo4-96",
+          "name": "Thought Wave Machine (Rocket's Secret Machine)",
+          "localId": "96",
+          "setId": "neo4",
+          "score": 0.5923,
+          "signals": {
+            "visual": 0.57288,
+            "phash": 0.55078,
+            "color": 0.92222,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Misty #102 vs Charity #99). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 1.94,
+        "sharpness_norm480": 4.35,
+        "brightness_mean": 92.15
+      },
+      "tags": [
+        "blurry",
+        "defocus_r6"
+      ],
+      "latency_ms": 1673.72,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr6_08",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r6",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "dp4-21",
+        "name": "Lapras",
+        "serial": "21/106"
+      },
+      "predicted_top3": [
+        {
+          "id": "dp6-49",
+          "name": "Castform Rain Form",
+          "localId": "49",
+          "setId": "dp6",
+          "score": 0.6846,
+          "signals": {
+            "visual": 0.6732,
+            "phash": 0.65625,
+            "color": 0.88301,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "gym1-25",
+          "name": "Erika's Clefairy",
+          "localId": "25",
+          "setId": "gym1",
+          "score": 0.6678,
+          "signals": {
+            "visual": 0.66754,
+            "phash": 0.51719,
+            "color": 0.84706,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex8-34",
+          "name": "Lombre",
+          "localId": "34",
+          "setId": "ex8",
+          "score": 0.6654,
+          "signals": {
+            "visual": 0.65912,
+            "phash": 0.51016,
+            "color": 0.93725,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0168,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Castform Rain Form #49 vs Erika's Clefairy #25). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 1.78,
+        "sharpness_norm480": 3.61,
+        "brightness_mean": 107.82
+      },
+      "tags": [
+        "blurry",
+        "defocus_r6"
+      ],
+      "latency_ms": 1823.21,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr6_13",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r6",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "smp-SM87",
+        "name": "Latias",
+        "serial": "SM87/248"
+      },
+      "predicted_top3": [
+        {
+          "id": "ex10-22",
+          "name": "Electabuzz",
+          "localId": "22",
+          "setId": "ex10",
+          "score": 0.6747,
+          "signals": {
+            "visual": 0.67752,
+            "phash": 0.50469,
+            "color": 0.8317,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "base5-67",
+          "name": "Slowpoke",
+          "localId": "67",
+          "setId": "base5",
+          "score": 0.6713,
+          "signals": {
+            "visual": 0.67284,
+            "phash": 0.44922,
+            "color": 0.9085,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex15-24",
+          "name": "Vibrava \u03b4",
+          "localId": "24",
+          "setId": "ex15",
+          "score": 0.6653,
+          "signals": {
+            "visual": 0.65801,
+            "phash": 0.53438,
+            "color": 0.9232,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0033,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Electabuzz #22 vs Slowpoke #67). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 1.82,
+        "sharpness_norm480": 3.77,
+        "brightness_mean": 110.01
+      },
+      "tags": [
+        "blurry",
+        "cluttered_bg",
+        "defocus_r6"
+      ],
+      "latency_ms": 2046.96,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr6_14",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r6",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "swsh3-81",
+        "name": "Mimikyu",
+        "serial": "81/189"
+      },
+      "predicted_top3": [
+        {
+          "id": "sm115-11",
+          "name": "Psyduck",
+          "localId": "11",
+          "setId": "sm115",
+          "score": 0.6807,
+          "signals": {
+            "visual": 0.67357,
+            "phash": 0.62734,
+            "color": 0.84608,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swsh4-63",
+          "name": "Clefairy",
+          "localId": "63",
+          "setId": "swsh4",
+          "score": 0.6789,
+          "signals": {
+            "visual": 0.66175,
+            "phash": 0.65,
+            "color": 0.96144,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swsh3-81",
+          "name": "Mimikyu",
+          "localId": "81",
+          "setId": "swsh3",
+          "score": 0.675,
+          "signals": {
+            "visual": 0.64619,
+            "phash": 0.77656,
+            "color": 0.97484,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0018,
+      "look_alike_warning": true,
+      "look_alike_reason": "Multiple look-alike printings of Psyduck detected (Hidden Fates #11 vs Sun & Moon #28). Verify the set symbol and card number at the bottom.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 1.5,
+        "sharpness_norm480": 3.31,
+        "brightness_mean": 77.67
+      },
+      "tags": [
+        "blurry",
+        "defocus_r6"
+      ],
+      "latency_ms": 1584.91,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_dr6_15",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "defocus_r6",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "pl4-32",
+        "name": "Spiritomb",
+        "serial": "32/99"
+      },
+      "predicted_top3": [
+        {
+          "id": "xy2-59",
+          "name": "Scrafty",
+          "localId": "59",
+          "setId": "xy2",
+          "score": 0.7155,
+          "signals": {
+            "visual": 0.71343,
+            "phash": 0.575,
+            "color": 0.90948,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "xy8-90",
+          "name": "Zorua",
+          "localId": "90",
+          "setId": "xy8",
+          "score": 0.7042,
+          "signals": {
+            "visual": 0.70239,
+            "phash": 0.52266,
+            "color": 0.94216,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swsh4-110",
+          "name": "Trubbish",
+          "localId": "110",
+          "setId": "swsh4",
+          "score": 0.7026,
+          "signals": {
+            "visual": 0.69607,
+            "phash": 0.59297,
+            "color": 0.92549,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0113,
+      "look_alike_warning": true,
+      "look_alike_reason": "Multiple look-alike printings of Scrafty detected (Flashfire #59 vs Destined Rivals #133). Verify the set symbol and card number at the bottom.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 1.53,
+        "sharpness_norm480": 3.2,
+        "brightness_mean": 79.3
+      },
+      "tags": [
+        "blurry",
+        "defocus_r6"
+      ],
+      "latency_ms": 1478.81,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_mb_03",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "motion_blur",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "base4-104",
+        "name": "Lass",
+        "serial": "104/130"
+      },
+      "predicted_top3": [
+        {
+          "id": "base1-75",
+          "name": "Lass",
+          "localId": "75",
+          "setId": "base1",
+          "score": 0.7297,
+          "signals": {
+            "visual": 0.70511,
+            "phash": 0.85234,
+            "color": 0.94281,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "smp-SM112",
+          "name": "Ash's Pikachu",
+          "localId": "SM112",
+          "setId": "smp",
+          "score": 0.7141,
+          "signals": {
+            "visual": 0.71355,
+            "phash": 0.58359,
+            "color": 0.87451,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "base4-104",
+          "name": "Lass",
+          "localId": "104",
+          "setId": "base4",
+          "score": 0.7113,
+          "signals": {
+            "visual": 0.68027,
+            "phash": 0.89609,
+            "color": 0.94477,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0156,
+      "look_alike_warning": true,
+      "look_alike_reason": "Multiple look-alike printings of Lass detected (Base Set #75 vs Base Set 2 #104). Verify the set symbol and card number at the bottom.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 42.82,
+        "sharpness_norm480": 129.74,
+        "brightness_mean": 89.6
+      },
+      "tags": [
+        "blurry",
+        "motion_blur",
+        "tilted"
+      ],
+      "latency_ms": 1602.74,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_mb_04",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "motion_blur",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "sv04.5-086",
+        "name": "Paldean Student",
+        "serial": "086/91"
+      },
+      "predicted_top3": [
+        {
+          "id": "sv08-179",
+          "name": "Lisia's Appeal",
+          "localId": "179",
+          "setId": "sv08",
+          "score": 0.7026,
+          "signals": {
+            "visual": 0.6895,
+            "phash": 0.70859,
+            "color": 0.88529,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sv04.5-086",
+          "name": "Paldean Student",
+          "localId": "086",
+          "setId": "sv04.5",
+          "score": 0.699,
+          "signals": {
+            "visual": 0.66587,
+            "phash": 0.90703,
+            "color": 0.9366,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swsh12.5-123",
+          "name": "Bea",
+          "localId": "123",
+          "setId": "swsh12.5",
+          "score": 0.6902,
+          "signals": {
+            "visual": 0.68348,
+            "phash": 0.56797,
+            "color": 0.93072,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0036,
+      "look_alike_warning": true,
+      "look_alike_reason": "Lisia's Appeal (Surging Sparks #179) has a visually close reprint/promo (Surging Sparks #234). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 39.63,
+        "sharpness_norm480": 79.47,
+        "brightness_mean": 115.32
+      },
+      "tags": [
+        "blurry",
+        "motion_blur",
+        "tilted"
+      ],
+      "latency_ms": 1737.42,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_mb_05",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "motion_blur",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "sv02-005",
+        "name": "Forretress ex",
+        "serial": "005/193"
+      },
+      "predicted_top3": [
+        {
+          "id": "sv08.5-030",
+          "name": "Jolteon ex",
+          "localId": "030",
+          "setId": "sv08.5",
+          "score": 0.7181,
+          "signals": {
+            "visual": 0.72539,
+            "phash": 0.47578,
+            "color": 0.89477,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sv04-003",
+          "name": "Froslass ex",
+          "localId": "003",
+          "setId": "sv04",
+          "score": 0.7178,
+          "signals": {
+            "visual": 0.71888,
+            "phash": 0.53516,
+            "color": 0.91536,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sv07-051",
+          "name": "Galvantula ex",
+          "localId": "051",
+          "setId": "sv07",
+          "score": 0.7158,
+          "signals": {
+            "visual": 0.72221,
+            "phash": 0.47422,
+            "color": 0.90458,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0003,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Jolteon ex #030 vs Froslass ex #003). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 102.17,
+        "sharpness_norm480": 225.98,
+        "brightness_mean": 115.14
+      },
+      "tags": [
+        "blurry",
+        "motion_blur",
+        "tilted"
+      ],
+      "latency_ms": 1985.57,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_mb_11",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "motion_blur",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "sma-SV62",
+        "name": "Nihilego-GX",
+        "serial": "SV62/94"
+      },
+      "predicted_top3": [
+        {
+          "id": "sm4-103",
+          "name": "Nihilego GX",
+          "localId": "103",
+          "setId": "sm4",
+          "score": 0.7417,
+          "signals": {
+            "visual": 0.74152,
+            "phash": 0.61719,
+            "color": 0.88922,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sma-SV92",
+          "name": "Tapu Fini-GX",
+          "localId": "SV92",
+          "setId": "sma",
+          "score": 0.7249,
+          "signals": {
+            "visual": 0.72608,
+            "phash": 0.60703,
+            "color": 0.84608,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sma-SV62",
+          "name": "Nihilego-GX",
+          "localId": "SV62",
+          "setId": "sma",
+          "score": 0.6978,
+          "signals": {
+            "visual": 0.66998,
+            "phash": 0.79219,
+            "color": 0.9915,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0167,
+      "look_alike_warning": true,
+      "look_alike_reason": "Multiple look-alike printings of Nihilego GX detected (Crimson Invasion #103 vs Hidden Fates Shiny Vault #SV62). Verify the set symbol and card number at the bottom.",
+      "ocr_output": {
+        "rawName": "//d/d/L",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 133.83,
+        "sharpness_norm480": 374.26,
+        "brightness_mean": 95.62
+      },
+      "tags": [
+        "blurry",
+        "motion_blur",
+        "tilted"
+      ],
+      "latency_ms": 1711.77,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_mb_14",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "motion_blur",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "ecard3-121",
+        "name": "Apricorn Maker",
+        "serial": "121/144"
+      },
+      "predicted_top3": [
+        {
+          "id": "ecard1-142",
+          "name": "Mary's Impulse",
+          "localId": "142",
+          "setId": "ecard1",
+          "score": 0.7,
+          "signals": {
+            "visual": 0.69795,
+            "phash": 0.61094,
+            "color": 0.83333,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ecard2-130",
+          "name": "Pok\u00e9mon Fan Club",
+          "localId": "130",
+          "setId": "ecard2",
+          "score": 0.6727,
+          "signals": {
+            "visual": 0.66899,
+            "phash": 0.56016,
+            "color": 0.85752,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ecard1-138",
+          "name": "Copycat",
+          "localId": "138",
+          "setId": "ecard1",
+          "score": 0.6491,
+          "signals": {
+            "visual": 0.64015,
+            "phash": 0.6,
+            "color": 0.83562,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0273,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Mary's Impulse #142 vs Pok\u00e9mon Fan Club #130). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 15.48,
+        "sharpness_norm480": 30.71,
+        "brightness_mean": 100.92
+      },
+      "tags": [
+        "blurry",
+        "motion_blur",
+        "tilted"
+      ],
+      "latency_ms": 1317.95,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_bfg_01",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "bad_framing_glare",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "xy7-73",
+        "name": "Faded Town",
+        "serial": "73/98"
+      },
+      "predicted_top3": [
+        {
+          "id": "neo2-22",
+          "name": "Hitmontop",
+          "localId": "22",
+          "setId": "neo2",
+          "score": 0.539,
+          "signals": {
+            "visual": 0.51969,
+            "phash": 0.52578,
+            "color": 0.83366,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ecard3-76",
+          "name": "Magnemite",
+          "localId": "76",
+          "setId": "ecard3",
+          "score": 0.5389,
+          "signals": {
+            "visual": 0.52718,
+            "phash": 0.47031,
+            "color": 0.78954,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sm5-121",
+          "name": "Electric Memory",
+          "localId": "121",
+          "setId": "sm5",
+          "score": 0.5368,
+          "signals": {
+            "visual": 0.5277,
+            "phash": 0.5375,
+            "color": 0.66797,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0,
+      "look_alike_warning": true,
+      "look_alike_reason": "Hitmontop (Neo Discovery #22) has a visually close reprint/promo (Neo Discovery #3). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 5.08,
+        "sharpness_norm480": 21.31,
+        "brightness_mean": 102.38
+      },
+      "tags": [
+        "blurry",
+        "clipped",
+        "dark",
+        "glare",
+        "hand_held",
+        "sleeved"
+      ],
+      "latency_ms": 1957.01,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_bfg_02",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "bad_framing_glare",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "swsh10-059",
+        "name": "Mismagius",
+        "serial": "059/189"
+      },
+      "predicted_top3": [
+        {
+          "id": "sv04-002",
+          "name": "Masquerain",
+          "localId": "002",
+          "setId": "sv04",
+          "score": 0.546,
+          "signals": {
+            "visual": 0.54481,
+            "phash": 0.48594,
+            "color": 0.71405,
+            "ocrName": 0.52267,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ex10-49",
+          "name": "Xatu",
+          "localId": "49",
+          "setId": "ex10",
+          "score": 0.5425,
+          "signals": {
+            "visual": 0.49973,
+            "phash": 0.61172,
+            "color": 0.65229,
+            "ocrName": 0.66667,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swsh10-059",
+          "name": "Mismagius",
+          "localId": "059",
+          "setId": "swsh10",
+          "score": 0.5415,
+          "signals": {
+            "visual": 0.5273,
+            "phash": 0.39141,
+            "color": 0.72745,
+            "ocrName": 0.6,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0035,
+      "look_alike_warning": true,
+      "look_alike_reason": "Masquerain (Paradox Rift #002) has a visually close reprint/promo (Delta Reign #003). Verify set symbol & card number.",
+      "ocr_output": {
+        "rawName": "r.-\u2022smat\u00ab",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 3.68,
+        "sharpness_norm480": 13.82,
+        "brightness_mean": 70.58
+      },
+      "tags": [
+        "blurry",
+        "clipped",
+        "dark",
+        "glare",
+        "hand_held",
+        "sleeved"
+      ],
+      "latency_ms": 1970.36,
+      "failure_category": "ocr_miss",
+      "error": null
+    },
+    {
+      "image_id": "gnt_bfg_03",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "bad_framing_glare",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "sv09-040",
+        "name": "Wailmer",
+        "serial": "040/159"
+      },
+      "predicted_top3": [
+        {
+          "id": "neo4-87",
+          "name": "Unown [S]",
+          "localId": "87",
+          "setId": "neo4",
+          "score": 0.4037,
+          "signals": {
+            "visual": 0.36706,
+            "phash": 0.54141,
+            "color": 0.77353,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "ecard2-139",
+          "name": "Power Plant",
+          "localId": "139",
+          "setId": "ecard2",
+          "score": 0.4035,
+          "signals": {
+            "visual": 0.36046,
+            "phash": 0.61016,
+            "color": 0.78595,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "base5-52",
+          "name": "Diglett",
+          "localId": "52",
+          "setId": "base5",
+          "score": 0.4001,
+          "signals": {
+            "visual": 0.36099,
+            "phash": 0.58281,
+            "color": 0.75458,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0002,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Unown [S] #87 vs Power Plant #139). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 4.53,
+        "sharpness_norm480": 19.55,
+        "brightness_mean": 87.55
+      },
+      "tags": [
+        "blurry",
+        "clipped",
+        "dark",
+        "glare",
+        "hand_held",
+        "sleeved"
+      ],
+      "latency_ms": 1688.17,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_bfg_06",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "bad_framing_glare",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "sv01-037",
+        "name": "Crocalor",
+        "serial": "037/198"
+      },
+      "predicted_top3": [
+        {
+          "id": "me02.5-237",
+          "name": "Hop's Trevenant",
+          "localId": "237",
+          "setId": "me02.5",
+          "score": 0.7377,
+          "signals": {
+            "visual": 0.75111,
+            "phash": 0.45781,
+            "color": 0.86928,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "swsh6-193",
+          "name": "Karen's Conviction",
+          "localId": "193",
+          "setId": "swsh6",
+          "score": 0.7251,
+          "signals": {
+            "visual": 0.74117,
+            "phash": 0.45156,
+            "color": 0.81209,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sv02-217",
+          "name": "Tinkatuff",
+          "localId": "217",
+          "setId": "sv02",
+          "score": 0.7232,
+          "signals": {
+            "visual": 0.73374,
+            "phash": 0.50625,
+            "color": 0.82386,
+            "ocrName": 0.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0125,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Hop's Trevenant #237 vs Karen's Conviction #193). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 5.49,
+        "sharpness_norm480": 23.83,
+        "brightness_mean": 80.76
+      },
+      "tags": [
+        "blurry",
+        "clipped",
+        "dark",
+        "glare",
+        "hand_held",
+        "sleeved"
+      ],
+      "latency_ms": 1991.97,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_bfg_09",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "bad_framing_glare",
+      "split": "held_out_test",
+      "ring_aligned": false,
+      "expected": {
+        "id": "cel25-24",
+        "name": "Professor's Research (Professor Oak)",
+        "serial": "24/25"
+      },
+      "predicted_top3": [
+        {
+          "id": "sv04-240",
+          "name": "Professor Turo's Scenario",
+          "localId": "240",
+          "setId": "sv04",
+          "score": 0.6096,
+          "signals": {
+            "visual": 0.57328,
+            "phash": 0.53828,
+            "color": 0.8451,
+            "ocrName": 0.71952,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "xy11-114",
+          "name": "Professor Sycamore",
+          "localId": "114",
+          "setId": "xy11",
+          "score": 0.6084,
+          "signals": {
+            "visual": 0.58187,
+            "phash": 0.34375,
+            "color": 0.8085,
+            "ocrName": 0.75545,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "sv01-240",
+          "name": "Professor's Research",
+          "localId": "240",
+          "setId": "sv01",
+          "score": 0.6025,
+          "signals": {
+            "visual": 0.56116,
+            "phash": 0.54688,
+            "color": 0.77451,
+            "ocrName": 0.74667,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0012,
+      "look_alike_warning": true,
+      "look_alike_reason": "Top candidates are visually very close (Professor Turo's Scenario #240 vs Professor Sycamore #114). Double-check card number & set symbol.",
+      "ocr_output": {
+        "rawName": "ProfesWs",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 3.75,
+        "sharpness_norm480": 13.11,
+        "brightness_mean": 92.6
+      },
+      "tags": [
+        "blurry",
+        "clipped",
+        "dark",
+        "glare",
+        "hand_held",
+        "sleeved"
+      ],
+      "latency_ms": 1677.73,
+      "failure_category": "wrong_artwork",
+      "error": null
+    },
+    {
+      "image_id": "gnt_la_10",
+      "bucket": "webcam_blur_gauntlet",
+      "sub_bucket": "look_alike_blur",
+      "split": "look_alike_probe",
+      "ring_aligned": false,
+      "expected": {
+        "id": "xy12-35",
+        "name": "Pikachu",
+        "serial": "35/108"
+      },
+      "predicted_top3": [
+        {
+          "id": "base4-87",
+          "name": "Pikachu",
+          "localId": "87",
+          "setId": "base4",
+          "score": 0.8696,
+          "signals": {
+            "visual": 0.83654,
+            "phash": 0.8125,
+            "color": 0.97124,
+            "ocrName": 1.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "xy12-35",
+          "name": "Pikachu",
+          "localId": "35",
+          "setId": "xy12",
+          "score": 0.847,
+          "signals": {
+            "visual": 0.80243,
+            "phash": 0.87891,
+            "color": 0.92974,
+            "ocrName": 1.0,
+            "ocrSerial": 0.0
+          }
+        },
+        {
+          "id": "base1-58",
+          "name": "Pikachu",
+          "localId": "58",
+          "setId": "base1",
+          "score": 0.8347,
+          "signals": {
+            "visual": 0.78704,
+            "phash": 0.85547,
+            "color": 0.93464,
+            "ocrName": 1.0,
+            "ocrSerial": 0.0
+          }
+        }
+      ],
+      "score_gap": 0.0226,
+      "look_alike_warning": true,
+      "look_alike_reason": "Multiple look-alike printings of Pikachu detected (Base Set 2 #87 vs Evolutions #35). Verify the set symbol and card number at the bottom.",
+      "ocr_output": {
+        "rawName": "Pikachu",
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "setTotal": null
+      },
+      "blur_sharpness": {
+        "width": 720,
+        "height": 960,
+        "sharpness_native": 20.76,
+        "sharpness_norm480": 126.54,
+        "brightness_mean": 94.12
+      },
+      "tags": [
+        "blurry",
+        "look_alike",
+        "promo_or_reprint",
+        "warm_light"
+      ],
+      "latency_ms": 1971.57,
+      "failure_category": "ocr_miss",
+      "error": null
+    }
+  ]
+}

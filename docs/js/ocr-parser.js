@@ -435,6 +435,136 @@ export async function terminateOcrWorker() {
   }
 }
 
+const MIN_WORD_CONFIDENCE = 60;
+const MIN_OVERALL_CONFIDENCE = 58;
+const MIN_STRIP_SHARPNESS_BOTH = 18;
+const MIN_STRIP_CONTRAST_BOTH = 22;
+const MIN_SINGLE_STRIP_SHARPNESS = 14;
+const MIN_SINGLE_STRIP_CONTRAST = 18;
+
+function isGarbageOcrToken(token, allowSerialPunct = false) {
+  const t = String(token || '').trim();
+  if (!t) return true;
+  if (allowSerialPunct && t === '/') return false;
+  const alnumCount = (t.match(/[A-Za-z0-9\u00e9\u00c9]/g) || []).length;
+  if (alnumCount === 0) return true;
+  const allowedPattern = allowSerialPunct ? /[A-Za-z0-9/\-]/g : /[A-Za-z0-9'\-\u00e9\u00c9]/g;
+  const allowedCount = (t.match(allowedPattern) || []).length;
+  const noiseRatio = (t.length - allowedCount) / t.length;
+  if (noiseRatio > (allowSerialPunct ? 0.35 : 0.40)) return true;
+  return false;
+}
+
+/**
+ * Extracts confident OCR text from a Tesseract.js recognition result.
+ * Filters words by word.confidence >= 60 (or overall confidence >= 58 fallback)
+ * and discards garbage punctuation-heavy tokens so noise never poisons ranking.
+ */
+export function extractConfidentOcrText(
+  res,
+  { minWordConf = MIN_WORD_CONFIDENCE, minOverallConf = MIN_OVERALL_CONFIDENCE, allowSerialPunct = false } = {},
+) {
+  const data = res?.data;
+  if (!data) return '';
+
+  if (Array.isArray(data.words) && data.words.length > 0) {
+    const kept = [];
+    for (const w of data.words) {
+      const conf = Number(w?.confidence ?? -1);
+      if (!Number.isFinite(conf) || conf < minWordConf) continue;
+      const txt = String(w?.text || '').trim();
+      if (!txt || isGarbageOcrToken(txt, allowSerialPunct)) continue;
+      kept.push(txt);
+    }
+    return kept.join(' ').trim();
+  }
+
+  const overallConf = Number(data.confidence ?? 0);
+  if (!Number.isFinite(overallConf) || overallConf < minOverallConf) {
+    return '';
+  }
+  const raw = String(data.text || '').trim();
+  if (!raw) return '';
+  const kept = raw
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t && !isGarbageOcrToken(t, allowSerialPunct));
+  return kept.join(' ').trim();
+}
+
+/**
+ * Measures canonical-scale (245x342) strip sharpness (Laplacian variance) and
+ * robust 2%..98% contrast on a fractional box of a card crop canvas.
+ */
+function measureStripReadability(srcCanvas, box) {
+  const canonW = 245;
+  const canonH = 342;
+  const x0 = Math.max(0, Math.round(box[0] * canonW));
+  const y0 = Math.max(0, Math.round(box[1] * canonH));
+  const x1 = Math.min(canonW, Math.max(x0 + 6, Math.round(box[2] * canonW)));
+  const y1 = Math.min(canonH, Math.max(y0 + 6, Math.round(box[3] * canonH)));
+  const cw = x1 - x0;
+  const ch = y1 - y0;
+
+  const tmp = document.createElement('canvas');
+  tmp.width = cw;
+  tmp.height = ch;
+  const ctx = tmp.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'medium';
+  const sx0 = Math.max(0, Math.round(box[0] * srcCanvas.width));
+  const sy0 = Math.max(0, Math.round(box[1] * srcCanvas.height));
+  const sw = Math.max(4, Math.round((box[2] - box[0]) * srcCanvas.width));
+  const sh = Math.max(4, Math.round((box[3] - box[1]) * srcCanvas.height));
+  ctx.drawImage(srcCanvas, sx0, sy0, sw, sh, 0, 0, cw, ch);
+
+  const d = ctx.getImageData(0, 0, cw, ch).data;
+  const n = cw * ch;
+  const gray = new Float32Array(n);
+  const hist = new Uint32Array(256);
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const l = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+    gray[i] = l;
+    const bin = l < 0 ? 0 : (l > 255 ? 255 : Math.round(l));
+    hist[bin]++;
+  }
+
+  const lowTarget = Math.floor(n * 0.02);
+  const highTarget = Math.ceil(n * 0.98);
+  let acc = 0;
+  let p2 = 0;
+  let p98 = 255;
+  let foundLow = false;
+  for (let b = 0; b < 256; b++) {
+    acc += hist[b];
+    if (!foundLow && acc >= lowTarget) {
+      p2 = b;
+      foundLow = true;
+    }
+    if (acc >= highTarget) {
+      p98 = b;
+      break;
+    }
+  }
+
+  let lapSum = 0;
+  let lapSqSum = 0;
+  let cnt = 0;
+  for (let y = 1; y < ch - 1; y++) {
+    const row = y * cw;
+    for (let x = 1; x < cw - 1; x++) {
+      const idx = row + x;
+      const lap = -4 * gray[idx] + gray[idx - 1] + gray[idx + 1] + gray[idx - cw] + gray[idx + cw];
+      lapSum += lap;
+      lapSqSum += lap * lap;
+      cnt++;
+    }
+  }
+  const mean = cnt > 0 ? lapSum / cnt : 0;
+  const sharpness = cnt > 0 ? Math.max(0, lapSqSum / cnt - mean * mean) : 0;
+  return { sharpness, contrast: Math.max(0, p98 - p2) };
+}
+
 function makeEnhancedStripCanvas(srcCanvas, box, scale, invert) {
   const sw = srcCanvas.width;
   const sh = srcCanvas.height;
@@ -446,8 +576,10 @@ function makeEnhancedStripCanvas(srcCanvas, box, scale, invert) {
   const ch = y1 - y0;
 
   const pad = 10;
-  const outW = cw * scale + pad * 2;
-  const outH = ch * scale + pad * 2;
+  const innerW = cw * scale;
+  const innerH = ch * scale;
+  const outW = innerW + pad * 2;
+  const outH = innerH + pad * 2;
   const canvas = document.createElement('canvas');
   canvas.width = outW;
   canvas.height = outH;
@@ -456,30 +588,79 @@ function makeEnhancedStripCanvas(srcCanvas, box, scale, invert) {
   ctx.fillRect(0, 0, outW, outH);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(srcCanvas, x0, y0, cw, ch, pad, pad, cw * scale, ch * scale);
+  ctx.drawImage(srcCanvas, x0, y0, cw, ch, pad, pad, innerW, innerH);
 
-  // Convert to grayscale + autocontrast + optional invert (for light text on dark/EX/V cards)
-  const imgData = ctx.getImageData(pad, pad, cw * scale, ch * scale);
+  // Convert to grayscale + robust 2%..98% percentile stretch + gentle 3x3 unsharp mask
+  const imgData = ctx.getImageData(pad, pad, innerW, innerH);
   const d = imgData.data;
+  const n = innerW * innerH;
+  const lumas = new Uint8Array(n);
+  const hist = new Uint32Array(256);
   let minL = 255;
   let maxL = 0;
-  const lumas = new Uint8Array(cw * scale * ch * scale);
-  for (let i = 0, p = 0; i < lumas.length; i++, p += 4) {
-    const l = Math.round(0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]);
+
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const l = Math.max(0, Math.min(255, Math.round(0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2])));
     lumas[i] = l;
+    hist[l]++;
     if (l < minL) minL = l;
     if (l > maxL) maxL = l;
   }
-  const span = Math.max(1, maxL - minL);
-  for (let i = 0, p = 0; i < lumas.length; i++, p += 4) {
-    let v = ((lumas[i] - minL) * 255) / span;
-    v = (v - 128) * 1.45 + 128;
-    v = Math.max(0, Math.min(255, Math.round(v)));
-    if (invert) v = 255 - v;
-    d[p] = v;
-    d[p + 1] = v;
-    d[p + 2] = v;
-    d[p + 3] = 255;
+
+  const lowTarget = Math.floor(n * 0.02);
+  const highTarget = Math.ceil(n * 0.98);
+  let acc = 0;
+  let p2 = minL;
+  let p98 = maxL;
+  let foundLow = false;
+  for (let b = 0; b < 256; b++) {
+    acc += hist[b];
+    if (!foundLow && acc >= lowTarget) {
+      p2 = b;
+      foundLow = true;
+    }
+    if (acc >= highTarget) {
+      p98 = b;
+      break;
+    }
+  }
+
+  const low = p98 > p2 ? p2 : minL;
+  const span = Math.max(1, (p98 > p2 ? p98 : maxL) - low);
+  const stretched = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let v = ((lumas[i] - low) * 255) / span;
+    if (v < 0) v = 0;
+    else if (v > 255) v = 255;
+    v = (v - 128) * 1.35 + 128;
+    stretched[i] = v < 0 ? 0 : (v > 255 ? 255 : v);
+  }
+
+  // Gentle 3x3 unsharp mask (Gaussian [1,2,1;2,4,2;1,2,1]/16, amount = 0.65)
+  const unsharpAmount = 0.65;
+  for (let y = 0; y < innerH; y++) {
+    const ym = (y > 0 ? y - 1 : 0) * innerW;
+    const yc = y * innerW;
+    const yp = (y + 1 < innerH ? y + 1 : innerH - 1) * innerW;
+    for (let x = 0; x < innerW; x++) {
+      const xm = x > 0 ? x - 1 : 0;
+      const xp = x + 1 < innerW ? x + 1 : innerW - 1;
+      const center = stretched[yc + x];
+      const blur =
+        (stretched[ym + xm] + 2 * stretched[ym + x] + stretched[ym + xp] +
+          2 * stretched[yc + xm] + 4 * center + 2 * stretched[yc + xp] +
+          stretched[yp + xm] + 2 * stretched[yp + x] + stretched[yp + xp]) *
+        0.0625;
+      let v = Math.round(center + unsharpAmount * (center - blur));
+      if (v < 0) v = 0;
+      else if (v > 255) v = 255;
+      if (invert) v = 255 - v;
+      const p = (yc + x) * 4;
+      d[p] = v;
+      d[p + 1] = v;
+      d[p + 2] = v;
+      d[p + 3] = 255;
+    }
   }
   ctx.putImageData(imgData, pad, pad);
   return canvas;
@@ -487,10 +668,12 @@ function makeEnhancedStripCanvas(srcCanvas, box, scale, invert) {
 
 /**
  * Run targeted zone OCR (Name Strip + Serial Strip corners) on a canonical ~245x342 canvas.
+ * Skips immediately if opts.isBlurry is true or strips are too blurry/low-contrast for legible text.
  * @param {HTMLCanvasElement} cropCanvas
- * @returns {Promise<{ rawName: string, cleanedName: string, rawSerial: string, normalizedSerial: string, localPart: string, promoSetHint: string|null, setTotal: number|null }>}
+ * @param {{ isBlurry?: boolean }} [opts]
+ * @returns {Promise<{ rawName: string, cleanedName: string, rawSerial: string, normalizedSerial: string, localPart: string, promoSetHint: string|null, setTotal: number|null, skippedLowSharpness: boolean }>}
  */
-export async function runCardOcr(cropCanvas) {
+export async function runCardOcr(cropCanvas, opts = {}) {
   const empty = {
     rawName: '',
     cleanedName: '',
@@ -499,13 +682,35 @@ export async function runCardOcr(cropCanvas) {
     localPart: '',
     promoSetHint: null,
     setTotal: null,
+    skippedLowSharpness: false,
   };
+
+  if (opts?.isBlurry) {
+    return { ...empty, skippedLowSharpness: true };
+  }
+
+  const ocrSrc = cropCanvas?._ocrCanvas || cropCanvas;
+  if (!ocrSrc || !ocrSrc.width || !ocrSrc.height) {
+    return empty;
+  }
+
+  // Fast readability check before spinning up Tesseract.js so blurry crops never yield garbage OCR
+  const nameRead = measureStripReadability(ocrSrc, [0.04, 0.02, 0.80, 0.15]);
+  const serialRead = measureStripReadability(ocrSrc, [0.02, 0.86, 0.98, 0.99]);
+  const bothTooBlurry =
+    nameRead.sharpness < MIN_STRIP_SHARPNESS_BOTH &&
+    serialRead.sharpness < MIN_STRIP_SHARPNESS_BOTH;
+  const bothTooFlat =
+    nameRead.contrast < MIN_STRIP_CONTRAST_BOTH &&
+    serialRead.contrast < MIN_STRIP_CONTRAST_BOTH;
+  if (bothTooBlurry || bothTooFlat) {
+    return { ...empty, skippedLowSharpness: true };
+  }
 
   const worker = await getOcrWorker();
   if (!worker) return empty;
 
   try {
-    const ocrSrc = cropCanvas._ocrCanvas || cropCanvas;
     const nameScale = ocrSrc.width >= 450 ? 2 : 3;
     const serialScale = ocrSrc.width >= 450 ? 2 : 3;
 
@@ -513,19 +718,29 @@ export async function runCardOcr(cropCanvas) {
     let bestRawName = '';
     let bestCleanName = '';
     let bestAlpha = 0;
-    for (const invert of [false, true]) {
-      const strip = makeEnhancedStripCanvas(ocrSrc, [0.04, 0.02, 0.80, 0.15], nameScale, invert);
-      const res = await worker.recognize(strip);
-      const txt = (res?.data?.text || '').trim();
-      if (!txt) continue;
-      const cl = cleanOcrName(txt);
-      const alphaCount = (cl.match(/[A-Za-z]/g) || []).length;
-      if (alphaCount > bestAlpha) {
-        bestAlpha = alphaCount;
-        bestRawName = txt;
-        bestCleanName = cl;
+    const canReadName =
+      nameRead.sharpness >= MIN_SINGLE_STRIP_SHARPNESS &&
+      nameRead.contrast >= MIN_SINGLE_STRIP_CONTRAST;
+
+    if (canReadName) {
+      for (const invert of [false, true]) {
+        const strip = makeEnhancedStripCanvas(ocrSrc, [0.04, 0.02, 0.80, 0.15], nameScale, invert);
+        const res = await worker.recognize(strip);
+        const txt = extractConfidentOcrText(res, {
+          minWordConf: MIN_WORD_CONFIDENCE,
+          minOverallConf: MIN_OVERALL_CONFIDENCE,
+          allowSerialPunct: false,
+        });
+        if (!txt) continue;
+        const cl = cleanOcrName(txt);
+        const alphaCount = (cl.match(/[A-Za-z]/g) || []).length;
+        if (alphaCount > bestAlpha) {
+          bestAlpha = alphaCount;
+          bestRawName = txt;
+          bestCleanName = cl;
+        }
+        if (bestAlpha >= 5) break;
       }
-      if (bestAlpha >= 5) break;
     }
 
     // 2. Serial Strips (tight bottom corners first to avoid flavor text, then wider & full)
@@ -538,25 +753,34 @@ export async function runCardOcr(cropCanvas) {
     ];
     let bestParsed = parseSerialText('');
     const rawSerials = [];
+    const canReadSerial =
+      serialRead.sharpness >= MIN_SINGLE_STRIP_SHARPNESS &&
+      serialRead.contrast >= MIN_SINGLE_STRIP_CONTRAST;
 
-    for (const zone of serialZones) {
-      for (const invert of [false, true]) {
-        const strip = makeEnhancedStripCanvas(ocrSrc, zone, serialScale, invert);
-        const res = await worker.recognize(strip);
-        const txt = (res?.data?.text || '').trim();
-        if (!txt) continue;
-        rawSerials.push(txt);
-        const parsed = parseSerialText(txt);
-        if (parsed.normalizedSerial) {
-          const curTier = parsed.setTotal !== null || parsed.promoSetHint ? 2 : 1;
-          const bestTier = bestParsed.setTotal !== null || bestParsed.promoSetHint ? 2 : (bestParsed.normalizedSerial ? 1 : 0);
-          if (curTier > bestTier || (curTier === bestTier && parsed.normalizedSerial.length > bestParsed.normalizedSerial.length)) {
-            bestParsed = parsed;
+    if (canReadSerial) {
+      for (const zone of serialZones) {
+        for (const invert of [false, true]) {
+          const strip = makeEnhancedStripCanvas(ocrSrc, zone, serialScale, invert);
+          const res = await worker.recognize(strip);
+          const txt = extractConfidentOcrText(res, {
+            minWordConf: MIN_WORD_CONFIDENCE,
+            minOverallConf: MIN_OVERALL_CONFIDENCE,
+            allowSerialPunct: true,
+          });
+          if (!txt) continue;
+          rawSerials.push(txt);
+          const parsed = parseSerialText(txt);
+          if (parsed.normalizedSerial) {
+            const curTier = parsed.setTotal !== null || parsed.promoSetHint ? 2 : 1;
+            const bestTier = bestParsed.setTotal !== null || bestParsed.promoSetHint ? 2 : (bestParsed.normalizedSerial ? 1 : 0);
+            if (curTier > bestTier || (curTier === bestTier && parsed.normalizedSerial.length > bestParsed.normalizedSerial.length)) {
+              bestParsed = parsed;
+            }
+            if (curTier >= 2) break;
           }
-          if (curTier >= 2) break;
         }
+        if (bestParsed.setTotal !== null || bestParsed.promoSetHint) break;
       }
-      if (bestParsed.setTotal !== null || bestParsed.promoSetHint) break;
     }
 
     const rawSerialOut = bestParsed.rawSerial || rawSerials.filter((v, i, a) => a.indexOf(v) === i).join(' | ').slice(0, 60);
@@ -568,6 +792,7 @@ export async function runCardOcr(cropCanvas) {
       localPart: bestParsed.localPart,
       promoSetHint: bestParsed.promoSetHint,
       setTotal: bestParsed.setTotal,
+      skippedLowSharpness: false,
     };
   } catch (err) {
     console.warn('[ocr-parser] OCR pass failed:', err);

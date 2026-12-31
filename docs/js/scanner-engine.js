@@ -1,20 +1,23 @@
 /**
- * Browser-side Pokémon Card Scanner Engine (pure zero-build ES6 module).
+ * Browser-side Pokémon Card Scanner Engine — PokéVault V2 Multi-Domain Vision + OCR (pure ES6, zero-build).
  *
- * Implements CONTRACTS.md verbatim:
+ * Implements CONTRACTS.md verbatim + 100% dual-parity with ml/recognizer.py & ml/fusion_config.json v4.0.0:
  *   - initScanner(onProgress)
  *   - getScannerStatus()
  *   - searchCatalog(query, limit)
  *   - detectCardsInImage(source, options)
  *   - identifyCard(cropCanvas, options)
  *
- * Features:
- *   - Native DecompressionStream('gzip') decompression of docs/data/*.gz
- *   - IndexedDB persistence for instant repeat visits
- *   - Instant pHash+color recognition while onnx-community/dinov2-small loads lazily
- *     via @huggingface/transformers v3 (WebGPU with automatic WASM fallback)
- *   - Bit-exact 28-byte multi-zone pHash/color parity with ml/phash.py
- *   - Identical fusion weights & look-alike detection rules as ml/fusion_config.json
+ * V2 Features:
+ *   - Native DecompressionStream('gzip') decompression of V2 multi-domain assets:
+ *       embeddings-int8.bin.gz (384-D sharp CLS), embeddings-blur-int8.bin.gz (384-D blur CLS+0.60*PatchMean),
+ *       spatial-layout-int8.bin.gz (366-D blur-immune spatial layout), phash-index.bin.gz (28B), cards-meta.json.gz
+ *   - Low-RAM typed arrays (~26 MB total in browser) + IndexedDB persistence keyed by manifest version 2.0.0
+ *   - Single DINOv2-small forward pass extracts q_cls, q_patch, and q_blur = L2Norm(q_cls + 0.60 * q_patch)
+ *   - Bit-exact JS mirror of ml/spatial_layout.py (exact integer box-bins, per_channel_chroma, artWeight=0.85)
+ *   - Per-query z-score calibration + sharpness-adaptive multi-domain fusion + smooth sigmoid calibration
+ *   - Image quality assessment (measureImageQuality), gentle enhancement (enhanceForRecognition),
+ *     blurry-crop OCR suppression (isBlurry), 88% center-crop TTA, and _ringCrop fallback view selection
  */
 
 import {
@@ -23,6 +26,10 @@ import {
   detectCardsInCanvas,
   sourceToCanvas,
 } from './quad-detector.js';
+import {
+  measureImageQuality,
+  enhanceForRecognition,
+} from './image-enhance.js';
 import {
   normalizeAlnum,
   stripLeadingZeros,
@@ -36,24 +43,54 @@ const IDB_NAME = 'pokemon-card-scanner-index';
 const IDB_VERSION = 1;
 const IDB_STORE = 'blobs';
 
-// Mirrors ml/fusion_config.json v3.0.0 identically
+// Mirrors ml/fusion_config.json v4.1.0 identically
 const FUSION_CONFIG = {
+  version: '4.1.0',
   dinov2InputSize: 224,
   imagenetMean: [0.485, 0.456, 0.406],
   imagenetStd: [0.229, 0.224, 0.225],
   excludePocketByDefault: true,
+  v2: {
+    patchTokenStart: 1,
+    patchMeanAlpha: 0.60,
+    blurrySharpnessThreshold: 48.0,
+    sharpRampLow: 20.0,
+    sharpRampHigh: 62.0,
+    domainWeightsSharp: { sharp: 0.60, blur: 0.24, spatial: 0.16 },
+    domainWeightsBlurry: { sharp: 0.12, blur: 0.48, spatial: 0.40 },
+    spatialConfLow: 0.38,
+    spatialConfHigh: 0.72,
+    spatialConfMin: 0.12,
+    spatialZFloor: -0.5,
+    zSigmoidMid: 3.0,
+    zSigmoidScale: 2.05,
+    ttaCropFrac: 0.88,
+    ttaMarginOffset: 0.10,
+    ttaTriggerSharpnessBelow: 48.0,
+    ttaTriggerVisBelow: 0.68,
+    ringCropTriggerSharpnessBelow: 60.0,
+    ringCropTriggerVisBelow: 0.74,
+    ringCropWinMargin: 0.08,
+    adapterEnabled: true,
+    adapterFile: 'data/adapter-weights.bin.gz',
+    adapterAlphaSharpS: 0.30,
+    adapterAlphaBlurS: 1.0,
+    adapterAlphaSharpB: 0.90,
+    adapterAlphaBlurB: 1.0,
+  },
   phash: {
     fullWeight: 0.45,
     artworkWeight: 0.55,
     artworkBox: [0.08, 0.12, 0.92, 0.52],
   },
   retrieval: {
-    shortlistSize: 180,
+    shortlistSize: 220,
     ocrRescueLimit: 30,
     defaultTopK: 5,
-    try180FlipBelowVisual: 0.78,
+    try180FlipBelowVisual: 0.70,
     try180FlipBelowPhash: 0.72,
     try180FlipTieMargin: 0.03,
+    try180FlipTieMaxZ: 5.2,
     flipOrientGainMin: 0.045,
   },
   ocrVisualGate: {
@@ -62,24 +99,40 @@ const FUSION_CONFIG = {
     minGate: 0.15,
   },
   weights: {
-    fullWithOcr: { visual: 0.58, phash: 0.06, color: 0.04, ocrName: 0.12, ocrSerial: 0.20 },
-    fullWithNameOnly: { visual: 0.72, phash: 0.06, color: 0.05, ocrName: 0.17, ocrSerial: 0.00 },
-    fullWithSerialOnly: { visual: 0.66, phash: 0.06, color: 0.04, ocrName: 0.00, ocrSerial: 0.24 },
-    fullNoOcr: { visual: 0.87, phash: 0.07, color: 0.06, ocrName: 0.00, ocrSerial: 0.00 },
+    fullWithOcr: { visual: 0.60, phash: 0.05, color: 0.03, ocrName: 0.12, ocrSerial: 0.20 },
+    fullWithNameOnly: { visual: 0.76, phash: 0.05, color: 0.04, ocrName: 0.15, ocrSerial: 0.00 },
+    fullWithSerialOnly: { visual: 0.68, phash: 0.05, color: 0.03, ocrName: 0.00, ocrSerial: 0.24 },
+    fullNoOcr: { visual: 0.90, phash: 0.06, color: 0.04, ocrName: 0.00, ocrSerial: 0.00 },
+    blurNoOcr: { visual: 0.95, phash: 0.03, color: 0.02, ocrName: 0.00, ocrSerial: 0.00 },
     phashOnlyWithOcr: { visual: 0.00, phash: 0.42, color: 0.16, ocrName: 0.18, ocrSerial: 0.24 },
     phashOnlyNoOcr: { visual: 0.00, phash: 0.74, color: 0.26, ocrName: 0.00, ocrSerial: 0.00 },
   },
   lookAlike: {
-    visualTopMargin: 0.035,
-    visualMinHigh: 0.84,
+    visualTopMargin: 0.045,
+    visualMinHigh: 0.78,
     scoreTopMargin: 0.045,
-    sameNameVisualMin: 0.64,
-    sameNameVisualGap: 0.15,
-    sameNameScoreGap: 0.14,
-    speciesTokenGap: 0.11,
-    catalogTwinCosine: 0.82,
+    sameNameVisualMin: 0.56,
+    sameNameVisualGap: 0.22,
+    sameNameScoreGap: 0.18,
+    speciesTokenGap: 0.14,
+    catalogTwinCosine: 0.79,
     visualTensionMargin: 0.02,
   },
+};
+
+const DEFAULT_SPATIAL_CONFIG = {
+  dim: 366,
+  fullGrid: [8, 12],
+  useArtBox: true,
+  artGrid: [6, 4],
+  artBox: [0.08, 0.12, 0.92, 0.52],
+  artWeight: 0.85,
+  normMode: 'per_channel_chroma',
+  chromaWeight: 0.35,
+  eps: 0.001,
+  resample: 'box',
+  quantMode: 'fixed',
+  quantScale: 127.0,
 };
 
 const POCKET_SET_RE = /^(?:A\d+[a-z]?|B\d+[a-z]?|P-[A-Z])$/;
@@ -106,6 +159,18 @@ function wholeSpeciesOverlap(baseA, nameB) {
   return tokens.includes(baseA);
 }
 
+function hasFullQualityMetrics(q) {
+  return Boolean(
+    q &&
+    typeof q === 'object' &&
+    typeof q.sharpnessScore === 'number' &&
+    Number.isFinite(q.sharpnessScore) &&
+    typeof q.brightness === 'number' &&
+    Number.isFinite(q.brightness) &&
+    typeof q.isBlurry === 'boolean'
+  );
+}
+
 // Precomputed 256-entry popcount table
 const POPCOUNT = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
@@ -118,17 +183,26 @@ for (let i = 0; i < 256; i++) {
   POPCOUNT[i] = c;
 }
 
-// Engine singleton state
+// Engine singleton state (~26 MB total typed arrays for 22,127 cards)
 const state = {
   manifest: null,
-  meta: null,           // Array<[id, name, localId, setId, setName, setOfficial, imageBase]>
-  embeddings: null,     // Int8Array (count * 384)
-  embNorms: null,       // Float32Array (count) - L2 norm of raw int8 vectors
-  phash: null,          // Uint8Array (count * 28)
-  isPocket: null,       // Uint8Array (count) - 1 if digital TCG Pocket card
-  idToIdx: null,        // Map<string, number>
-  speciesLookup: null,  // Map<string, number[]>
-  serialLookup: null,   // Map<string, number[]>
+  meta: null,              // Array<[id, name, localId, setId, setName, setOfficial, imageBase]>
+  embeddings: null,        // Int8Array (count * 384) - sharp CLS
+  embNorms: null,          // Float32Array (count)
+  embeddingsBlur: null,    // Int8Array (count * 384) - blur CLS + 0.60*PatchMean
+  embBlurNorms: null,      // Float32Array (count)
+  spatialLayout: null,     // Int8Array (count * 366) - blur-immune spatial layout
+  spatialNorms: null,      // Float32Array (count)
+  spatialConfig: DEFAULT_SPATIAL_CONFIG,
+  spatialDim: 366,
+  patchTokenStart: 1,
+  patchMeanAlpha: 0.60,
+  adapter: null,           // Parsed rank-128 contrastive adapter weights (optional, ~188 KB gz)
+  phash: null,             // Uint8Array (count * 28)
+  isPocket: null,          // Uint8Array (count) - 1 if digital TCG Pocket card
+  idToIdx: null,           // Map<string, number>
+  speciesLookup: null,     // Map<string, number[]>
+  serialLookup: null,      // Map<string, number[]>
   count: 0,
   dim: 384,
   indexLoaded: false,
@@ -137,7 +211,7 @@ const state = {
   modelBackend: null,
   model: null,
   TensorClass: null,
-  mode: 'loading',      // 'loading' | 'phash-ready' | 'full-ready' | 'error'
+  mode: 'loading',         // 'loading' | 'phash-ready' | 'full-ready' | 'error'
   error: null,
   initPromise: null,
   modelPromise: null,
@@ -156,7 +230,6 @@ function emitProgress(stage, message, progress, mode = state.mode) {
 }
 
 function resolveDataUrl(relPath) {
-  // Resolves relative to docs/ (works both at root / and GitHub Pages /<repo>/)
   const clean = String(relPath || '').replace(/^\/+/, '');
   return new URL(`../${clean}`, import.meta.url).href;
 }
@@ -218,7 +291,6 @@ async function fetchAndDecompressGzip(url) {
   }
   const rawBuf = await resp.arrayBuffer();
 
-  // Handle servers that already transparently gunzipped or raw gzip bytes
   const head = new Uint8Array(rawBuf, 0, Math.min(2, rawBuf.byteLength));
   const isGzip = head.length >= 2 && head[0] === 0x1f && head[1] === 0x8b;
   if (!isGzip) {
@@ -233,21 +305,29 @@ async function fetchAndDecompressGzip(url) {
   return await new Response(stream).arrayBuffer();
 }
 
-function buildAuxLookups() {
-  const count = state.count;
-  const dim = state.dim;
-  const emb = state.embeddings;
+function computeRowNormsInt8(arr, count, dim) {
   const norms = new Float32Array(count);
   for (let i = 0; i < count; i++) {
     const off = i * dim;
     let sumSq = 0;
     for (let d = 0; d < dim; d++) {
-      const v = emb[off + d];
+      const v = arr[off + d];
       sumSq += v * v;
     }
     norms[i] = Math.sqrt(sumSq) || 1.0;
   }
-  state.embNorms = norms;
+  return norms;
+}
+
+function buildAuxLookups() {
+  const count = state.count;
+  state.embNorms = computeRowNormsInt8(state.embeddings, count, state.dim);
+  state.embBlurNorms = state.embeddingsBlur
+    ? computeRowNormsInt8(state.embeddingsBlur, count, state.dim)
+    : null;
+  state.spatialNorms = state.spatialLayout
+    ? computeRowNormsInt8(state.spatialLayout, count, state.spatialDim)
+    : null;
 
   const pocketMask = new Uint8Array(count);
   const idMap = new Map();
@@ -286,6 +366,191 @@ function buildAuxLookups() {
   state.idToIdx = idMap;
   state.speciesLookup = speciesMap;
   state.serialLookup = lookup;
+}
+
+// --- Bit-Exact 366-D Blur-Immune Spatial Color Layout (mirrors ml/spatial_layout.py verbatim) ---
+
+function exactBoxGridRgba(rgba, w, h, x0, y0, x1, y1, gw, gh) {
+  const cx0 = Math.max(0, Math.min(x0, w - 1));
+  const cx1 = Math.max(cx0 + 1, Math.min(x1, w));
+  const cy0 = Math.max(0, Math.min(y0, h - 1));
+  const cy1 = Math.max(cy0 + 1, Math.min(y1, h));
+  const rw = cx1 - cx0;
+  const rh = cy1 - cy0;
+
+  const grid = new Float64Array(gh * gw * 3);
+  for (let r = 0; r < gh; r++) {
+    const ry0 = cy0 + Math.floor((r * rh) / gh);
+    const ry1 = Math.max(ry0 + 1, cy0 + Math.floor(((r + 1) * rh) / gh));
+    for (let c = 0; c < gw; c++) {
+      const bx0 = cx0 + Math.floor((c * rw) / gw);
+      const bx1 = Math.max(bx0 + 1, cx0 + Math.floor(((c + 1) * rw) / gw));
+      let sr = 0;
+      let sg = 0;
+      let sb = 0;
+      let cnt = 0;
+      for (let y = ry0; y < ry1; y++) {
+        let p = (y * w + bx0) * 4;
+        for (let x = bx0; x < bx1; x++, p += 4) {
+          sr += rgba[p];
+          sg += rgba[p + 1];
+          sb += rgba[p + 2];
+          cnt++;
+        }
+      }
+      const inv = cnt > 0 ? 1 / cnt : 0;
+      const gOff = (r * gw + c) * 3;
+      grid[gOff] = sr * inv;
+      grid[gOff + 1] = sg * inv;
+      grid[gOff + 2] = sb * inv;
+    }
+  }
+  return grid;
+}
+
+function normalizeSpatialGrid(grid, normMode, eps, chromaWeight) {
+  const nVals = grid.length;
+  const nCells = nVals / 3;
+  const inv255 = 1.0 / 255.0;
+  const g = new Float64Array(nVals);
+  for (let i = 0; i < nVals; i++) g[i] = grid[i] * inv255;
+
+  if (normMode === 'joint') {
+    let mean = 0;
+    for (let i = 0; i < nVals; i++) mean += g[i];
+    mean /= nVals;
+    let varSum = 0;
+    for (let i = 0; i < nVals; i++) {
+      const d = g[i] - mean;
+      varSum += d * d;
+    }
+    const denom = Math.max(Math.sqrt(varSum / nVals), eps);
+    const out = new Float32Array(nVals);
+    for (let i = 0; i < nVals; i++) out[i] = (g[i] - mean) / denom;
+    return out;
+  }
+
+  // Per-channel mean & population std (for both 'per_channel' and 'per_channel_chroma')
+  const cMean = [0, 0, 0];
+  for (let i = 0; i < nVals; i += 3) {
+    cMean[0] += g[i];
+    cMean[1] += g[i + 1];
+    cMean[2] += g[i + 2];
+  }
+  cMean[0] /= nCells;
+  cMean[1] /= nCells;
+  cMean[2] /= nCells;
+
+  const cVar = [0, 0, 0];
+  for (let i = 0; i < nVals; i += 3) {
+    const d0 = g[i] - cMean[0];
+    const d1 = g[i + 1] - cMean[1];
+    const d2 = g[i + 2] - cMean[2];
+    cVar[0] += d0 * d0;
+    cVar[1] += d1 * d1;
+    cVar[2] += d2 * d2;
+  }
+  const denom0 = Math.max(Math.sqrt(cVar[0] / nCells), eps);
+  const denom1 = Math.max(Math.sqrt(cVar[1] / nCells), eps);
+  const denom2 = Math.max(Math.sqrt(cVar[2] / nCells), eps);
+
+  const includeChroma = normMode === 'per_channel_chroma';
+  const out = new Float32Array(includeChroma ? nVals + 3 : nVals);
+  for (let i = 0; i < nVals; i += 3) {
+    out[i] = (g[i] - cMean[0]) / denom0;
+    out[i + 1] = (g[i + 1] - cMean[1]) / denom1;
+    out[i + 2] = (g[i + 2] - cMean[2]) / denom2;
+  }
+
+  if (includeChroma) {
+    const gMean = (cMean[0] + cMean[1] + cMean[2]) / 3.0;
+    let gVar = 0;
+    for (let i = 0; i < nVals; i++) {
+      const d = g[i] - gMean;
+      gVar += d * d;
+    }
+    const gStd = Math.max(Math.sqrt(gVar / nVals), eps);
+    const scale = chromaWeight * Math.sqrt(nCells);
+    out[nVals] = ((cMean[0] - gMean) / gStd) * scale;
+    out[nVals + 1] = ((cMean[1] - gMean) / gStd) * scale;
+    out[nVals + 2] = ((cMean[2] - gMean) / gStd) * scale;
+  }
+  return out;
+}
+
+/**
+ * Compute L2-normalized float32 spatial layout descriptor matching ml/spatial_layout.py bit-for-bit.
+ * @param {HTMLCanvasElement|ImageData} cropCanvasOrRgba
+ * @param {object} [cfg]
+ * @returns {Float32Array}
+ */
+export function computeSpatialFloat(cropCanvasOrRgba, cfg = state.spatialConfig || DEFAULT_SPATIAL_CONFIG) {
+  let rgba;
+  const w = CANONICAL_W;
+  const h = CANONICAL_H;
+
+  if (
+    cropCanvasOrRgba &&
+    cropCanvasOrRgba.data &&
+    cropCanvasOrRgba.width === w &&
+    cropCanvasOrRgba.height === h
+  ) {
+    rgba = cropCanvasOrRgba.data;
+  } else {
+    let canon = cropCanvasOrRgba;
+    if (canon.width !== w || canon.height !== h) {
+      canon = document.createElement('canvas');
+      canon.width = w;
+      canon.height = h;
+      const cctx = canon.getContext('2d', { willReadFrequently: true });
+      cctx.imageSmoothingEnabled = true;
+      cctx.imageSmoothingQuality = 'medium';
+      cctx.drawImage(cropCanvasOrRgba, 0, 0, w, h);
+    }
+    rgba = canon.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  }
+
+  const [fw, fh] = cfg.fullGrid || [8, 12];
+  const normMode = cfg.normMode || 'per_channel_chroma';
+  const eps = cfg.eps ?? 0.001;
+  const chromaWeight = cfg.chromaWeight ?? 0.35;
+
+  const fullGrid = exactBoxGridRgba(rgba, w, h, 0, 0, w, h, fw, fh);
+  const fullVec = normalizeSpatialGrid(fullGrid, normMode, eps, chromaWeight);
+
+  let artVec = null;
+  if (cfg.useArtBox && cfg.artGrid && cfg.artGrid[0] > 0 && cfg.artGrid[1] > 0) {
+    const [bx0, by0, bx1, by1] = cfg.artBox || [0.08, 0.12, 0.92, 0.52];
+    const ax0 = Math.round(bx0 * w);
+    const ax1 = Math.round(bx1 * w);
+    const ay0 = Math.round(by0 * h);
+    const ay1 = Math.round(by1 * h);
+    const artGrid = exactBoxGridRgba(rgba, w, h, ax0, ay0, ax1, ay1, cfg.artGrid[0], cfg.artGrid[1]);
+    artVec = normalizeSpatialGrid(artGrid, normMode, eps, chromaWeight);
+
+    let fullSq = 0;
+    for (let i = 0; i < fullVec.length; i++) fullSq += fullVec[i] * fullVec[i];
+    let artSq = 0;
+    for (let i = 0; i < artVec.length; i++) artSq += artVec[i] * artVec[i];
+    const fullNorm = Math.sqrt(fullSq);
+    const artNorm = Math.sqrt(artSq);
+    const artWeight = cfg.artWeight ?? 0.85;
+    if (artNorm > 1e-12 && fullNorm > 1e-12) {
+      const mul = artWeight * (fullNorm / artNorm);
+      for (let i = 0; i < artVec.length; i++) artVec[i] *= mul;
+    }
+  }
+
+  const totalLen = fullVec.length + (artVec ? artVec.length : 0);
+  const vec = new Float32Array(totalLen);
+  vec.set(fullVec, 0);
+  if (artVec) vec.set(artVec, fullVec.length);
+
+  let normSq = 0;
+  for (let i = 0; i < totalLen; i++) normSq += vec[i] * vec[i];
+  const invNorm = 1 / Math.max(Math.sqrt(normSq), 1e-12);
+  for (let i = 0; i < totalLen; i++) vec[i] *= invNorm;
+  return vec;
 }
 
 // --- Bit-Exact 28-Byte Multi-Zone pHash + 2x2 RGB Color (mirrors ml/phash.py) ---
@@ -349,17 +614,14 @@ export function computePhashBytes(cropCanvas) {
   const h = CANONICAL_H;
 
   const out = new Uint8Array(28);
-  // Bytes 0..7: full-card dHash
   out.set(dhashRegionRgba(rgba, w, h, 0, 0, w, h), 0);
 
-  // Bytes 8..15: artwork-box dHash (x: 0.08..0.92, y: 0.12..0.52)
   const ax0 = Math.round(0.08 * w);
   const ax1 = Math.round(0.92 * w);
   const ay0 = Math.round(0.12 * h);
   const ay1 = Math.round(0.52 * h);
   out.set(dhashRegionRgba(rgba, w, h, ax0, ay0, ax1, ay1), 8);
 
-  // Bytes 16..27: 2x2 grid mean RGB (TL, TR, BL, BR)
   const midX = w >> 1;
   const midY = h >> 1;
   const quads = [
@@ -389,7 +651,7 @@ export function computePhashBytes(cropCanvas) {
   return out;
 }
 
-// --- Lazy DINOv2-small ONNX Loader & Inference ---
+// --- Lazy DINOv2-small ONNX Loader & Single-Pass Dual-Domain Inference ---
 
 async function loadDinov2ModelBackground() {
   if (state.modelReady || state.modelLoading) return state.modelPromise;
@@ -426,7 +688,6 @@ async function loadDinov2ModelBackground() {
       };
 
       // Use WASM backend with q8 quantization: verified cosine = 0.99035 vs Python ORT.
-      // (WebGPU + q8 in @huggingface/transformers@3.4.2 produces corrupted embeddings, cosine = -0.01.)
       const model = await AutoModel.from_pretrained(modelId, {
         dtype: 'q8',
         device: 'wasm',
@@ -439,13 +700,12 @@ async function loadDinov2ModelBackground() {
       state.modelReady = true;
       state.modelLoading = false;
       state.mode = 'full-ready';
-      emitProgress('ready', `DINOv2-small ready (${backend.toUpperCase()})`, 1.0, 'full-ready');
+      emitProgress('ready', `DINOv2-small V2 ready (${backend.toUpperCase()})`, 1.0, 'full-ready');
       return true;
     } catch (err) {
       console.warn('[scanner-engine] DINOv2-small unavailable; continuing in pHash+OCR mode:', err);
       state.modelLoading = false;
       state.modelReady = false;
-      // Keep pHash-ready mode functional
       if (state.indexLoaded) {
         state.mode = 'phash-ready';
         emitProgress('phash-only', 'Offline/light mode: pHash + OCR ready', 1.0, 'phash-ready');
@@ -482,7 +742,11 @@ function preprocessCanvasToTensorData(cropCanvas) {
   return data;
 }
 
-async function computeVisualEmbedding(cropCanvas) {
+/**
+ * Single DINOv2-small forward pass returning unit-normalized `{ qCls, qPatch, qBlur }`.
+ * Mirrors ml/recognizer.py `embed_image_dual()` bit-for-bit.
+ */
+async function computeVisualEmbeddings(cropCanvas) {
   const tensorData = preprocessCanvasToTensorData(cropCanvas);
   const size = FUSION_CONFIG.dinov2InputSize;
   const pixelValues = new state.TensorClass('float32', tensorData, [1, 3, size, size]);
@@ -490,24 +754,355 @@ async function computeVisualEmbedding(cropCanvas) {
   const hidden = outputs.last_hidden_state || Object.values(outputs)[0];
   const raw = hidden.data;
   const dim = state.dim;
-  const cls = new Float32Array(dim);
-  let sumSq = 0;
+  const seqLen = Math.floor(raw.length / dim);
+  const patchStart = state.patchTokenStart;
+  const alpha = state.patchMeanAlpha;
+
+  const qCls = new Float32Array(dim);
+  let clsSq = 0;
   for (let d = 0; d < dim; d++) {
     const v = raw[d]; // Token 0 = [CLS]
-    cls[d] = v;
-    sumSq += v * v;
+    qCls[d] = v;
+    clsSq += v * v;
   }
-  const invNorm = 1 / (Math.sqrt(sumSq) || 1e-12);
-  for (let d = 0; d < dim; d++) cls[d] *= invNorm;
-  return cls;
+  const invCls = 1 / Math.max(Math.sqrt(clsSq), 1e-12);
+  for (let d = 0; d < dim; d++) qCls[d] *= invCls;
+
+  const qPatch = new Float32Array(dim);
+  const nPatch = Math.max(1, seqLen - patchStart);
+  for (let t = patchStart; t < seqLen; t++) {
+    const off = t * dim;
+    for (let d = 0; d < dim; d++) {
+      qPatch[d] += raw[off + d];
+    }
+  }
+  const invCount = 1 / nPatch;
+  let patchSq = 0;
+  for (let d = 0; d < dim; d++) {
+    const v = qPatch[d] * invCount;
+    qPatch[d] = v;
+    patchSq += v * v;
+  }
+  const invPatch = 1 / Math.max(Math.sqrt(patchSq), 1e-12);
+  for (let d = 0; d < dim; d++) qPatch[d] *= invPatch;
+
+  const qBlur = new Float32Array(dim);
+  let blurSq = 0;
+  for (let d = 0; d < dim; d++) {
+    const v = qCls[d] + alpha * qPatch[d];
+    qBlur[d] = v;
+    blurSq += v * v;
+  }
+  const invBlur = 1 / Math.max(Math.sqrt(blurSq), 1e-12);
+  for (let d = 0; d < dim; d++) qBlur[d] *= invBlur;
+
+  return { qCls, qPatch, qBlur };
+}
+
+// --- Per-Query Z-Score & Multi-Domain Scoring Helpers (mirrors ml/recognizer.py) ---
+
+function dotInt8Matrix(mat, norms, qVec, count, dim) {
+  const out = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const off = i * dim;
+    let dot = 0;
+    for (let d = 0; d < dim; d++) {
+      dot += mat[off + d] * qVec[d];
+    }
+    out[i] = dot / norms[i];
+  }
+  return out;
+}
+
+function znormActive(scores, excludePocket) {
+  const n = scores.length;
+  const pkt = state.isPocket;
+  let sum = 0;
+  let cnt = 0;
+  for (let i = 0; i < n; i++) {
+    if (excludePocket && pkt && pkt[i]) continue;
+    sum += scores[i];
+    cnt++;
+  }
+  const out = new Float32Array(n);
+  if (cnt <= 0) return out;
+  const mu = sum / cnt;
+  let varSum = 0;
+  for (let i = 0; i < n; i++) {
+    if (excludePocket && pkt && pkt[i]) continue;
+    const d = scores[i] - mu;
+    varSum += d * d;
+  }
+  const invSd = 1 / Math.max(Math.sqrt(varSum / cnt), 1e-4);
+  for (let i = 0; i < n; i++) {
+    out[i] = (scores[i] - mu) * invSd;
+  }
+  return out;
+}
+
+function zToCalibratedVisualScalar(z, zMid, zScale) {
+  const s = Math.max(-20, Math.min(20, (z - zMid) / Math.max(zScale, 1e-4)));
+  return 1 / (1 + Math.exp(-s));
+}
+
+function zToCalibratedVisualArray(zScores, zMid, zScale) {
+  const n = zScores.length;
+  const out = new Float32Array(n);
+  const invScale = 1 / Math.max(zScale, 1e-4);
+  for (let i = 0; i < n; i++) {
+    const s = Math.max(-20, Math.min(20, (zScores[i] - zMid) * invScale));
+    out[i] = 1 / (1 + Math.exp(-s));
+  }
+  return out;
+}
+
+function getDomainWeights(sharpnessScore) {
+  const v2 = FUSION_CONFIG.v2;
+  const t = Math.max(0, Math.min(1, (sharpnessScore - v2.sharpRampLow) / Math.max(v2.sharpRampHigh - v2.sharpRampLow, 1e-4)));
+  const ws = v2.domainWeightsSharp;
+  const wb = v2.domainWeightsBlurry;
+
+  let wS = wb.sharp + (ws.sharp - wb.sharp) * t;
+  let wB = state.embeddingsBlur ? (wb.blur + (ws.blur - wb.blur) * t) : 0;
+  let wSp = state.spatialLayout ? (wb.spatial + (ws.spatial - wb.spatial) * t) : 0;
+  const wSum = wS + wB + wSp;
+  if (wSum <= 1e-8) return [1, 0, 0];
+  return [wS / wSum, wB / wSum, wSp / wSum];
+}
+
+function ensureCanonicalCanvas(canvas) {
+  if (canvas.width === CANONICAL_W && canvas.height === CANONICAL_H) {
+    return canvas;
+  }
+  const out = document.createElement('canvas');
+  out.width = CANONICAL_W;
+  out.height = CANONICAL_H;
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(canvas, 0, 0, CANONICAL_W, CANONICAL_H);
+  return out;
+}
+
+function centerCropCanonical(canvas, frac = 0.88) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const mx = Math.max(1, Math.round(w * (1 - frac) * 0.5));
+  const my = Math.max(1, Math.round(h * (1 - frac) * 0.5));
+  const cw = Math.max(4, w - 2 * mx);
+  const ch = Math.max(4, h - 2 * my);
+
+  const out = document.createElement('canvas');
+  out.width = CANONICAL_W;
+  out.height = CANONICAL_H;
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(canvas, mx, my, cw, ch, 0, 0, CANONICAL_W, CANONICAL_H);
+  return out;
+}
+
+// --- Compact Binary Contrastive Residual Adapter Loader & Forward Pass (mirrors ml/train_adapter.py) ---
+
+const ADAPTER_MAGIC = 0x41445032; // "ADP2"
+const ADAPTER_VERSION = 1;
+
+function dequantizeRowI8(buf, qOff, sOff, rows, cols) {
+  const q = new Int8Array(buf, qOff, rows * cols);
+  const scales = (sOff % 4 === 0)
+    ? new Float32Array(buf, sOff, rows)
+    : new Float32Array(buf.slice(sOff, sOff + rows * 4));
+  const out = new Float32Array(rows * cols);
+  for (let r = 0; r < rows; r++) {
+    const sc = scales[r];
+    const rowOff = r * cols;
+    for (let c = 0; c < cols; c++) {
+      out[rowOff + c] = q[rowOff + c] * sc;
+    }
+  }
+  return out;
+}
+
+export function parseAdapterWeights(arrayBuffer) {
+  if (!arrayBuffer || arrayBuffer.byteLength < 32) return null;
+  const dv = new DataView(arrayBuffer);
+  const magic = dv.getUint32(0, true);
+  const ver = dv.getUint32(4, true);
+  if (magic !== ADAPTER_MAGIC || ver !== ADAPTER_VERSION) {
+    console.warn('[scanner-engine] Invalid adapter binary header');
+    return null;
+  }
+  const inDim = dv.getUint32(8, true);
+  const rank = dv.getUint32(12, true);
+  const outDim = dv.getUint32(16, true);
+  const flags = dv.getUint32(20, true);
+  const alphaS = dv.getFloat32(24, true);
+  const alphaB = dv.getFloat32(28, true);
+
+  let off = 32;
+  const readMat = (rows, cols) => {
+    const qOff = off;
+    off += rows * cols;
+    const sOff = off;
+    off += rows * 4;
+    return dequantizeRowI8(arrayBuffer, qOff, sOff, rows, cols);
+  };
+  const readF32 = (n) => {
+    const arr = new Float32Array(arrayBuffer.slice(off, off + n * 4));
+    off += n * 4;
+    return arr;
+  };
+
+  const W1 = readMat(inDim, rank);
+  const b1 = readF32(rank);
+  const W2s = readMat(rank, outDim);
+  const b2s = readF32(outDim);
+  const W2b = readMat(rank, outDim);
+  const b2b = readF32(outDim);
+
+  return { inDim, rank, outDim, flags, alphaS, alphaB, W1, b1, W2s, b2s, W2b, b2b };
+}
+
+export function applyContrastiveAdapter(qCls, qPatch, qBlur, adapter, sharpnessScore = 100) {
+  if (!adapter) return { qCls, qBlur };
+  const v2 = FUSION_CONFIG.v2;
+  const t = Math.max(0, Math.min(1, (sharpnessScore - v2.sharpRampLow) / Math.max(v2.sharpRampHigh - v2.sharpRampLow, 1e-4)));
+  const aS = adapter.alphaS * (v2.adapterAlphaBlurS + (v2.adapterAlphaSharpS - v2.adapterAlphaBlurS) * t);
+  const aB = adapter.alphaB * (v2.adapterAlphaBlurB + (v2.adapterAlphaSharpB - v2.adapterAlphaBlurB) * t);
+
+  const dim = adapter.outDim;
+  const inDim = adapter.inDim;
+  const rank = adapter.rank;
+  const x = new Float32Array(inDim);
+  x.set(qCls, 0);
+  x.set(qPatch, dim);
+
+  const h = new Float32Array(rank);
+  const W1 = adapter.W1;
+  const b1 = adapter.b1;
+  for (let r = 0; r < rank; r++) h[r] = b1[r];
+  for (let i = 0; i < inDim; i++) {
+    const xi = x[i];
+    const rowOff = i * rank;
+    for (let r = 0; r < rank; r++) {
+      h[r] += xi * W1[rowOff + r];
+    }
+  }
+  for (let r = 0; r < rank; r++) {
+    const z = h[r];
+    const zc = z < -20 ? -20 : (z > 20 ? 20 : z);
+    h[r] = z / (1 + Math.exp(-zc));
+  }
+
+  const outS = new Float32Array(dim);
+  const outB = new Float32Array(dim);
+  const W2s = adapter.W2s;
+  const b2s = adapter.b2s;
+  const W2b = adapter.W2b;
+  const b2b = adapter.b2b;
+  for (let d = 0; d < dim; d++) {
+    outS[d] = b2s[d];
+    outB[d] = b2b[d];
+  }
+  for (let r = 0; r < rank; r++) {
+    const hr = h[r];
+    const rowOff = r * dim;
+    for (let d = 0; d < dim; d++) {
+      outS[d] += hr * W2s[rowOff + d];
+      outB[d] += hr * W2b[rowOff + d];
+    }
+  }
+
+  let sqS = 0;
+  let sqB = 0;
+  for (let d = 0; d < dim; d++) {
+    const vs = qCls[d] + aS * outS[d];
+    const vb = qBlur[d] + aB * outB[d];
+    outS[d] = vs;
+    outB[d] = vb;
+    sqS += vs * vs;
+    sqB += vb * vb;
+  }
+  const invS = 1 / Math.max(Math.sqrt(sqS), 1e-12);
+  const invB = 1 / Math.max(Math.sqrt(sqB), 1e-12);
+  for (let d = 0; d < dim; d++) {
+    outS[d] *= invS;
+    outB[d] *= invB;
+  }
+  return { qCls: outS, qBlur: outB };
+}
+
+async function scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sharpnessScore = 100) {
+  const count = state.count;
+  const v2 = FUSION_CONFIG.v2;
+  let { qCls, qPatch, qBlur } = await computeVisualEmbeddings(enhancedCanon);
+
+  if (v2.adapterEnabled && state.adapter) {
+    const adapted = applyContrastiveAdapter(qCls, qPatch, qBlur, state.adapter, sharpnessScore);
+    qCls = adapted.qCls;
+    qBlur = adapted.qBlur;
+  }
+
+  const sSharp = dotInt8Matrix(state.embeddings, state.embNorms, qCls, count, state.dim);
+  const zSharp = znormActive(sSharp, excludePocket);
+
+  let sBlur;
+  let zBlur;
+  if (state.embeddingsBlur && state.embBlurNorms && wB > 0) {
+    sBlur = dotInt8Matrix(state.embeddingsBlur, state.embBlurNorms, qBlur, count, state.dim);
+    zBlur = znormActive(sBlur, excludePocket);
+  } else {
+    sBlur = new Float32Array(count);
+    zBlur = new Float32Array(count);
+  }
+
+  let wSEff = wS;
+  let wBEff = wB;
+  let wSpEff = wSp;
+  let sSpatial;
+  let zSp;
+  if (state.spatialLayout && state.spatialNorms && wSp > 0) {
+    const qSp = computeSpatialFloat(enhancedCanon, state.spatialConfig);
+    sSpatial = dotInt8Matrix(state.spatialLayout, state.spatialNorms, qSp, count, state.spatialDim);
+    let maxSp = -Infinity;
+    const pkt = state.isPocket;
+    for (let i = 0; i < count; i++) {
+      if (excludePocket && pkt && pkt[i]) continue;
+      if (sSpatial[i] > maxSp) maxSp = sSpatial[i];
+    }
+    if (!Number.isFinite(maxSp)) maxSp = 0;
+    const spRamp = Math.max(0, Math.min(1, (maxSp - v2.spatialConfLow) / Math.max(v2.spatialConfHigh - v2.spatialConfLow, 1e-4)));
+    const spConf = v2.spatialConfMin + (1 - v2.spatialConfMin) * spRamp;
+    wSpEff = wSp * spConf;
+    const wTot = wSEff + wBEff + wSpEff;
+    if (wTot > 1e-8) {
+      wSEff /= wTot;
+      wBEff /= wTot;
+      wSpEff /= wTot;
+    }
+    zSp = znormActive(sSpatial, excludePocket);
+    const zFloor = v2.spatialZFloor;
+    for (let i = 0; i < count; i++) {
+      if (zSp[i] < zFloor) zSp[i] = zFloor;
+    }
+  } else {
+    sSpatial = new Float32Array(count);
+    zSp = new Float32Array(count);
+  }
+
+  const zRaw = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    zRaw[i] = wSEff * zSharp[i] + wBEff * zBlur[i] + wSpEff * zSp[i];
+  }
+  const zVis = znormActive(zRaw, excludePocket);
+  return { zVis, sSharp, sBlur, sSpatial };
 }
 
 // --- Public Contract Functions (CONTRACTS.md) ---
 
 /**
- * Initializes the card index (from IndexedDB cache or docs/data/*.gz) and lazily
- * loads DINOv2-small ONNX via @huggingface/transformers (WASM/WebGPU).
- * Falls back immediately to pHash+color index while ONNX model downloads.
+ * Initializes the V2 multi-domain card index (from IndexedDB cache or docs/data/*.gz)
+ * and lazily loads DINOv2-small ONNX via @huggingface/transformers (WASM).
  * @param {(info: { stage: string, message: string, progress: number, mode: 'loading'|'phash-ready'|'full-ready'|'error' }) => void} [onProgress]
  * @returns {Promise<{ count: number, modelReady: boolean, mode: string }>}
  */
@@ -533,7 +1128,7 @@ export async function initScanner(onProgress) {
   state.initPromise = (async () => {
     try {
       state.mode = 'loading';
-      emitProgress('manifest', 'Loading card index manifest...', 0.05, 'loading');
+      emitProgress('manifest', 'Loading V2 card index manifest...', 0.05, 'loading');
 
       const manifestResp = await fetch(resolveDataUrl('data/index-manifest.json'));
       if (!manifestResp.ok) {
@@ -543,8 +1138,20 @@ export async function initScanner(onProgress) {
       state.manifest = manifest;
       state.count = Number(manifest.count) || 0;
       state.dim = Number(manifest.dim) || 384;
+      state.patchTokenStart = Number(
+        manifest.patchTokenStart ?? manifest.blurRecipe?.patchTokenStart ?? FUSION_CONFIG.v2.patchTokenStart
+      );
+      state.patchMeanAlpha = Number(
+        manifest.blurRecipe?.patchMeanAlpha ?? FUSION_CONFIG.v2.patchMeanAlpha
+      );
+      state.spatialConfig = manifest.spatialConfig || DEFAULT_SPATIAL_CONFIG;
+      state.spatialDim = Number(state.spatialConfig.dim) || 366;
 
-      const cacheKey = `v1:${manifest.version}:${manifest.createdAt}:${manifest.count}`;
+      const hasBlurFile = Boolean(manifest.files?.embeddingsBlur);
+      const hasSpatialFile = Boolean(manifest.files?.spatialLayout);
+      const wantAdapter = Boolean(FUSION_CONFIG.v2.adapterEnabled && FUSION_CONFIG.v2.adapterFile);
+
+      const cacheKey = `v2:${manifest.version}:${manifest.createdAt}:${manifest.count}:${wantAdapter ? 'adp1' : 'base'}`;
       emitProgress('cache-check', 'Checking local IndexedDB cache...', 0.12, 'loading');
       const cached = await idbGet(cacheKey);
 
@@ -553,31 +1160,48 @@ export async function initScanner(onProgress) {
         Array.isArray(cached.meta) &&
         cached.meta.length === state.count &&
         cached.embeddings instanceof ArrayBuffer &&
-        cached.phash instanceof ArrayBuffer
+        cached.phash instanceof ArrayBuffer &&
+        (!hasBlurFile || cached.embeddingsBlur instanceof ArrayBuffer) &&
+        (!hasSpatialFile || cached.spatialLayout instanceof ArrayBuffer) &&
+        (!wantAdapter || cached.adapter instanceof ArrayBuffer || cached.adapter === null)
       ) {
-        emitProgress('cache-hit', `Restoring ${state.count.toLocaleString()} cards from cache...`, 0.50, 'loading');
+        emitProgress('cache-hit', `Restoring ${state.count.toLocaleString()} V2 cards from cache...`, 0.50, 'loading');
         state.meta = cached.meta;
         state.embeddings = new Int8Array(cached.embeddings);
+        state.embeddingsBlur = hasBlurFile ? new Int8Array(cached.embeddingsBlur) : null;
+        state.spatialLayout = hasSpatialFile ? new Int8Array(cached.spatialLayout) : null;
+        state.adapter = cached.adapter instanceof ArrayBuffer ? parseAdapterWeights(cached.adapter) : null;
         state.phash = new Uint8Array(cached.phash);
       } else {
-        emitProgress('download-index', `Downloading ${state.count.toLocaleString()}-card index...`, 0.20, 'loading');
-        const [metaBuf, embBuf, phashBuf] = await Promise.all([
+        emitProgress('download-index', `Downloading ${state.count.toLocaleString()}-card V2 multi-domain index...`, 0.20, 'loading');
+        const adapterUrl = wantAdapter ? resolveDataUrl(manifest.files?.adapter || FUSION_CONFIG.v2.adapterFile) : null;
+        const fetches = [
           fetchAndDecompressGzip(resolveDataUrl(manifest.files.meta)),
           fetchAndDecompressGzip(resolveDataUrl(manifest.files.embeddings)),
           fetchAndDecompressGzip(resolveDataUrl(manifest.files.phash)),
-        ]);
+          hasBlurFile ? fetchAndDecompressGzip(resolveDataUrl(manifest.files.embeddingsBlur)) : Promise.resolve(null),
+          hasSpatialFile ? fetchAndDecompressGzip(resolveDataUrl(manifest.files.spatialLayout)) : Promise.resolve(null),
+          adapterUrl ? fetchAndDecompressGzip(adapterUrl).catch(() => null) : Promise.resolve(null),
+        ];
+        const [metaBuf, embBuf, phashBuf, embBlurBuf, spatialBuf, adapterBuf] = await Promise.all(fetches);
 
-        emitProgress('parse-index', 'Preparing visual & pHash index...', 0.52, 'loading');
+        emitProgress('parse-index', 'Preparing multi-domain visual, spatial & pHash index...', 0.52, 'loading');
         const metaJson = new TextDecoder('utf-8').decode(metaBuf);
         state.meta = JSON.parse(metaJson);
         state.count = state.meta.length;
         state.embeddings = new Int8Array(embBuf);
+        state.embeddingsBlur = embBlurBuf ? new Int8Array(embBlurBuf) : null;
+        state.spatialLayout = spatialBuf ? new Int8Array(spatialBuf) : null;
+        state.adapter = adapterBuf ? parseAdapterWeights(adapterBuf) : null;
         state.phash = new Uint8Array(phashBuf);
 
         // Cache in IndexedDB asynchronously without blocking scan readiness
         idbSet(cacheKey, {
           meta: state.meta,
           embeddings: embBuf,
+          embeddingsBlur: embBlurBuf,
+          spatialLayout: spatialBuf,
+          adapter: adapterBuf || null,
           phash: phashBuf,
         });
       }
@@ -588,12 +1212,11 @@ export async function initScanner(onProgress) {
       state.error = null;
       emitProgress(
         'phash-ready',
-        `Catalog ready (${state.count.toLocaleString()} cards). Loading DINOv2-small...`,
+        `V2 Catalog ready (${state.count.toLocaleString()} cards). Loading DINOv2-small...`,
         0.65,
         'phash-ready',
       );
 
-      // Kick off DINOv2-small lazy background download (do not block pHash-ready return!)
       loadDinov2ModelBackground();
 
       return { count: state.count, modelReady: state.modelReady, mode: state.mode };
@@ -623,15 +1246,15 @@ export function getScannerStatus() {
     count: state.count,
     version: state.manifest?.version || null,
     createdAt: state.manifest?.createdAt || null,
+    hasBlurIndex: Boolean(state.embeddingsBlur),
+    hasSpatialIndex: Boolean(state.spatialLayout),
+    hasAdapter: Boolean(state.adapter),
     error: state.error,
   };
 }
 
 /**
  * Searches the loaded 22k+ card index by name / serial / set (for manual override).
- * @param {string} query
- * @param {number} [limit=20]
- * @returns {Array<{ id, name, localId, setId, setName, setOfficial, imageBase }>}
  */
 export function searchCatalog(query, limit = 20, includePocket = false) {
   if (!state.indexLoaded || !state.meta) return [];
@@ -644,7 +1267,6 @@ export function searchCatalog(query, limit = 20, includePocket = false) {
   for (let i = 0; i < state.meta.length; i++) {
     if (!includePocket && state.isPocket && state.isPocket[i]) continue;
     const row = state.meta[i];
-    // [id, name, localId, setId, setName, setOfficial, imageBase]
     const cid = row[0];
     const name = row[1];
     const localId = row[2];
@@ -685,12 +1307,26 @@ export function searchCatalog(query, limit = 20, includePocket = false) {
 
 /**
  * Detects 1 or more Pokémon cards in a photo canvas and warps each to 245x342.
- * @param {HTMLCanvasElement|HTMLImageElement|ImageBitmap} source
- * @param {{ maxCards?: number, assumeSingleCard?: boolean }} [options]
- * @returns {Promise<Array<{ quad: Array<[number, number]>, cropCanvas: HTMLCanvasElement, previewDataUrl: string, confidence: number }>>}
+ * Attaches optional `_ringCrop` fallback onto `cropCanvas._ringCrop` for automatic TTA in identifyCard().
  */
 export async function detectCardsInImage(source, options = {}) {
-  return detectCardsInCanvas(source, options);
+  const results = await detectCardsInCanvas(source, options);
+  if (Array.isArray(results)) {
+    for (const det of results) {
+      if (det && det.cropCanvas) {
+        if (det._ringCrop) {
+          det.cropCanvas._ringCrop = det._ringCrop;
+        }
+        if (det.confidence !== undefined) {
+          det.cropCanvas._quadConfidence = det.confidence;
+        }
+        if (det.source !== undefined) {
+          det.cropCanvas._quadSource = det.source;
+        }
+      }
+    }
+  }
+  return results;
 }
 
 function getOcrRescueIndices(ocrInfo, excludePocket) {
@@ -730,33 +1366,83 @@ function rotateCanvas180(canvas) {
   return out;
 }
 
-async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly, excludePocket }) {
+function mergeTimings(primary, secondary) {
+  secondary.timingsMs = {
+    total: Math.round(((primary.timingsMs?.total || 0) + (secondary.timingsMs?.total || 0)) * 100) / 100,
+    embed: Math.round(((primary.timingsMs?.embed || 0) + (secondary.timingsMs?.embed || 0)) * 100) / 100,
+    ocr: Math.round(((primary.timingsMs?.ocr || 0) + (secondary.timingsMs?.ocr || 0)) * 100) / 100,
+    rank: Math.round(((primary.timingsMs?.rank || 0) + (secondary.timingsMs?.rank || 0)) * 100) / 100,
+  };
+}
+
+async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly, excludePocket, qualityMetrics = null }) {
   const t0 = performance.now();
   const count = state.count;
   const dim = state.dim;
+  const v2 = FUSION_CONFIG.v2;
   const useDinov2 = state.modelReady && !forcePhashOnly;
 
-  // 1. Visual embedding (DINOv2-small)
+  const cropCanon = ensureCanonicalCanvas(cropCanvas);
+
+  // 0. Image quality assessment + gentle non-destructive glare/dark/cast enhancement
+  const quality = hasFullQualityMetrics(qualityMetrics) ? qualityMetrics : measureImageQuality(cropCanon);
+  const sharpnessScore = Number(quality.sharpnessScore ?? 100);
+  const isBlurry = Boolean(quality.isBlurry ?? (sharpnessScore < v2.blurrySharpnessThreshold));
+  const enhancedCanon = enhanceForRecognition(cropCanon, quality);
+
+  // 1. Multi-domain visual embedding (single pass + 366-D spatial layout + adaptive 88% TTA)
   const tEmb0 = performance.now();
-  const visualScores = new Float32Array(count);
+  let zVis;
+  let sSharp;
+  let sBlur;
+  let sSpatial;
+  let visualScores;
+
   if (useDinov2) {
-    const qVec = await computeVisualEmbedding(cropCanvas);
-    const emb = state.embeddings;
-    const norms = state.embNorms;
+    const [wS, wB, wSp] = getDomainWeights(sharpnessScore);
+    const d0 = await scoreVisualDomains(enhancedCanon, excludePocket, wS, wB, wSp, sharpnessScore);
+    zVis = d0.zVis;
+    sSharp = d0.sSharp;
+    sBlur = d0.sBlur;
+    sSpatial = d0.sSpatial;
+
+    let top1Z0 = -Infinity;
+    const pkt = state.isPocket;
     for (let i = 0; i < count; i++) {
-      const off = i * dim;
-      let dot = 0;
-      for (let d = 0; d < dim; d++) {
-        dot += emb[off + d] * qVec[d];
-      }
-      const cos = dot / norms[i];
-      visualScores[i] = cos > 0 ? (cos < 1 ? cos : 1) : 0;
+      if (excludePocket && pkt && pkt[i]) continue;
+      if (zVis[i] > top1Z0) top1Z0 = zVis[i];
     }
+    if (!Number.isFinite(top1Z0)) top1Z0 = 0;
+    const top1Vis0 = zToCalibratedVisualScalar(top1Z0, v2.zSigmoidMid, v2.zSigmoidScale);
+
+    // Multi-Crop TTA (88% center crop) on blurry or low-confidence shots
+    if (sharpnessScore < v2.ttaTriggerSharpnessBelow || top1Vis0 < v2.ttaTriggerVisBelow) {
+      const cropTta = centerCropCanonical(enhancedCanon, v2.ttaCropFrac);
+      const dt = await scoreVisualDomains(cropTta, excludePocket, wS, wB, wSp, sharpnessScore);
+      const offset = v2.ttaMarginOffset;
+      for (let i = 0; i < count; i++) {
+        const zt = dt.zVis[i] - offset;
+        if (zt > zVis[i]) {
+          zVis[i] = zt;
+          sSharp[i] = dt.sSharp[i];
+          sBlur[i] = dt.sBlur[i];
+          sSpatial[i] = dt.sSpatial[i];
+        }
+      }
+    }
+
+    visualScores = zToCalibratedVisualArray(zVis, v2.zSigmoidMid, v2.zSigmoidScale);
+  } else {
+    zVis = new Float32Array(count);
+    sSharp = new Float32Array(count);
+    sBlur = new Float32Array(count);
+    sSpatial = new Float32Array(count);
+    visualScores = new Float32Array(count);
   }
   const embedMs = performance.now() - tEmb0;
 
   // 2. Multi-zone pHash + 2x2 color similarity
-  const qPhash = computePhashBytes(cropCanvas);
+  const qPhash = computePhashBytes(enhancedCanon);
   const phashScores = new Float32Array(count);
   const colorScores = new Float32Array(count);
   const phIdx = state.phash;
@@ -780,7 +1466,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
     colorScores[i] = cSim > 0 ? cSim : 0;
   }
 
-  // 3. Targeted OCR
+  // 3. Targeted OCR (automatically suppressed on blurry crops!)
   const tOcr0 = performance.now();
   let ocrInfo = {
     rawName: '',
@@ -790,13 +1476,14 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
     localPart: '',
     promoSetHint: null,
     setTotal: null,
+    skippedLowSharpness: false,
   };
   if (useOcr) {
-    ocrInfo = await runCardOcr(cropCanvas);
+    ocrInfo = await runCardOcr(cropCanvas, { isBlurry });
   }
   const ocrMs = performance.now() - tOcr0;
 
-  // 4. Shortlist & Fusion Ranking (mirrors ml/recognizer.py)
+  // 4. Shortlist & Visual-Gated Multi-Signal Fusion (mirrors ml/recognizer.py)
   const tRank0 = performance.now();
   const hasName = Boolean(ocrInfo.cleanedName && ocrInfo.cleanedName.length >= 3);
   const hasSerial = Boolean(ocrInfo.normalizedSerial);
@@ -833,14 +1520,20 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
     } else if (hasName) {
       weights = FUSION_CONFIG.weights.fullWithNameOnly;
       mode = 'dinov2+phash+ocr';
+    } else if (isBlurry && FUSION_CONFIG.weights.blurNoOcr) {
+      weights = FUSION_CONFIG.weights.blurNoOcr;
+      mode = 'dinov2+phash';
     } else {
       weights = FUSION_CONFIG.weights.fullNoOcr;
       mode = 'dinov2+phash';
     }
+    const bw = isBlurry && FUSION_CONFIG.weights.blurNoOcr
+      ? FUSION_CONFIG.weights.blurNoOcr
+      : FUSION_CONFIG.weights.fullNoOcr;
     for (let i = 0; i < count; i++) {
       baseScores[i] = (excludePocket && state.isPocket && state.isPocket[i])
         ? -1
-        : (0.87 * visualScores[i] + 0.07 * phashScores[i] + 0.06 * colorScores[i]);
+        : (bw.visual * visualScores[i] + bw.phash * phashScores[i] + bw.color * colorScores[i]);
     }
   }
 
@@ -907,6 +1600,10 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
       weights.color * colS +
       ocrGate * (weights.ocrName * nameS + weights.ocrSerial * serS);
 
+    const shClamp = Math.max(0, Math.min(1, sSharp[idx]));
+    const blClamp = Math.max(0, Math.min(1, sBlur[idx]));
+    const spClamp = Math.max(0, Math.min(1, sSpatial[idx]));
+
     scored.push({
       id: row[0],
       name: row[1],
@@ -918,6 +1615,10 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
       score: Math.round(score * 100000) / 100000,
       signals: {
         visual: Math.round(visS * 100000) / 100000,
+        sharp: Math.round(shClamp * 100000) / 100000,
+        blur: Math.round(blClamp * 100000) / 100000,
+        spatial: Math.round(spClamp * 100000) / 100000,
+        zVisual: Math.round(zVis[idx] * 10000) / 10000,
         phash: Math.round(phS * 100000) / 100000,
         color: Math.round(colS * 100000) / 100000,
         ocrName: Math.round(nameS * 100000) / 100000,
@@ -929,7 +1630,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
   scored.sort((a, b) => b.score - a.score);
   const candidates = scored.slice(0, Math.max(1, topK));
 
-  // 5. High-recall Look-Alike ambiguity detection (scans top-12 + catalog twins, mirrors ml/recognizer.py)
+  // 5. High-recall Look-Alike ambiguity detection (scans top-12 + catalog twins)
   const la = FUSION_CONFIG.lookAlike;
   let lookAlikeWarning = false;
   let lookAlikeReason = null;
@@ -964,7 +1665,6 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
       }
     }
 
-    // Check catalog-to-catalog near-identical reprint/promo twin for top-1 card
     let catalogTwin = null;
     if (!sameSpeciesRival && useDinov2 && b1 && state.idToIdx && state.speciesLookup) {
       const idx1 = state.idToIdx.get(c1.id);
@@ -1022,11 +1722,13 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
     candidates,
     lookAlikeWarning,
     lookAlikeReason,
+    quality,
     ocr: {
       rawName: ocrInfo.rawName,
       rawSerial: ocrInfo.rawSerial,
       normalizedSerial: ocrInfo.normalizedSerial,
       setTotal: ocrInfo.setTotal,
+      skippedLowSharpness: Boolean(ocrInfo.skippedLowSharpness),
     },
     mode,
     timingsMs: {
@@ -1041,7 +1743,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
 /**
  * Identifies a single straightened card crop (canonical ~245x342 canvas).
  * @param {HTMLCanvasElement|HTMLImageElement|ImageBitmap} cropCanvas
- * @param {{ topK?: number, useOcr?: boolean, forcePhashOnly?: boolean }} [options]
+ * @param {{ topK?: number, useOcr?: boolean, forcePhashOnly?: boolean, includePocket?: boolean, qualityMetrics?: object|null, ringCrop?: HTMLCanvasElement|null }} [options]
  */
 export async function identifyCard(cropCanvas, options = {}) {
   if (!state.indexLoaded) {
@@ -1054,8 +1756,48 @@ export async function identifyCard(cropCanvas, options = {}) {
   const excludePocket = options.includePocket !== undefined
     ? !options.includePocket
     : Boolean(FUSION_CONFIG.excludePocketByDefault);
+  const qualityMetrics = options.qualityMetrics || null;
+  const v2 = FUSION_CONFIG.v2;
 
-  const res = await rankSingleOrientation(canvas, { topK, useOcr, forcePhashOnly, excludePocket });
+  let res = await rankSingleOrientation(canvas, {
+    topK,
+    useOcr,
+    forcePhashOnly,
+    excludePocket,
+    qualityMetrics,
+  });
+
+  // Optional _ringCrop fallback view check when quad was blurry or borderline
+  const altRing = options.ringCrop || cropCanvas?._ringCrop || canvas._ringCrop || null;
+  if (altRing && state.modelReady && !forcePhashOnly && res.candidates.length > 0) {
+    const sig0 = res.candidates[0].signals;
+    const sh0 = Number(res.quality?.sharpnessScore ?? 100);
+    if (sh0 < v2.ringCropTriggerSharpnessBelow || sig0.visual < v2.ringCropTriggerVisBelow) {
+      const ringCanvas = sourceToCanvas(altRing);
+      const resRing = await rankSingleOrientation(ringCanvas, {
+        topK,
+        useOcr,
+        forcePhashOnly,
+        excludePocket,
+      });
+      if (resRing.candidates.length > 0) {
+        const r0 = resRing.candidates[0];
+        const o0 = res.candidates[0];
+        const zRing = Number(r0.signals.zVisual ?? 0);
+        const zOrig = Number(o0.signals.zVisual ?? 0);
+        const ringUnlockedOcr =
+          r0.signals.ocrSerial >= 0.75 &&
+          o0.signals.ocrSerial < 0.5 &&
+          zRing >= zOrig - 0.15;
+        if (zRing >= zOrig + v2.ringCropWinMargin || ringUnlockedOcr) {
+          mergeTimings(res, resRing);
+          res = resRing;
+        } else {
+          mergeTimings(resRing, res);
+        }
+      }
+    }
+  }
 
   // Automatic 180-degree flip check using apples-to-apples orientation scoring (0.80*visual + 0.20*phash)
   if (state.modelReady && !forcePhashOnly && res.candidates.length > 0) {
@@ -1069,7 +1811,8 @@ export async function identifyCard(cropCanvas, options = {}) {
       sig0.ocrName < 0.70;
     const symTieNoOcr =
       scoreGap <= FUSION_CONFIG.retrieval.try180FlipTieMargin &&
-      sig0.ocrSerial === 0;
+      sig0.ocrSerial === 0 &&
+      Number(sig0.zVisual ?? 0) < (FUSION_CONFIG.retrieval.try180FlipTieMaxZ ?? 5.2);
 
     if (origInvCue || lowConfNoOcr || symTieNoOcr) {
       const flipped = rotateCanvas180(canvas);
@@ -1093,12 +1836,7 @@ export async function identifyCard(cropCanvas, options = {}) {
           !uprightOcrGuard;
 
         if (strongOrientWin || (unlockedOcr && !flipInvCue)) {
-          resFlip.timingsMs = {
-            total: Math.round((res.timingsMs.total + resFlip.timingsMs.total) * 100) / 100,
-            embed: Math.round((res.timingsMs.embed + resFlip.timingsMs.embed) * 100) / 100,
-            ocr: Math.round((res.timingsMs.ocr + resFlip.timingsMs.ocr) * 100) / 100,
-            rank: Math.round((res.timingsMs.rank + resFlip.timingsMs.rank) * 100) / 100,
-          };
+          mergeTimings(res, resFlip);
           return resFlip;
         }
       }

@@ -14,6 +14,7 @@
  */
 
 import { getCachedPrice, setCachedPrice, getJustTcgApiKey } from './storage.js';
+import { formatUsd, formatEur, DEFAULT_SETTINGS } from './portfolio.js';
 
 const TCGDEX_CARD_URL = 'https://api.tcgdex.net/v2/en/cards/';
 const FX_URL = 'https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD';
@@ -478,4 +479,102 @@ async function fetchTcgdexCard(cardId) {
 
 export function formatFinishLabel(finish) {
   return FINISH_LABELS[finish] || String(finish || 'Standard').replace(/-/g, ' ');
+}
+
+/**
+ * Formats an explicit, unambiguous Price Source & Currency Strip for UI cards:
+ * e.g. "Source: TCGplayer Market (USD) · $31.16 USD (Low $13.99 USD) · EU ref: €10.69 EUR (≈ $11.33 USD @ 1.06)"
+ * or   "Source: TCGCSV Fallback (USD) · $18.50 USD (Low $12.00 USD) · EU ref: €10.69 EUR (≈ $11.33 USD @ 1.08)"
+ */
+export function formatPriceSourceStrip(
+  pricingBundle,
+  finish,
+  settings = DEFAULT_SETTINGS,
+  { loading = false, condition = 'NM' } = {}
+) {
+  if (loading) {
+    return 'Source: Fetching live TCGplayer (USD) & Cardmarket (EUR) pricing…';
+  }
+  if (!pricingBundle || !pricingBundle.byFinish) {
+    return 'Source: Pricing unavailable — verify via TCGplayer / eBay links';
+  }
+
+  const fm =
+    (finish && pricingBundle.byFinish[finish]) ||
+    (pricingBundle.defaultFinish && pricingBundle.byFinish[pricingBundle.defaultFinish]) ||
+    Object.values(pricingBundle.byFinish)[0];
+  if (!fm) {
+    return 'Source: Pricing unavailable for this finish';
+  }
+
+  const active = settings?.activePlatforms || DEFAULT_SETTINGS.activePlatforms;
+  const fx = Number(pricingBundle.eurToUsd || FALLBACK_EUR_USD);
+  const tcgIsFallback = pricingBundle.sources?.tcgplayer === 'tcgcsv-fallback';
+  const tcgSourcePrefix = tcgIsFallback ? 'TCGCSV Fallback' : 'TCGplayer';
+
+  const hasTcgMkt = Number.isFinite(fm.tcgplayerMarket) && fm.tcgplayerMarket > 0;
+  const hasTcgLow = Number.isFinite(fm.tcgplayerLow) && fm.tcgplayerLow > 0;
+  const hasTcgMid = Number.isFinite(fm.tcgplayerMid) && fm.tcgplayerMid > 0;
+  const anyTcgPrice = hasTcgMkt || hasTcgLow || hasTcgMid;
+
+  const hasCmEur = Number.isFinite(fm.cardmarketTrendEur) && fm.cardmarketTrendEur > 0;
+  const hasCmUsd = Number.isFinite(fm.cardmarketTrendUsd) && fm.cardmarketTrendUsd > 0;
+
+  const tcgActive = Boolean(active.tcgplayerMarket || active.tcgplayerLow || active.tcgplayerMid);
+  const cmActive = Boolean(active.cardmarketTrendUsd || active.cardmarketAvg30Usd);
+
+  const parts = [];
+
+  if (tcgActive && !cmActive && anyTcgPrice) {
+    if (active.tcgplayerMarket && hasTcgMkt) {
+      const label = tcgIsFallback ? 'TCGCSV Fallback (USD)' : 'TCGplayer Market (USD)';
+      const lowNote = hasTcgLow ? ` (Low ${formatUsd(fm.tcgplayerLow)})` : '';
+      parts.push(`Source: ${label} · ${formatUsd(fm.tcgplayerMarket)}${lowNote}`);
+    } else if (active.tcgplayerLow && hasTcgLow) {
+      const label = `${tcgSourcePrefix} Low (USD)`;
+      const mktNote = hasTcgMkt ? ` (Mkt ${formatUsd(fm.tcgplayerMarket)})` : '';
+      parts.push(`Source: ${label} · ${formatUsd(fm.tcgplayerLow)}${mktNote}`);
+    } else if (active.tcgplayerMid && hasTcgMid) {
+      const label = `${tcgSourcePrefix} Mid (USD)`;
+      parts.push(`Source: ${label} · ${formatUsd(fm.tcgplayerMid)}`);
+    } else {
+      const fallbackVal = hasTcgMkt
+        ? formatUsd(fm.tcgplayerMarket)
+        : hasTcgLow
+          ? `Low ${formatUsd(fm.tcgplayerLow)}`
+          : `Mid ${formatUsd(fm.tcgplayerMid)}`;
+      parts.push(`Source: ${tcgSourcePrefix} (USD) · ${fallbackVal}`);
+    }
+  } else if (tcgActive && cmActive && anyTcgPrice && hasCmUsd) {
+    const tcgVal = hasTcgMkt
+      ? `${formatUsd(fm.tcgplayerMarket)}${hasTcgLow ? ` (Low ${formatUsd(fm.tcgplayerLow)})` : ''}`
+      : hasTcgLow
+        ? `Low ${formatUsd(fm.tcgplayerLow)}`
+        : `Mid ${formatUsd(fm.tcgplayerMid)}`;
+    parts.push(`Source: Blended (${tcgSourcePrefix} USD ${tcgVal} + Cardmarket EUR→USD)`);
+  } else if (hasCmEur || hasCmUsd) {
+    const fbTag = tcgActive && !anyTcgPrice ? ' Fallback' : '';
+    parts.push(`Source: Cardmarket Trend${fbTag} (EUR→USD)`);
+  } else if (anyTcgPrice) {
+    const tcgVal = hasTcgMkt
+      ? `${formatUsd(fm.tcgplayerMarket)}${hasTcgLow ? ` (Low ${formatUsd(fm.tcgplayerLow)})` : ''}`
+      : hasTcgLow
+        ? `Low ${formatUsd(fm.tcgplayerLow)}`
+        : `Mid ${formatUsd(fm.tcgplayerMid)}`;
+    parts.push(`Source: ${tcgSourcePrefix} (USD) · ${tcgVal}`);
+  } else {
+    parts.push('Source: No US TCGplayer or EU Cardmarket price found');
+  }
+
+  if (hasCmEur) {
+    const cmUsdVal = hasCmUsd ? fm.cardmarketTrendUsd : Math.round(fm.cardmarketTrendEur * fx * 100) / 100;
+    parts.push(`EU ref: ${formatEur(fm.cardmarketTrendEur)} (≈ ${formatUsd(cmUsdVal)} @ ${fx.toFixed(2)})`);
+  }
+
+  const justTcgVal = condition ? fm.justTcgByCondition?.[condition] : null;
+  if (Number.isFinite(justTcgVal) && justTcgVal > 0) {
+    parts.push(`Cond ${condition}: JustTCG ${formatUsd(justTcgVal)}`);
+  }
+
+  return parts.join(' · ');
 }

@@ -1,7 +1,7 @@
 /**
  * IndexedDB storage wrapper + JSON/CSV backup & restore.
  * Stores: portfolio, priceCache (24h TTL), snapshots, settings.
- * Optional JustTCG API key is stored strictly in localStorage (never exported).
+ * Optional JustTCG and Gemini API keys are stored strictly in localStorage (never exported).
  */
 
 const DB_NAME = 'poke_scanner_pwa_v1';
@@ -14,6 +14,7 @@ const STORES = {
 };
 
 const JUSTTCG_KEY_STORAGE = 'pokescanner_justtcg_api_key';
+const GEMINI_KEY_STORAGE = 'pokescanner_gemini_api_key';
 export const PRICE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 let dbPromise = null;
@@ -247,12 +248,28 @@ export async function clearSnapshots() {
   return idbClear(STORES.SNAPSHOTS);
 }
 
-// ── Settings & Local-Only JustTCG API Key ───────────────────────────────────
+// ── Settings & Local-Only API Keys (JustTCG + Gemini) ───────────────────────
 
 export async function loadSettings(defaults) {
   const row = await idbGet(STORES.SETTINGS, 'appSettings');
   if (!row || !row.value) return structuredClone(defaults);
-  return deepMergeSettings(defaults, row.value);
+  const savedVersion = Number(row.value.settingsVersion) || 1;
+  const targetVersion = Number(defaults?.settingsVersion) || 1;
+  const merged = deepMergeSettings(defaults, row.value);
+
+  // Cleanly migrate v1 -> v2 default: stop silently blending Cardmarket EUR into default USD prices
+  if (savedVersion < 2 && targetVersion >= 2) {
+    if (merged.activePlatforms?.tcgplayerMarket) {
+      merged.activePlatforms.cardmarketTrendUsd = false;
+    }
+    merged.settingsVersion = targetVersion;
+    try {
+      await saveSettings(merged);
+    } catch {
+      // ignore storage write error during migration
+    }
+  }
+  return merged;
 }
 
 export async function saveSettings(settings) {
@@ -266,6 +283,9 @@ export async function saveSettings(settings) {
 function deepMergeSettings(base, saved) {
   const out = structuredClone(base);
   if (!saved || typeof saved !== 'object') return out;
+  if (Number.isFinite(Number(saved.settingsVersion))) {
+    out.settingsVersion = Number(saved.settingsVersion);
+  }
   if (saved.activePlatforms && typeof saved.activePlatforms === 'object') {
     out.activePlatforms = { ...out.activePlatforms, ...saved.activePlatforms };
   }
@@ -301,6 +321,27 @@ export function setJustTcgApiKey(key) {
       localStorage.removeItem(JUSTTCG_KEY_STORAGE);
     } else {
       localStorage.setItem(JUSTTCG_KEY_STORAGE, clean);
+    }
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
+export function getGeminiApiKey() {
+  try {
+    return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setGeminiApiKey(key) {
+  try {
+    const clean = String(key || '').trim();
+    if (!clean) {
+      localStorage.removeItem(GEMINI_KEY_STORAGE);
+    } else {
+      localStorage.setItem(GEMINI_KEY_STORAGE, clean);
     }
   } catch {
     // Ignore storage quota / private mode failures

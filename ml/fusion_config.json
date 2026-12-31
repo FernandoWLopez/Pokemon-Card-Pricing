@@ -1,5 +1,5 @@
 {
-  "version": "3.0.0",
+  "version": "4.1.0",
   "canonicalSize": {
     "width": 245,
     "height": 342
@@ -8,6 +8,42 @@
   "imagenetMean": [0.485, 0.456, 0.406],
   "imagenetStd": [0.229, 0.224, 0.225],
   "excludePocketByDefault": true,
+  "v2": {
+    "patchTokenStart": 1,
+    "patchMeanAlpha": 0.60,
+    "blurrySharpnessThreshold": 48.0,
+    "sharpRampLow": 20.0,
+    "sharpRampHigh": 62.0,
+    "domainWeightsSharp": {
+      "sharp": 0.60,
+      "blur": 0.24,
+      "spatial": 0.16
+    },
+    "domainWeightsBlurry": {
+      "sharp": 0.12,
+      "blur": 0.48,
+      "spatial": 0.40
+    },
+    "spatialConfLow": 0.38,
+    "spatialConfHigh": 0.72,
+    "spatialConfMin": 0.12,
+    "spatialZFloor": -0.5,
+    "zSigmoidMid": 3.0,
+    "zSigmoidScale": 2.05,
+    "ttaCropFrac": 0.88,
+    "ttaMarginOffset": 0.10,
+    "ttaTriggerSharpnessBelow": 48.0,
+    "ttaTriggerVisBelow": 0.68,
+    "ringCropTriggerSharpnessBelow": 60.0,
+    "ringCropTriggerVisBelow": 0.74,
+    "ringCropWinMargin": 0.08,
+    "adapterEnabled": true,
+    "adapterFile": "adapter-weights.bin.gz",
+    "adapterAlphaSharpS": 0.30,
+    "adapterAlphaBlurS": 1.0,
+    "adapterAlphaSharpB": 0.90,
+    "adapterAlphaBlurB": 1.0
+  },
   "phash": {
     "fullWeight": 0.45,
     "artworkWeight": 0.55,
@@ -20,12 +56,13 @@
     "serialRight": [0.52, 0.87, 0.98, 0.99]
   },
   "retrieval": {
-    "shortlistSize": 180,
+    "shortlistSize": 220,
     "ocrRescueLimit": 30,
     "defaultTopK": 5,
-    "try180FlipBelowVisual": 0.78,
+    "try180FlipBelowVisual": 0.70,
     "try180FlipBelowPhash": 0.72,
     "try180FlipTieMargin": 0.03,
+    "try180FlipTieMaxZ": 5.2,
     "flipOrientGainMin": 0.045
   },
   "ocrVisualGate": {
@@ -35,30 +72,37 @@
   },
   "weights": {
     "fullWithOcr": {
-      "visual": 0.58,
-      "phash": 0.06,
-      "color": 0.04,
+      "visual": 0.60,
+      "phash": 0.05,
+      "color": 0.03,
       "ocrName": 0.12,
       "ocrSerial": 0.20
     },
     "fullWithNameOnly": {
-      "visual": 0.72,
-      "phash": 0.06,
-      "color": 0.05,
-      "ocrName": 0.17,
+      "visual": 0.76,
+      "phash": 0.05,
+      "color": 0.04,
+      "ocrName": 0.15,
       "ocrSerial": 0.00
     },
     "fullWithSerialOnly": {
-      "visual": 0.66,
-      "phash": 0.06,
-      "color": 0.04,
+      "visual": 0.68,
+      "phash": 0.05,
+      "color": 0.03,
       "ocrName": 0.00,
       "ocrSerial": 0.24
     },
     "fullNoOcr": {
-      "visual": 0.87,
-      "phash": 0.07,
-      "color": 0.06,
+      "visual": 0.90,
+      "phash": 0.06,
+      "color": 0.04,
+      "ocrName": 0.00,
+      "ocrSerial": 0.00
+    },
+    "blurNoOcr": {
+      "visual": 0.95,
+      "phash": 0.03,
+      "color": 0.02,
       "ocrName": 0.00,
       "ocrSerial": 0.00
     },
@@ -78,14 +122,14 @@
     }
   },
   "lookAlike": {
-    "visualTopMargin": 0.035,
-    "visualMinHigh": 0.84,
+    "visualTopMargin": 0.045,
+    "visualMinHigh": 0.78,
     "scoreTopMargin": 0.045,
-    "sameNameVisualMin": 0.64,
-    "sameNameVisualGap": 0.15,
-    "sameNameScoreGap": 0.14,
-    "speciesTokenGap": 0.11,
-    "catalogTwinCosine": 0.82,
+    "sameNameVisualMin": 0.56,
+    "sameNameVisualGap": 0.22,
+    "sameNameScoreGap": 0.18,
+    "speciesTokenGap": 0.14,
+    "catalogTwinCosine": 0.79,
     "visualTensionMargin": 0.02
   }
 }

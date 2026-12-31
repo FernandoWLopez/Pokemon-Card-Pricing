@@ -1,13 +1,20 @@
-"""Unified Pokémon Card Recognizer (DINOv2-small ONNX + Multi-Zone pHash + Targeted WinRT OCR).
+"""Unified Pokémon Card Recognizer — PokéVault V2 Multi-Domain Vision + OCR Engine.
 
-Round 2 upgrades (dual-parity with docs/js/scanner-engine.js):
-- Excludes digital Pokémon TCG Pocket (/tcgp/) cards by default for physical scanning
-  (overridable via include_pocket=True)
-- Visual-gated OCR fusion (OCR breaks visual look-alike ties at 100% power without letting
-  misread digits hijack completely different artworks)
-- Rebalanced DINOv2-primary weights (0.87 visual / 0.07 phash / 0.06 color when no OCR)
-- Smarter 180-degree flip trigger (catches rotationally symmetric upside-down cards on close ties)
-- High-recall look-alike warning scanning top-5 candidates by base Pokémon name
+V2 upgrades (100% dual-parity with docs/js/scanner-engine.js & ml/fusion_config.json):
+- Multi-domain 22,127-card index:
+    * Sharp DINOv2-small CLS embeddings (`embeddings-int8.bin.gz`)
+    * Blur-domain DINOv2-small CLS + 0.60*PatchMean prototypes (`embeddings-blur-int8.bin.gz`)
+    * Blur-immune 366-D spatial color layout descriptors (`spatial-layout-int8.bin.gz`)
+    * 28-byte multi-zone dHash + 2x2 color signatures (`phash-index.bin.gz`)
+- Single ONNX forward pass extracts both `q_cls` and `q_blur = L2Norm(q_cls + 0.60 * q_patch)`
+- Per-query z-score calibration across active physical cards eliminates blur/spatial baseline
+  drift before sharpness-adaptive fusion + smooth sigmoid mapping into calibrated [0, 1] scores
+- Image quality assessment (`measure_image_quality`) + gentle glare/dark/cast enhancement
+  (`enhance_for_recognition`) + blurry-crop OCR suppression (`is_blurry=True`)
+- Multi-crop TTA (88% center crop on blurry/low-confidence shots) + `ring_crop` fallback view
+  selection when attached by `detect_cards(..., ring_aligned=True)`
+- Physical-card default filtering (excludes digital TCG Pocket `/tcgp/` cards unless overridden),
+  visual-gated OCR fusion, 180° orientation recovery, and high-recall look-alike warnings
 """
 
 from __future__ import annotations
@@ -15,6 +22,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import math
 import re
 import time
 from pathlib import Path
@@ -25,13 +33,16 @@ import onnxruntime as ort
 from PIL import Image
 
 from ml.build_index import (
+    BLUR_PATCH_ALPHA,
     EMBED_DIM,
     MODEL_DIR,
     ONNX_VARIANT,
+    PATCH_TOKEN_START,
     QUANT_SCALE,
     ensure_onnx_model,
     preprocess_for_dinov2,
 )
+from ml.enhance import enhance_for_recognition, measure_image_quality
 from ml.ocr import (
     normalize_alnum,
     run_card_ocr,
@@ -41,6 +52,13 @@ from ml.ocr import (
 )
 from ml.phash import PHASH_BYTES, compute_phash_bytes, score_phash_index
 from ml.quad_detector import CANONICAL_H, CANONICAL_W, detect_cards as _detect_cards
+from ml.spatial_layout import (
+    DEFAULT_SPATIAL_CONFIG,
+    SpatialConfig,
+    compute_spatial_float,
+    dequantize_spatial_matrix,
+)
+from ml.train_adapter import adapter_forward, load_adapter_weights_gz
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "docs" / "data"
@@ -59,7 +77,7 @@ def has_upside_down_cue(raw_serial: str) -> bool:
 
 
 def _whole_species_overlap(base_a: str, name_b: str) -> bool:
-    """Return True if species base_a (len>=4) appears as a whole word inside name_b (e.g. Zekrom in Pikachu & Zekrom GX)."""
+    """Return True if species base_a (len>=4) appears as a whole word inside name_b."""
     if len(base_a) < 4:
         return False
     tokens = re.findall(r"[a-z0-9]+", (name_b or "").lower())
@@ -85,8 +103,43 @@ def load_fusion_config() -> dict[str, Any]:
         return json.load(f)
 
 
+def _center_crop_canonical(img: Image.Image, frac: float = 0.88) -> Image.Image:
+    """Return a centered `frac` crop resized back to canonical 245x342."""
+    w, h = img.size
+    margin_x = max(1, int(round(w * (1.0 - frac) * 0.5)))
+    margin_y = max(1, int(round(h * (1.0 - frac) * 0.5)))
+    x1 = max(margin_x + 4, w - margin_x)
+    y1 = max(margin_y + 4, h - margin_y)
+    return img.crop((margin_x, margin_y, x1, y1)).resize((CANONICAL_W, CANONICAL_H), Image.Resampling.BICUBIC)
+
+
+def _znorm_active(scores: np.ndarray, active_mask: np.ndarray) -> np.ndarray:
+    """Per-query z-score normalization computed over the active gallery subset."""
+    vals = scores[active_mask]
+    if vals.size == 0:
+        return np.zeros_like(scores, dtype=np.float32)
+    mu = float(vals.mean())
+    sd = max(float(vals.std()), 1e-4)
+    return ((scores - mu) / sd).astype(np.float32)
+
+
+def _z_to_calibrated_visual(z_scores: np.ndarray, z_mid: float, z_scale: float) -> np.ndarray:
+    """Monotone smooth mapping from gallery-normalized z-score to calibrated [0, 1] visual score."""
+    scaled = np.clip((z_scores - z_mid) / max(z_scale, 1e-4), -20.0, 20.0)
+    return (1.0 / (1.0 + np.exp(-scaled))).astype(np.float32)
+
+
+def _has_full_quality_metrics(q: Any) -> bool:
+    return (
+        isinstance(q, dict)
+        and isinstance(q.get("sharpnessScore"), (int, float))
+        and isinstance(q.get("brightness"), (int, float))
+        and "isBlurry" in q
+    )
+
+
 class CardRecognizer:
-    """In-memory card index + ONNX DINOv2-small session + multi-signal fusion ranker."""
+    """In-memory V2 multi-domain card index + ONNX DINOv2-small session + adaptive fusion ranker."""
 
     def __init__(
         self,
@@ -101,18 +154,68 @@ class CardRecognizer:
         self.dim: int = int(self.manifest.get("dim", EMBED_DIM))
         self.quant_scale: float = float(self.manifest.get("quantScale", QUANT_SCALE))
 
-        self.meta: list[list] = self._load_meta()
-        self.embeddings_i8: np.ndarray = self._load_embeddings()
-        self.embeddings_f32: np.ndarray = self.embeddings_i8.astype(np.float32) / self.quant_scale
-        norms = np.linalg.norm(self.embeddings_f32, axis=1, keepdims=True)
-        self.embeddings_f32 /= np.maximum(norms, 1e-12)
+        v2_cfg = self.config.get("v2", {})
+        blur_recipe = self.manifest.get("blurRecipe") or {}
+        self.patch_token_start: int = int(
+            self.manifest.get(
+                "patchTokenStart",
+                blur_recipe.get("patchTokenStart", v2_cfg.get("patchTokenStart", PATCH_TOKEN_START)),
+            )
+        )
+        self.patch_mean_alpha: float = float(
+            blur_recipe.get("patchMeanAlpha", v2_cfg.get("patchMeanAlpha", BLUR_PATCH_ALPHA))
+        )
 
+        sp_manifest = self.manifest.get("spatialConfig")
+        self.spatial_config: SpatialConfig = (
+            SpatialConfig.from_manifest_dict(sp_manifest) if sp_manifest else DEFAULT_SPATIAL_CONFIG
+        )
+
+        self.meta: list[list] = self._load_meta()
+
+        # 1. Sharp DINOv2 CLS index (required)
+        self.embeddings_i8: np.ndarray = self._load_int8_matrix("embeddings-int8.bin.gz", self.dim)
+        self.embeddings_f32: np.ndarray = self._normalize_i8_matrix(self.embeddings_i8)
+
+        # 2. Blur-domain DINOv2 CLS+alpha*PatchMean index (V2)
+        blur_path = self.data_dir / "embeddings-blur-int8.bin.gz"
+        if blur_path.exists():
+            self.embeddings_blur_i8: np.ndarray | None = self._load_int8_matrix("embeddings-blur-int8.bin.gz", self.dim)
+            self.embeddings_blur_f32: np.ndarray | None = self._normalize_i8_matrix(self.embeddings_blur_i8)
+        else:
+            self.embeddings_blur_i8 = None
+            self.embeddings_blur_f32 = None
+
+        # 3. Blur-immune 366-D spatial color layout index (V2)
+        spatial_path = self.data_dir / "spatial-layout-int8.bin.gz"
+        if spatial_path.exists():
+            self.spatial_i8: np.ndarray | None = self._load_int8_matrix(
+                "spatial-layout-int8.bin.gz", self.spatial_config.dim
+            )
+            self.spatial_f32: np.ndarray | None = dequantize_spatial_matrix(self.spatial_i8)
+        else:
+            self.spatial_i8 = None
+            self.spatial_f32 = None
+
+        # 4. 28-byte multi-zone pHash + 2x2 color index
         self.phash_index: np.ndarray = self._load_phash()
+
+        # 5. Optional V2 Contrastive Blur/Webcam Residual Adapter (< 200 KB gzipped)
+        self.adapter_weights: dict[str, Any] | None = None
+        if bool(v2_cfg.get("adapterEnabled", False)):
+            adapter_name = str(v2_cfg.get("adapterFile", "adapter-weights.bin.gz"))
+            adapter_path = self.data_dir / adapter_name
+            if not adapter_path.exists():
+                adapter_path = ROOT_DIR / "ml" / ".cache" / adapter_name
+            if adapter_path.exists():
+                self.adapter_weights = load_adapter_weights_gz(adapter_path)
 
         # Precompute Pocket boolean mask (2,321 digital-only TCG Pocket cards)
         self.is_pocket_mask: np.ndarray = np.array(
             [is_pocket_card(row[3], row[6]) for row in self.meta], dtype=np.bool_
         )
+        self._phys_mask: np.ndarray = ~self.is_pocket_mask
+        self._all_mask: np.ndarray = np.ones(self.count, dtype=np.bool_)
 
         # Build fast serial lookup maps (OCR rescue) & species map (reprint twin detection)
         self._id_to_idx: dict[str, int] = {}
@@ -137,6 +240,12 @@ class CardRecognizer:
         self._intra_threads = intra_threads
         self._ort_session: ort.InferenceSession | None = None
 
+    @staticmethod
+    def _normalize_i8_matrix(arr_i8: np.ndarray) -> np.ndarray:
+        f32 = arr_i8.astype(np.float32)
+        norms = np.linalg.norm(f32, axis=1, keepdims=True)
+        return f32 / np.maximum(norms, 1e-12)
+
     def _load_manifest(self) -> dict[str, Any]:
         p = self.data_dir / "index-manifest.json"
         if not p.exists():
@@ -148,10 +257,10 @@ class CardRecognizer:
         with gzip.open(self.data_dir / "cards-meta.json.gz", "rb") as f:
             return json.loads(f.read().decode("utf-8"))
 
-    def _load_embeddings(self) -> np.ndarray:
-        with gzip.open(self.data_dir / "embeddings-int8.bin.gz", "rb") as f:
+    def _load_int8_matrix(self, filename: str, dim: int) -> np.ndarray:
+        with gzip.open(self.data_dir / filename, "rb") as f:
             buf = f.read()
-        return np.frombuffer(buf, dtype=np.int8).reshape((self.count, self.dim))
+        return np.frombuffer(buf, dtype=np.int8).reshape((self.count, dim))
 
     def _load_phash(self) -> np.ndarray:
         with gzip.open(self.data_dir / "phash-index.bin.gz", "rb") as f:
@@ -171,22 +280,50 @@ class CardRecognizer:
             )
         return self._ort_session
 
-    def embed_image(self, crop_pil: Image.Image) -> np.ndarray:
-        """Compute L2-normalized 384-dim DINOv2-small CLS embedding (float32)."""
+    def embed_image_dual(self, crop_pil: Image.Image) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Single ONNX forward pass returning `(q_cls, q_patch, q_blur)` unit float32 vectors (384,)."""
         sess = self._get_session()
         tensor = preprocess_for_dinov2(crop_pil)[None, ...]
-        hidden = sess.run(None, {"pixel_values": tensor})[0]
+        hidden = sess.run(None, {"pixel_values": tensor})[0]  # (1, 257, 384)
         cls = hidden[0, 0, :].astype(np.float32)
-        norm = float(np.linalg.norm(cls))
-        return cls / max(norm, 1e-12)
+        cls /= max(float(np.linalg.norm(cls)), 1e-12)
+
+        patch_mean = hidden[0, self.patch_token_start :, :].mean(axis=0).astype(np.float32)
+        patch_mean /= max(float(np.linalg.norm(patch_mean)), 1e-12)
+
+        q_blur = cls + self.patch_mean_alpha * patch_mean
+        q_blur /= max(float(np.linalg.norm(q_blur)), 1e-12)
+        return cls, patch_mean, q_blur
+
+    def embed_image(self, crop_pil: Image.Image) -> np.ndarray:
+        """Compute L2-normalized 384-dim DINOv2-small CLS embedding (float32)."""
+        q_cls, _, _ = self.embed_image_dual(crop_pil)
+        return q_cls
 
     def detect_cards(
         self,
         image_path_or_pil: Any,
         max_cards: int = 16,
         assume_single_card: bool = False,
+        ring_aligned: bool = False,
     ) -> list[dict[str, Any]]:
-        return _detect_cards(image_path_or_pil, max_cards=max_cards, assume_single_card=assume_single_card)
+        detections = _detect_cards(
+            image_path_or_pil,
+            max_cards=max_cards,
+            assume_single_card=assume_single_card,
+            ring_aligned=ring_aligned,
+        )
+        # Attach ring_crop fallback onto crop.info so callers passing only crop_pil benefit seamlessly
+        for det in detections:
+            crop = det.get("crop")
+            if isinstance(crop, Image.Image):
+                if isinstance(det.get("ring_crop"), Image.Image):
+                    crop.info["ring_crop"] = det["ring_crop"]
+                if "confidence" in det:
+                    crop.info["quad_confidence"] = det["confidence"]
+                if "source" in det:
+                    crop.info["quad_source"] = det["source"]
+        return detections
 
     def _get_ocr_rescue_indices(self, ocr_info: dict[str, Any], exclude_pocket: bool) -> list[int]:
         limit = int(self.config["retrieval"]["ocrRescueLimit"])
@@ -213,6 +350,96 @@ class CardRecognizer:
                 break
         return out
 
+    def _get_domain_weights(self, sharpness_score: float) -> tuple[float, float, float]:
+        """Compute sharpness-adaptive `(w_sharp, w_blur, w_spatial)` weights."""
+        v2 = self.config.get("v2", {})
+        low = float(v2.get("sharpRampLow", 20.0))
+        high = float(v2.get("sharpRampHigh", 62.0))
+        t = max(0.0, min(1.0, (sharpness_score - low) / max(high - low, 1e-4)))
+
+        ws = v2.get("domainWeightsSharp", {"sharp": 0.60, "blur": 0.24, "spatial": 0.16})
+        wb = v2.get("domainWeightsBlurry", {"sharp": 0.12, "blur": 0.48, "spatial": 0.40})
+
+        w_s = float(wb["sharp"]) + (float(ws["sharp"]) - float(wb["sharp"])) * t
+        w_b = float(wb["blur"]) + (float(ws["blur"]) - float(wb["blur"])) * t
+        w_sp = float(wb["spatial"]) + (float(ws["spatial"]) - float(wb["spatial"])) * t
+
+        # Graceful fallback if blur or spatial index is unavailable
+        if self.embeddings_blur_f32 is None:
+            w_b = 0.0
+        if self.spatial_f32 is None:
+            w_sp = 0.0
+        w_sum = w_s + w_b + w_sp
+        if w_sum <= 1e-8:
+            return 1.0, 0.0, 0.0
+        return w_s / w_sum, w_b / w_sum, w_sp / w_sum
+
+    def _score_visual_domains(
+        self,
+        enhanced_canon: Image.Image,
+        active_mask: np.ndarray,
+        w_s: float,
+        w_b: float,
+        w_sp: float,
+        sharpness_score: float = 100.0,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Run 1x DINOv2 forward pass (+ contrastive adapter) + self-gated spatial layout."""
+        v2 = self.config.get("v2", {})
+        q_cls, q_patch, q_blur = self.embed_image_dual(enhanced_canon)
+
+        if self.adapter_weights is not None:
+            low = float(v2.get("sharpRampLow", 20.0))
+            high = float(v2.get("sharpRampHigh", 62.0))
+            t = max(0.0, min(1.0, (sharpness_score - low) / max(high - low, 1e-4)))
+            a_s = float(v2.get("adapterAlphaBlurS", 1.0)) + (
+                float(v2.get("adapterAlphaSharpS", 0.30)) - float(v2.get("adapterAlphaBlurS", 1.0))
+            ) * t
+            a_b = float(v2.get("adapterAlphaBlurB", 1.0)) + (
+                float(v2.get("adapterAlphaSharpB", 0.90)) - float(v2.get("adapterAlphaBlurB", 1.0))
+            ) * t
+            w_eff = {
+                **self.adapter_weights,
+                "alpha_s": float(self.adapter_weights["alpha_s"]) * a_s,
+                "alpha_b": float(self.adapter_weights["alpha_b"]) * a_b,
+            }
+            q_cls, q_blur = adapter_forward(q_cls, q_patch, q_blur, w_eff)
+
+        s_sharp = (self.embeddings_f32 @ q_cls).astype(np.float32)
+        z_sharp = _znorm_active(s_sharp, active_mask)
+
+        if self.embeddings_blur_f32 is not None and w_b > 0.0:
+            s_blur = (self.embeddings_blur_f32 @ q_blur).astype(np.float32)
+            z_blur = _znorm_active(s_blur, active_mask)
+        else:
+            s_blur = np.zeros(self.count, dtype=np.float32)
+            z_blur = np.zeros(self.count, dtype=np.float32)
+
+        w_s_eff, w_b_eff, w_sp_eff = w_s, w_b, w_sp
+        if self.spatial_f32 is not None and w_sp > 0.0:
+            q_sp = compute_spatial_float(enhanced_canon, config=self.spatial_config)
+            s_spatial = (self.spatial_f32 @ q_sp).astype(np.float32)
+            max_sp = float(s_spatial[active_mask].max()) if np.any(active_mask) else 0.0
+            sp_lo = float(v2.get("spatialConfLow", 0.38))
+            sp_hi = float(v2.get("spatialConfHigh", 0.72))
+            sp_min = float(v2.get("spatialConfMin", 0.12))
+            sp_conf = sp_min + (1.0 - sp_min) * max(0.0, min(1.0, (max_sp - sp_lo) / max(sp_hi - sp_lo, 1e-4)))
+            w_sp_eff = w_sp * sp_conf
+            w_tot = w_s_eff + w_b_eff + w_sp_eff
+            if w_tot > 1e-8:
+                w_s_eff /= w_tot
+                w_b_eff /= w_tot
+                w_sp_eff /= w_tot
+            z_spatial = _znorm_active(s_spatial, active_mask)
+            sp_z_floor = float(v2.get("spatialZFloor", -0.5))
+            z_spatial = np.maximum(z_spatial, sp_z_floor)
+        else:
+            s_spatial = np.zeros(self.count, dtype=np.float32)
+            z_spatial = np.zeros(self.count, dtype=np.float32)
+
+        z_raw = w_s_eff * z_sharp + w_b_eff * z_blur + w_sp_eff * z_spatial
+        z_vis = _znorm_active(z_raw, active_mask)
+        return z_vis, s_sharp, s_blur, s_spatial
+
     def _rank_once(
         self,
         crop_pil: Image.Image,
@@ -220,38 +447,74 @@ class CardRecognizer:
         use_ocr: bool,
         force_phash_only: bool,
         exclude_pocket: bool,
+        quality_metrics: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
+        v2 = self.config.get("v2", {})
 
         attached_ocr = crop_pil.info.get("ocr_crop") if hasattr(crop_pil, "info") else None
         crop_rgb = crop_pil.convert("RGB")
-        if isinstance(attached_ocr, Image.Image):
-            ocr_input = attached_ocr.convert("RGB")
-        else:
-            ocr_input = crop_rgb
+        ocr_input = attached_ocr.convert("RGB") if isinstance(attached_ocr, Image.Image) else crop_rgb
 
         if crop_rgb.size != (CANONICAL_W, CANONICAL_H):
             crop_canon = crop_rgb.resize((CANONICAL_W, CANONICAL_H), Image.Resampling.BICUBIC)
         else:
             crop_canon = crop_rgb
 
-        # 1. Visual embedding (DINOv2-small) unless phash-only
+        # 0. Image quality assessment + gentle non-destructive glare/dark/cast enhancement
+        quality = quality_metrics if _has_full_quality_metrics(quality_metrics) else measure_image_quality(crop_canon)
+        sharpness_score = float(quality.get("sharpnessScore", 100.0))
+        is_blurry = bool(quality.get("isBlurry", sharpness_score < float(v2.get("blurrySharpnessThreshold", 48.0))))
+        enhanced_canon = enhance_for_recognition(crop_canon, quality)
+
+        active_mask = self._phys_mask if exclude_pocket else self._all_mask
+
+        # 1. Multi-domain visual embedding (single ONNX pass + 366-D spatial layout + adaptive TTA)
         t_emb0 = time.perf_counter()
+        z_mid = float(v2.get("zSigmoidMid", 3.0))
+        z_scale = float(v2.get("zSigmoidScale", 1.15))
+
         if not force_phash_only:
-            q_vec = self.embed_image(crop_canon)
-            visual_scores = np.clip(self.embeddings_f32 @ q_vec, 0.0, 1.0)
+            w_s, w_b, w_sp = self._get_domain_weights(sharpness_score)
+            z_vis, s_sharp, s_blur, s_spatial = self._score_visual_domains(
+                enhanced_canon, active_mask, w_s, w_b, w_sp, sharpness_score=sharpness_score
+            )
+            top1_z0 = float(z_vis[active_mask].max()) if np.any(active_mask) else 0.0
+            top1_vis0 = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, (top1_z0 - z_mid) / max(z_scale, 1e-4)))))
+
+            # Multi-Crop TTA (88% center crop) on blurry or low-confidence shots
+            tta_sharp_thr = float(v2.get("ttaTriggerSharpnessBelow", 48.0))
+            tta_vis_thr = float(v2.get("ttaTriggerVisBelow", 0.72))
+            if sharpness_score < tta_sharp_thr or top1_vis0 < tta_vis_thr:
+                tta_frac = float(v2.get("ttaCropFrac", 0.88))
+                tta_offset = float(v2.get("ttaMarginOffset", 0.10))
+                crop_tta = _center_crop_canonical(enhanced_canon, frac=tta_frac)
+                z_vis_t, s_sharp_t, s_blur_t, s_spatial_t = self._score_visual_domains(
+                    crop_tta, active_mask, w_s, w_b, w_sp, sharpness_score=sharpness_score
+                )
+                take_tta = (z_vis_t - tta_offset) > z_vis
+                z_vis = np.where(take_tta, z_vis_t - tta_offset, z_vis)
+                s_sharp = np.where(take_tta, s_sharp_t, s_sharp)
+                s_blur = np.where(take_tta, s_blur_t, s_blur)
+                s_spatial = np.where(take_tta, s_spatial_t, s_spatial)
+
+            visual_scores = _z_to_calibrated_visual(z_vis, z_mid=z_mid, z_scale=z_scale)
         else:
+            z_vis = np.zeros(self.count, dtype=np.float32)
+            s_sharp = np.zeros(self.count, dtype=np.float32)
+            s_blur = np.zeros(self.count, dtype=np.float32)
+            s_spatial = np.zeros(self.count, dtype=np.float32)
             visual_scores = np.zeros(self.count, dtype=np.float32)
         t_emb_ms = (time.perf_counter() - t_emb0) * 1000.0
 
         # 2. Multi-zone pHash + 2x2 color similarity
-        q_phash = compute_phash_bytes(crop_canon)
+        q_phash = compute_phash_bytes(enhanced_canon)
         phash_scores, color_scores = score_phash_index(q_phash, self.phash_index)
 
-        # 3. Targeted zone OCR
+        # 3. Targeted zone OCR (automatically suppressed on blurry crops!)
         t_ocr0 = time.perf_counter()
         if use_ocr:
-            ocr_full = run_card_ocr(ocr_input)
+            ocr_full = run_card_ocr(ocr_input, is_blurry=is_blurry)
         else:
             ocr_full = {
                 "rawName": "",
@@ -261,6 +524,7 @@ class CardRecognizer:
                 "localPart": "",
                 "promoSetHint": None,
                 "setTotal": None,
+                "skippedLowSharpness": False,
             }
         t_ocr_ms = (time.perf_counter() - t_ocr0) * 1000.0
 
@@ -278,7 +542,6 @@ class CardRecognizer:
             weights = w_cfg["phashOnlyWithOcr"] if (has_name or has_serial) else w_cfg["phashOnlyNoOcr"]
             mode = "phash-only"
         else:
-            base_scores = 0.87 * visual_scores + 0.07 * phash_scores + 0.06 * color_scores
             if has_name and has_serial:
                 weights = w_cfg["fullWithOcr"]
                 mode = "dinov2+phash+ocr"
@@ -288,9 +551,19 @@ class CardRecognizer:
             elif has_name:
                 weights = w_cfg["fullWithNameOnly"]
                 mode = "dinov2+phash+ocr"
+            elif is_blurry and "blurNoOcr" in w_cfg:
+                weights = w_cfg["blurNoOcr"]
+                mode = "dinov2+phash"
             else:
                 weights = w_cfg["fullNoOcr"]
                 mode = "dinov2+phash"
+
+            bw = w_cfg.get("blurNoOcr", w_cfg["fullNoOcr"]) if is_blurry else w_cfg["fullNoOcr"]
+            base_scores = (
+                float(bw["visual"]) * visual_scores
+                + float(bw["phash"]) * phash_scores
+                + float(bw["color"]) * color_scores
+            )
 
         if exclude_pocket:
             base_scores = np.where(self.is_pocket_mask, -1.0, base_scores)
@@ -337,8 +610,6 @@ class CardRecognizer:
             name_s = score_ocr_name(cleaned_name, row[1]) if has_name else 0.0
             ser_s = score_ocr_serial(ocr_full, row[2], row[3], row[5]) if has_serial else 0.0
 
-            # Visual-plausibility gate for OCR boosts (keeps 100% power on look-alikes within
-            # 0.08 visual gap while preventing truncated OCR digits from hijacking wrong artworks!)
             if not force_phash_only:
                 vgap = max(0.0, max_vis - vis_s)
                 if vgap <= full_gap:
@@ -366,6 +637,10 @@ class CardRecognizer:
                     "score": round(float(final_score), 5),
                     "signals": {
                         "visual": round(vis_s, 5),
+                        "sharp": round(float(max(0.0, min(1.0, s_sharp[idx]))), 5),
+                        "blur": round(float(max(0.0, min(1.0, s_blur[idx]))), 5),
+                        "spatial": round(float(max(0.0, min(1.0, s_spatial[idx]))), 5),
+                        "zVisual": round(float(z_vis[idx]), 4),
                         "phash": round(ph_s, 5),
                         "color": round(col_s, 5),
                         "ocrName": round(name_s, 5),
@@ -377,7 +652,7 @@ class CardRecognizer:
         scored.sort(key=lambda c: c["score"], reverse=True)
         candidates = scored[: max(1, top_k)]
 
-        # 5. High-recall Look-Alike / Reprint Ambiguity Detection (scans top-12 + catalog twins!)
+        # 5. High-recall Look-Alike / Reprint Ambiguity Detection (scans top-12 + catalog twins)
         la_cfg = self.config["lookAlike"]
         look_alike_warning = False
         look_alike_reason: str | None = None
@@ -389,7 +664,6 @@ class CardRecognizer:
             v2 = c2["signals"]["visual"]
             b1 = base_pokemon_name(c1["name"])
 
-            # Case A: Another printing of the SAME Pokémon species sits close in top-12 shortlist
             same_species_rival = None
             tok_gap = float(la_cfg.get("speciesTokenGap", 0.12))
             for ck in scored[1:12]:
@@ -415,7 +689,6 @@ class CardRecognizer:
                     same_species_rival = ck
                     break
 
-            # Case A2: Check catalog-to-catalog near-identical reprint/promo twin for top-1 card
             catalog_twin = None
             if same_species_rival is None and not force_phash_only and b1:
                 twin_thr = float(la_cfg.get("catalogTwinCosine", 0.82))
@@ -448,14 +721,12 @@ class CardRecognizer:
                     f"{c1['name']} ({c1['setName']} #{c1['localId']}) has a visually close reprint/promo "
                     f"({catalog_twin['setName']} #{catalog_twin['localId']}). Verify set symbol & card number."
                 )
-            # Case B: OCR overruled a visually stronger #2 candidate (visual/OCR tension)
             elif not force_phash_only and (v2 - v1) >= float(la_cfg.get("visualTensionMargin", 0.02)):
                 look_alike_warning = True
                 look_alike_reason = (
                     f"Visual/OCR tension between {c1['name']} #{c1['localId']} and "
                     f"{c2['name']} #{c2['localId']}. Verify set symbol & card number."
                 )
-            # Case C: Visually near-identical top-2 or tight score tie
             elif (
                 not force_phash_only
                 and v1 >= float(la_cfg["visualMinHigh"])
@@ -474,11 +745,13 @@ class CardRecognizer:
             "candidates": candidates,
             "lookAlikeWarning": look_alike_warning,
             "lookAlikeReason": look_alike_reason,
+            "quality": quality,
             "ocr": {
                 "rawName": ocr_full["rawName"],
                 "rawSerial": ocr_full["rawSerial"],
                 "normalizedSerial": ocr_full["normalizedSerial"],
                 "setTotal": ocr_full["setTotal"],
+                "skippedLowSharpness": bool(ocr_full.get("skippedLowSharpness", False)),
             },
             "mode": mode,
             "timingsMs": {
@@ -489,6 +762,13 @@ class CardRecognizer:
             },
         }
 
+    @staticmethod
+    def _merge_timings(primary: dict[str, Any], secondary: dict[str, Any]) -> None:
+        for key in ("total", "embed", "ocr", "rank"):
+            secondary["timingsMs"][key] = round(
+                float(primary["timingsMs"].get(key, 0.0)) + float(secondary["timingsMs"].get(key, 0.0)), 2
+            )
+
     def identify_card(
         self,
         crop_pil: Image.Image,
@@ -497,14 +777,17 @@ class CardRecognizer:
         force_phash_only: bool = False,
         allow_180_flip: bool = True,
         include_pocket: bool | None = None,
+        quality_metrics: dict[str, Any] | None = None,
+        ring_crop: Image.Image | None = None,
     ) -> dict[str, Any]:
-        """Identify a single straightened ~245x342 card crop, matching CONTRACTS.md exactly."""
+        """Identify a single straightened ~245x342 card crop, matching CONTRACTS.md + V2 quality/TTA."""
         k = int(top_k or self.config["retrieval"]["defaultTopK"])
         exclude_pocket = (
             (not include_pocket)
             if include_pocket is not None
             else bool(self.config.get("excludePocketByDefault", True))
         )
+        v2 = self.config.get("v2", {})
 
         res = self._rank_once(
             crop_pil,
@@ -512,7 +795,43 @@ class CardRecognizer:
             use_ocr=use_ocr,
             force_phash_only=force_phash_only,
             exclude_pocket=exclude_pocket,
+            quality_metrics=quality_metrics,
         )
+
+        # Optional ring_crop fallback check when quad was blurry or borderline
+        alt_ring = ring_crop
+        if alt_ring is None and hasattr(crop_pil, "info") and isinstance(crop_pil.info.get("ring_crop"), Image.Image):
+            alt_ring = crop_pil.info["ring_crop"]
+
+        if alt_ring is not None and not force_phash_only and res["candidates"]:
+            sig0 = res["candidates"][0]["signals"]
+            sh0 = float(res["quality"].get("sharpnessScore", 100.0))
+            if sh0 < float(v2.get("ringCropTriggerSharpnessBelow", 60.0)) or sig0["visual"] < float(
+                v2.get("ringCropTriggerVisBelow", 0.78)
+            ):
+                res_ring = self._rank_once(
+                    alt_ring,
+                    top_k=k,
+                    use_ocr=use_ocr,
+                    force_phash_only=force_phash_only,
+                    exclude_pocket=exclude_pocket,
+                )
+                if res_ring["candidates"]:
+                    r0 = res_ring["candidates"][0]
+                    o0 = res["candidates"][0]
+                    z_ring = float(r0["signals"].get("zVisual", 0.0))
+                    z_orig = float(o0["signals"].get("zVisual", 0.0))
+                    ring_margin = float(v2.get("ringCropWinMargin", 0.08))
+                    ring_unlocked_ocr = (
+                        r0["signals"]["ocrSerial"] >= 0.75
+                        and o0["signals"]["ocrSerial"] < 0.5
+                        and z_ring >= z_orig - 0.15
+                    )
+                    if z_ring >= z_orig + ring_margin or ring_unlocked_ocr:
+                        self._merge_timings(res, res_ring)
+                        res = res_ring
+                    else:
+                        self._merge_timings(res_ring, res)
 
         # Automatic 180-degree flip check using apples-to-apples orientation scoring (0.80*visual + 0.20*phash)
         if allow_180_flip and not force_phash_only and res["candidates"]:
@@ -520,6 +839,7 @@ class CardRecognizer:
             vis_lim = float(self.config["retrieval"]["try180FlipBelowVisual"])
             ph_lim = float(self.config["retrieval"].get("try180FlipBelowPhash", 0.72))
             tie_lim = float(self.config["retrieval"].get("try180FlipTieMargin", 0.03))
+            tie_max_z = float(self.config["retrieval"].get("try180FlipTieMaxZ", 5.2))
             gain_min = float(self.config["retrieval"].get("flipOrientGainMin", 0.045))
             score_gap = (
                 (res["candidates"][0]["score"] - res["candidates"][1]["score"])
@@ -536,6 +856,7 @@ class CardRecognizer:
             symmetric_tie_no_ocr = (
                 score_gap <= tie_lim
                 and sig0["ocrSerial"] == 0.0
+                and float(sig0.get("zVisual", 0.0)) < tie_max_z
             )
             if orig_inv_cue or low_conf_no_ocr or symmetric_tie_no_ocr:
                 flipped = crop_pil.rotate(180)
@@ -568,10 +889,7 @@ class CardRecognizer:
                         and not upright_ocr_guard
                     )
                     if strong_orient_win or (unlocked_ocr and not flip_inv_cue):
-                        res_flip["timingsMs"]["total"] = round(res["timingsMs"]["total"] + res_flip["timingsMs"]["total"], 2)
-                        res_flip["timingsMs"]["embed"] = round(res["timingsMs"]["embed"] + res_flip["timingsMs"]["embed"], 2)
-                        res_flip["timingsMs"]["ocr"] = round(res["timingsMs"]["ocr"] + res_flip["timingsMs"]["ocr"], 2)
-                        res_flip["timingsMs"]["rank"] = round(res["timingsMs"]["rank"] + res_flip["timingsMs"]["rank"], 2)
+                        self._merge_timings(res, res_flip)
                         return res_flip
 
         return res
@@ -622,8 +940,19 @@ def detect_cards(
     image_path_or_pil: Any,
     max_cards: int = 16,
     assume_single_card: bool = False,
+    ring_aligned: bool = False,
 ) -> list[dict[str, Any]]:
-    return _detect_cards(image_path_or_pil, max_cards=max_cards, assume_single_card=assume_single_card)
+    detections = _detect_cards(
+        image_path_or_pil,
+        max_cards=max_cards,
+        assume_single_card=assume_single_card,
+        ring_aligned=ring_aligned,
+    )
+    for det in detections:
+        crop = det.get("crop")
+        if isinstance(crop, Image.Image) and isinstance(det.get("ring_crop"), Image.Image):
+            crop.info["ring_crop"] = det["ring_crop"]
+    return detections
 
 
 def identify_card(
@@ -632,6 +961,8 @@ def identify_card(
     use_ocr: bool = True,
     force_phash_only: bool = False,
     include_pocket: bool | None = None,
+    quality_metrics: dict[str, Any] | None = None,
+    ring_crop: Image.Image | None = None,
 ) -> dict[str, Any]:
     return get_recognizer().identify_card(
         crop_pil,
@@ -639,6 +970,8 @@ def identify_card(
         use_ocr=use_ocr,
         force_phash_only=force_phash_only,
         include_pocket=include_pocket,
+        quality_metrics=quality_metrics,
+        ring_crop=ring_crop,
     )
 
 
@@ -648,6 +981,7 @@ def main():
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--max-cards", type=int, default=16)
     parser.add_argument("--single", action="store_true", help="Assume single card in image")
+    parser.add_argument("--ring-aligned", action="store_true", help="Enable Green-Ring Trust Mode")
     parser.add_argument("--no-detect", action="store_true", help="Skip quad detection; treat input as pre-cropped card")
     parser.add_argument("--no-ocr", action="store_true", help="Disable WinRT OCR")
     parser.add_argument("--phash-only", action="store_true", help="Force pHash+color only mode (skip DINOv2)")
@@ -668,7 +1002,12 @@ def main():
         return
 
     t_det0 = time.perf_counter()
-    detections = rec.detect_cards(args.image, max_cards=args.max_cards, assume_single_card=args.single)
+    detections = rec.detect_cards(
+        args.image,
+        max_cards=args.max_cards,
+        assume_single_card=args.single,
+        ring_aligned=args.ring_aligned,
+    )
     det_ms = round((time.perf_counter() - t_det0) * 1000.0, 2)
     out = {
         "image": str(args.image),
@@ -683,12 +1022,14 @@ def main():
             use_ocr=not args.no_ocr,
             force_phash_only=args.phash_only,
             include_pocket=True if args.include_pocket else None,
+            ring_crop=det.get("ring_crop"),
         )
         out["cards"].append(
             {
                 "quad": det["quad"],
                 "confidence": det["confidence"],
                 "fallback": det["fallback"],
+                "source": det.get("source"),
                 "result": ident,
             }
         )

@@ -1,13 +1,19 @@
 """Pure Python (NumPy + Pillow) multi-card quadrilateral detector and perspective warper.
 
-Round 2 upgrades (dual-parity with docs/js/quad-detector.js):
+V2 upgrades (100% dual-parity with docs/js/quad-detector.js):
 - Multi-pathway segmentation: edge-enclosed flood-fill, border-color deviation,
   chroma/saturation foreground (separates cards from dark desks, white paper & glare beams),
   Otsu adaptive luminance, and local-mean binder-pocket separator (splits 12-card binder pages)
-- Interior texture validation (hard-rejects blank paper / uniform desk false positives)
-- Card-back blue-oval penalty + center-proximity & non-clipped prior for single-card mode
-- Automatic PSA/CGC/BGS graded slab header detection & inner-card re-projection warp
-- Content-verified tight-scan guard (never mistakes 3:4 portrait desk photos for tight scans!)
+- Coarse Pyramid Pass (work_max_side=160, edge_sup>=0.18) triggered when image quality
+  reports isBlurry OR normal pass returns fallback / conf < 0.55 — rescues heavily defocused
+  webcam & motion-blurred photos with zero latency/regression impact on crisp photos
+- Green-Ring Trust Mode (ring_aligned=True): prevents partial interior boxes, white slab
+  headers, or blurry edges from slicing cards aligned in the 2.5:3.5 camera ring; accepts
+  only well-centered full-card quads (score>=0.68, areaFrac>=0.42, 0.56<=aspect<=0.84,
+  dist_center<=0.20), otherwise returns clean 8%-trimmed inner-ring crop (conf=0.72,
+  source="ring-trust"), plus attaches optional `ring_crop` fallback when quad conf < 0.82
+- Interior texture validation, card-back blue-oval penalty, PSA/CGC/BGS slab inner-card
+  extraction, and content-verified tight-scan guard
 """
 
 from __future__ import annotations
@@ -19,9 +25,21 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageOps
 
+from ml.enhance import measure_image_quality
+
 CANONICAL_W = 245
 CANONICAL_H = 342
 CARD_ASPECT = CANONICAL_W / CANONICAL_H  # 0.716374
+
+COARSE_WORK_MAX_SIDE = 160
+RING_TRUST_TRIM_FRAC = 0.08
+RING_TRUST_MIN_SCORE = 0.68
+RING_TRUST_MIN_AREA = 0.42
+RING_TRUST_MIN_ASPECT = 0.56
+RING_TRUST_MAX_ASPECT = 0.84
+RING_TRUST_MAX_DIST_CENTER = 0.20
+RING_TRUST_FALLBACK_CONF = 0.72
+RING_ALT_CROP_CONF_THRESHOLD = 0.82
 
 
 def _load_pil(image_path_or_pil: Any) -> Image.Image:
@@ -49,12 +67,10 @@ def _box_mean(arr: np.ndarray, radius: int) -> np.ndarray:
     h, w = arr.shape
     r = max(1, min(radius, min(h, w) // 2))
     p = np.pad(arr.astype(np.float64), ((r, r), (r, r)), mode="edge")
-    # Horizontal prefix sum
     cs_h = np.zeros((p.shape[0], p.shape[1] + 1), dtype=np.float64)
     np.cumsum(p, axis=1, out=cs_h[:, 1:])
     win = 2 * r + 1
     row_mean = (cs_h[:, win:] - cs_h[:, :-win]) / float(win)
-    # Vertical prefix sum
     cs_v = np.zeros((row_mean.shape[0] + 1, row_mean.shape[1]), dtype=np.float64)
     np.cumsum(row_mean, axis=0, out=cs_v[1:, :])
     return ((cs_v[win:, :] - cs_v[:-win, :]) / float(win)).astype(np.float32)
@@ -114,11 +130,15 @@ def _erode3(mask: np.ndarray, iterations: int = 1) -> np.ndarray:
     return out
 
 
-def _compute_gradients(rgb: np.ndarray) -> np.ndarray:
+def _compute_gradients(rgb: np.ndarray, skip_preblur: bool = False) -> np.ndarray:
     """Combined luminance + max-channel color Sobel gradient magnitude."""
-    r = _box_blur3(rgb[:, :, 0].astype(np.float32))
-    g = _box_blur3(rgb[:, :, 1].astype(np.float32))
-    b = _box_blur3(rgb[:, :, 2].astype(np.float32))
+    r = rgb[:, :, 0].astype(np.float32)
+    g = rgb[:, :, 1].astype(np.float32)
+    b = rgb[:, :, 2].astype(np.float32)
+    if not skip_preblur:
+        r = _box_blur3(r)
+        g = _box_blur3(g)
+        b = _box_blur3(b)
     luma = 0.299 * r + 0.587 * g + 0.114 * b
 
     def sobel(ch: np.ndarray) -> np.ndarray:
@@ -427,11 +447,10 @@ def _quad_interior_stats(quad: np.ndarray, rgb: np.ndarray, grad: np.ndarray) ->
     chroma = samp_rgb.max(axis=2) - samp_rgb.min(axis=2)
     mean_chroma = float(chroma.mean())
 
-    # Pokémon card back signature: dominant royal/navy blue across interior + dark blue rim, no yellow/silver card border
     r, g, b = samp_rgb[:, :, 0], samp_rgb[:, :, 1], samp_rgb[:, :, 2]
     blue_mask = (b > r + 22.0) & (b > g + 8.0) & (b > 70.0) & (r < 135.0)
     blue_frac = float(blue_mask.mean())
-    # Sample outer rim (3..8% inset) to check if it's navy blue border (card back) vs yellow/silver/black front
+
     rim_u = np.concatenate([np.linspace(0.1, 0.9, 10), np.linspace(0.1, 0.9, 10), np.full(10, 0.04), np.full(10, 0.96)])
     rim_v = np.concatenate([np.full(10, 0.04), np.full(10, 0.96), np.linspace(0.1, 0.9, 10), np.linspace(0.1, 0.9, 10)])
     rpts = (
@@ -471,6 +490,18 @@ def _quad_center_inside(q_inner: np.ndarray, q_outer: np.ndarray) -> bool:
         q_outer[:, 0].min() <= cx <= q_outer[:, 0].max()
         and q_outer[:, 1].min() <= cy <= q_outer[:, 1].max()
     )
+
+
+def _quad_metrics_orig(quad_orig: np.ndarray, orig_w: int, orig_h: int) -> tuple[float, float, float]:
+    """Return (area_frac, aspect, dist_center) for a quad in original image coordinates."""
+    w_est = 0.5 * (np.linalg.norm(quad_orig[1] - quad_orig[0]) + np.linalg.norm(quad_orig[2] - quad_orig[3]))
+    h_est = 0.5 * (np.linalg.norm(quad_orig[3] - quad_orig[0]) + np.linalg.norm(quad_orig[2] - quad_orig[1]))
+    aspect = float(w_est / max(h_est, 1e-6))
+    area_frac = float(_polygon_area(quad_orig) / max(1.0, float(orig_w * orig_h)))
+    cx_n = float(quad_orig[:, 0].mean()) / max(1.0, float(orig_w))
+    cy_n = float(quad_orig[:, 1].mean()) / max(1.0, float(orig_h))
+    dist_center = math.hypot(cx_n - 0.5, cy_n - 0.5)
+    return area_frac, aspect, dist_center
 
 
 def _solve_perspective_coeffs(src_quad: np.ndarray, out_w: int, out_h: int) -> np.ndarray:
@@ -519,12 +550,7 @@ def _maybe_extract_slab_inner_quad(
     quad_orig: np.ndarray,
     warped_crop: Image.Image,
 ) -> tuple[np.ndarray, Image.Image, bool]:
-    """Detect PSA / CGC / BGS graded slab header labels and re-project directly onto the inner card.
-
-    Checks slab outer aspect ratio (0.50..0.675), bright low-saturation top label band (y: 0.04..0.21),
-    and strong horizontal divider seam (y: 0.19..0.31). If matched, maps the inner card window back
-    through the slab homography to original image coordinates and re-warps cleanly from full-res pixels.
-    """
+    """Detect PSA / CGC / BGS graded slab header labels and re-project directly onto the inner card."""
     w_est = 0.5 * (np.linalg.norm(quad_orig[1] - quad_orig[0]) + np.linalg.norm(quad_orig[2] - quad_orig[3]))
     h_est = 0.5 * (np.linalg.norm(quad_orig[3] - quad_orig[0]) + np.linalg.norm(quad_orig[2] - quad_orig[1]))
     if h_est < 40:
@@ -538,7 +564,6 @@ def _maybe_extract_slab_inner_quad(
     luma = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
     chroma = arr.max(axis=2) - arr.min(axis=2)
 
-    # Inspect top grading label band (y: 5%..20%, x: 14%..86%) using adaptive brightness so dimly-lit slabs work too!
     hdr_y0, hdr_y1 = int(0.05 * H), int(0.20 * H)
     hdr_x0, hdr_x1 = int(0.14 * W), int(0.86 * W)
     hdr_luma = luma[hdr_y0:hdr_y1, hdr_x0:hdr_x1]
@@ -554,11 +579,9 @@ def _maybe_extract_slab_inner_quad(
     hdr_mean_luma = float(hdr_luma.mean())
     hdr_med_chroma = float(np.median(hdr_chroma))
 
-    # White-balance-invariant slab check (handles blue/warm tinted lighting on PSA/CGC labels!)
     inner_hdr = arr[int(0.08 * H) : int(0.18 * H), int(0.16 * W) : int(0.84 * W)]
     hdr_bg_std = float(np.std(inner_hdr[:, :, 2] - inner_hdr[:, :, 1]))
 
-    # Require unmistakable slab label paper in header (monochrome paper label brighter/less-saturated than card body)
     is_slab_header_neutral = (
         hdr_white_frac >= 0.38
         and hdr_mean_luma >= 95.0
@@ -576,7 +599,6 @@ def _maybe_extract_slab_inner_quad(
     if not (is_slab_header_neutral or is_slab_header_wb):
         return quad_orig, warped_crop, False
 
-    # Locate the horizontal label-to-card divider ridge in y: 19%..30%
     gy = np.abs(luma[2:, hdr_x0:hdr_x1] - luma[:-2, hdr_x0:hdr_x1]).mean(axis=1)
     div_y0, div_y1 = int(0.19 * H), int(0.30 * H)
     div_slice = gy[div_y0:div_y1]
@@ -585,22 +607,17 @@ def _maybe_extract_slab_inner_quad(
         return quad_orig, warped_crop, False
     y_label_end = div_y0 + int(np.argmax(div_slice))
 
-    # Find actual inner card top edge just below the label divider (y_label_end + 3%..9%)
-    # and bottom/left/right inner card edges via strong 1D gradient peaks
     gx = np.abs(luma[int(0.30 * H) : int(0.88 * H), 2:] - luma[int(0.30 * H) : int(0.88 * H), :-2]).mean(axis=0)
     left_band = gx[int(0.05 * W) : int(0.16 * W)]
     right_band = gx[int(0.84 * W) : int(0.95 * W)]
     u0 = float(int(0.05 * W) + int(np.argmax(left_band))) if len(left_band) and float(left_band.max()) > 8 else 0.095 * W
     u1 = float(int(0.84 * W) + int(np.argmax(right_band))) if len(right_band) and float(right_band.max()) > 8 else 0.905 * W
 
-    # Top of card sits just below plastic divider bar (typically y ~ 0.255..0.285 of slab)
     top_search_0 = min(int(0.31 * H), max(int(0.24 * H), y_label_end + int(0.025 * H)))
     top_search_1 = min(int(0.34 * H), top_search_0 + int(0.06 * H))
     top_band = gy[top_search_0:top_search_1]
     v0 = float(top_search_0 + int(np.argmax(top_band))) if len(top_band) and float(top_band.max()) > 10 else max(0.26 * H, y_label_end + 0.04 * H)
 
-    # Bottom of card sits around 0.90..0.95 of slab; also enforce exact Pokémon card aspect (~0.716)
-    # In slab normalized coords, card width in pixels is (u1 - u0) * (w_est / W), height is (v1 - v0) * (h_est / H)
     card_w_orig = (u1 - u0) * (w_est / W)
     expected_v_span = (card_w_orig / CARD_ASPECT) * (H / h_est)
     v1_est = min(0.955 * H, v0 + expected_v_span)
@@ -612,7 +629,6 @@ def _maybe_extract_slab_inner_quad(
     else:
         v1 = v1_est
 
-    # Sanity-check inner card bounds
     if (u1 - u0) < 0.65 * W or (v1 - v0) < 0.52 * H:
         u0, u1 = 0.095 * W, 0.905 * W
         v0, v1 = 0.26 * H, 0.925 * H
@@ -632,20 +648,10 @@ def _maybe_extract_slab_inner_quad(
 
 
 def _is_tight_card_scan(rgb: np.ndarray, grad: np.ndarray, orig_ratio: float, border_med: np.ndarray, border_std: float) -> bool:
-    """Distinguish a clean tight card scan (e.g. 600x825 TCGdex) from a 3:4 (0.75) portrait desk photo!
-
-    On a tight card scan:
-      - Outer 0..3.5% rim is uniform card border (yellow/silver/gold/black), while
-      - The inner card ring (7..16% inset from all 4 edges) ALREADY contains card art/header/text,
-        showing strong color contrast & edge gradient vs the outer border!
-    On a 3:4 desk photo (rw_gh_03, rw_gh_04, rw_gh_06, rw_leo_08):
-      - Both 0..3.5% AND 7..16% are smooth desk background (low gradient, similar color to outer rim)!
-    """
+    """Distinguish a clean tight card scan (e.g. 600x825 TCGdex) from a 3:4 (0.75) portrait desk photo!"""
     if not (0.66 <= orig_ratio <= 0.78):
         return False
     h, w, _ = rgb.shape
-    # A genuine tight card scan has matching top & bottom card borders
-    # (rejects cluttered hand-held / shelf backgrounds like bright objects on top & desk/hand on bottom!)
     top_med = np.median(rgb[:4, :, :].reshape(-1, 3).astype(np.float32), axis=0)
     bot_med = np.median(rgb[-4:, :, :].reshape(-1, 3).astype(np.float32), axis=0)
     if float(np.linalg.norm(top_med - bot_med)) > 58.0:
@@ -666,7 +672,6 @@ def _is_tight_card_scan(rgb: np.ndarray, grad: np.ndarray, orig_ratio: float, bo
     ring_grad_mean = float(ring_grad.mean())
     ring_rgb_std = float(ring_rgb.std(axis=0).mean())
 
-    # Tight card scans have rich card artwork/text right inside the 7..16% ring
     return (ring_grad_mean >= 11.0 and ring_cdist >= 32.0 and ring_rgb_std >= 28.0)
 
 
@@ -708,48 +713,68 @@ def _smart_fallback_quad(orig_w: int, orig_h: int, grad_small: np.ndarray, rgb_s
     return quad, 0.35
 
 
-def detect_cards(
-    image_path_or_pil: Any,
-    max_cards: int = 16,
-    assume_single_card: bool = False,
-) -> list[dict[str, Any]]:
-    """Detect 1 or more Pokémon cards and return canonical 245x342 warped crops.
+def _build_ring_trust_quad(orig_w: int, orig_h: int) -> np.ndarray:
+    """Trim 8% outer padding around a 2.5:3.5 camera alignment ring capture."""
+    pad_x = orig_w * RING_TRUST_TRIM_FRAC
+    pad_y = orig_h * RING_TRUST_TRIM_FRAC
+    inner_w = max(8.0, orig_w - 2.0 * pad_x)
+    inner_h = max(8.0, orig_h - 2.0 * pad_y)
+    inner_ratio = inner_w / inner_h
 
-    Returns a list of dicts:
-        {
-            "quad": [[x0, y0], [x1, y1], [x2, y2], [x3, y3]],
-            "crop": PIL.Image (245x342 RGB),
-            "confidence": float (0..1),
-            "fallback": bool,
-        }
+    if 0.66 <= inner_ratio <= 0.77:
+        x0, y0 = pad_x, pad_y
+        cw, ch = inner_w, inner_h
+    elif inner_ratio > CARD_ASPECT:
+        ch = inner_h
+        cw = ch * CARD_ASPECT
+        x0 = (orig_w - cw) * 0.5
+        y0 = pad_y
+    else:
+        cw = inner_w
+        ch = cw / CARD_ASPECT
+        x0 = pad_x
+        y0 = (orig_h - ch) * 0.5
+
+    return np.array(
+        [[x0, y0], [x0 + cw, y0], [x0 + cw, y0 + ch], [x0, y0 + ch]],
+        dtype=np.float64,
+    )
+
+
+def _segment_at_scale(
+    img: Image.Image,
+    orig_w: int,
+    orig_h: int,
+    orig_ratio: float,
+    work_max_side: int,
+    assume_single_card: bool,
+    edge_sup_min: float = 0.28,
+    is_coarse: bool = False,
+    ring_aligned: bool = False,
+) -> dict[str, Any]:
+    """Run multi-pathway segmentation + NMS at a target working scale.
+
+    Returns quads mapped cleanly back into original image pixel coordinates.
     """
-    img = _load_pil(image_path_or_pil)
-    orig_w, orig_h = img.size
-    if orig_w < 20 or orig_h < 20:
-        return []
-
-    orig_ratio = orig_w / float(orig_h)
-
-    max_dim = 384
-    scale = min(1.0, max_dim / float(max(orig_w, orig_h)))
+    scale = min(1.0, work_max_side / float(max(orig_w, orig_h)))
     work_w = max(32, int(round(orig_w * scale)))
     work_h = max(32, int(round(orig_h * scale)))
     work_img = img.resize((work_w, work_h), Image.Resampling.BILINEAR)
     rgb = np.asarray(work_img, dtype=np.uint8)
     work_area = float(work_w * work_h)
 
-    grad = _compute_gradients(rgb)
+    grad = _compute_gradients(rgb, skip_preblur=is_coarse)
     g_p75 = float(np.percentile(grad, 75))
     g_p85 = float(np.percentile(grad, 85))
-    g_thresh = max(12.0, g_p85 * 0.68)
+    g_thresh = max(6.5, g_p85 * 0.62) if is_coarse else max(12.0, g_p85 * 0.68)
 
-    # Outer 4px border color statistics
+    b_px = max(2, min(4, min(work_w, work_h) // 24)) if is_coarse else 4
     border_pixels = np.concatenate(
         [
-            rgb[:4, :, :].reshape(-1, 3),
-            rgb[-4:, :, :].reshape(-1, 3),
-            rgb[:, :4, :].reshape(-1, 3),
-            rgb[:, -4:, :].reshape(-1, 3),
+            rgb[:b_px, :, :].reshape(-1, 3),
+            rgb[-b_px:, :, :].reshape(-1, 3),
+            rgb[:, :b_px, :].reshape(-1, 3),
+            rgb[:, -b_px:, :].reshape(-1, 3),
         ],
         axis=0,
     ).astype(np.float32)
@@ -757,21 +782,25 @@ def detect_cards(
     border_std = float(np.mean(np.std(border_pixels, axis=0)))
     color_dist = np.linalg.norm(rgb.astype(np.float32) - border_med.reshape(1, 1, 3), axis=2)
 
-    tight_scan = _is_tight_card_scan(rgb, grad, orig_ratio, border_med, border_std)
+    tight_scan = (
+        False
+        if (ring_aligned or is_coarse)
+        else _is_tight_card_scan(rgb, grad, orig_ratio, border_med, border_std)
+    )
 
     luma = (0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]).astype(np.float32)
     chroma = (rgb.max(axis=2).astype(np.float32) - rgb.min(axis=2).astype(np.float32))
     b_luma = float(0.299 * border_med[0] + 0.587 * border_med[1] + 0.114 * border_med[2])
 
-    # Build complementary segmentation masks
     masks: list[tuple[str, np.ndarray]] = []
 
-    # Pathway 1: Edge-enclosed regions (with & without bridging dilation)
-    for tag_e, thr_e, dil_it in (
-        ("edge_hi", max(16.0, g_p85), 1),
-        ("edge_lo", max(11.0, g_p75 * 1.05), 1),
-        ("edge_tight", max(15.0, g_p85 * 0.95), 0),
-    ):
+    # Pathway 1: Edge-enclosed regions
+    edge_specs = (
+        (("edge_hi", max(8.5, g_p85), 1), ("edge_lo", max(6.5, g_p75 * 1.05), 1), ("edge_tight", max(8.0, g_p85 * 0.92), 0))
+        if is_coarse
+        else (("edge_hi", max(16.0, g_p85), 1), ("edge_lo", max(11.0, g_p75 * 1.05), 1), ("edge_tight", max(15.0, g_p85 * 0.95), 0))
+    )
+    for tag_e, thr_e, dil_it in edge_specs:
         em = grad > thr_e
         blocked = _dilate3(em, dil_it) if dil_it > 0 else em
         bg_reach = _flood_background_from_edges(blocked)
@@ -779,53 +808,63 @@ def detect_cards(
             enc = ~bg_reach
             clean = _dilate3(_erode3(enc, 1), 1)
             masks.append((tag_e, clean))
+            if is_coarse:
+                masks.append((f"{tag_e}_raw", enc))
 
-    # Pathway 2: Border-color deviation (great on clean desks & mats)
+    # Pathway 2: Border-color deviation
     if border_std < 62.0:
-        for thresh in (max(24.0, border_std * 1.6), max(40.0, border_std * 2.4)):
+        cd_specs = (
+            (max(22.0, border_std * 1.5), max(36.0, border_std * 2.2))
+            if is_coarse
+            else (max(24.0, border_std * 1.6), max(40.0, border_std * 2.4))
+        )
+        for thresh in cd_specs:
             fg = color_dist > thresh
             masks.append((f"cdist_{int(thresh)}", _dilate3(_erode3(fg, 1), 1)))
+            if is_coarse:
+                masks.append((f"cdist_{int(thresh)}_raw", fg))
 
-    # Pathway 3: Otsu global luminance (handles dark desks, bright desks, cluttered edges)
+    # Pathway 3: Otsu global luminance
     otsu_t = _otsu_threshold(luma)
-    fg_hi = luma > max(otsu_t, b_luma + 18.0) if b_luma < 130.0 else (luma > otsu_t)
+    fg_hi = luma > max(otsu_t, b_luma + (16.0 if is_coarse else 18.0)) if b_luma < 130.0 else (luma > otsu_t)
     masks.append(("otsu_hi", _dilate3(_erode3(fg_hi, 1), 1)))
     if not assume_single_card:
-        # Extra eroded pass splits closely-spaced binder pockets cleanly across thin dark seams!
         masks.append(("otsu_hi_split", _erode3(fg_hi, 1)))
     if b_luma > 140.0:
-        fg_lo = luma < min(otsu_t, b_luma - 22.0)
+        fg_lo = luma < min(otsu_t, b_luma - (20.0 if is_coarse else 22.0))
         masks.append(("otsu_lo", _dilate3(_erode3(fg_lo, 1), 1)))
 
     # Pathway 4: Chroma / color-saturation foreground
-    # Separates colorful Pokémon cards from dark desks, blank white paper (rw_gh_05),
-    # white diagonal glare beams (syn_la_15), and black/gray binder pages!
-    for cthr in (26.0, 40.0):
+    chroma_thrs = (22.0, 34.0) if is_coarse else (26.0, 40.0)
+    for cthr in chroma_thrs:
         c_fg = chroma > cthr
-        # Close tiny internal neutral gaps (white text/eyes) via dilate->erode, then fill holes
         c_closed = _erode3(_dilate3(c_fg, 1), 1)
         masks.append((f"chroma_{int(cthr)}", c_closed))
-        if cthr == 26.0:
-            # Fill interior holes enclosed by colored card border (e.g. white text box inside yellow border)
+        if cthr == chroma_thrs[0]:
             bg_c = _flood_background_from_edges(c_closed)
             if float(bg_c.mean()) >= 0.08:
                 masks.append(("chroma_filled", _dilate3(_erode3(~bg_c, 1), 1)))
 
-    # Pathway 5: Local-mean adaptive contrast (splits adjacent cards in binder pages!)
-    loc_rad = max(14, min(work_w, work_h) // 10)
+    # Pathway 5: Local-mean adaptive contrast
+    loc_rad = max(8 if is_coarse else 14, min(work_w, work_h) // 10)
     loc_mean = _box_mean(luma, loc_rad)
-    # Pure luminance binder splitter (keeps dark plastic seams open even when glare/yellow neighbors touch)
-    masks.append(("local_luma_split", _erode3(luma > loc_mean + 8.0, 1)))
-    loc_fg = (luma > loc_mean + 8.0) | (chroma > 46.0)
+    loc_delta = 6.0 if is_coarse else 8.0
+    loc_luma = luma > loc_mean + loc_delta
+    loc_fg = loc_luma | (chroma > (40.0 if is_coarse else 46.0))
+    masks.append(("local_luma_split", _erode3(loc_luma, 1)))
     masks.append(("local_binder", _erode3(loc_fg, 1)))
 
-    # Allow smaller tilted cards down to 2.0% of image area even in single-card mode
-    min_area_frac = 0.020 if assume_single_card else 0.018
-    min_area_px = max(200, int(work_area * min_area_frac))
+    if is_coarse and assume_single_card:
+        min_area_frac = 0.045
+    else:
+        min_area_frac = 0.020 if assume_single_card else 0.018
+    min_area_px = max(70 if is_coarse else 200, int(work_area * min_area_frac))
+    min_w = 10 if is_coarse else 16
+    min_h = 14 if is_coarse else 22
 
     candidates: list[tuple[float, np.ndarray, float]] = []
 
-    for tag, m in masks:
+    for _, m in masks:
         frac_on = float(m.mean())
         if frac_on < min_area_frac or frac_on > 0.94:
             continue
@@ -864,14 +903,12 @@ def detect_cards(
 
             w_est = 0.5 * (np.linalg.norm(ordered[1] - ordered[0]) + np.linalg.norm(ordered[2] - ordered[3]))
             h_est = 0.5 * (np.linalg.norm(ordered[3] - ordered[0]) + np.linalg.norm(ordered[2] - ordered[1]))
-            if w_est < 16 or h_est < 22:
+            if w_est < min_w or h_est < min_h:
                 continue
             aspect = w_est / h_est
-            # Allow raw cards (~0.716) AND PSA/CGC/BGS slabs (~0.58-0.63) with perspective tolerance
             if aspect < 0.48 or aspect > 0.92:
                 continue
 
-            # Aspect score: peak at card aspect 0.716, gentler shoulder down to slab aspect 0.58
             if 0.56 <= aspect <= 0.66:
                 aspect_err = abs(aspect - 0.61) / 0.61
                 aspect_score = max(0.55, 0.92 - aspect_err * 1.4)
@@ -880,55 +917,71 @@ def detect_cards(
                 aspect_score = max(0.0, 1.0 - aspect_err * 2.2)
 
             edge_sup = _quad_edge_support(ordered, grad, g_thresh)
-            if edge_sup < 0.28:
+            if edge_sup < edge_sup_min:
                 continue
 
-            # Interior texture check: reject blank white paper / empty walls / flat mats!
             int_grad, int_std, int_chroma, looks_like_back = _quad_interior_stats(ordered, rgb, grad)
-            if int_grad < 5.0 and int_std < 18.0:
-                continue
-            if int_std < 14.0:
-                continue
+            if is_coarse:
+                if int_grad < 2.5 and int_std < 16.0:
+                    continue
+                if int_std < 12.0:
+                    continue
+                tex_score = min(1.0, (int_grad / 15.0) * 0.6 + (int_std / 42.0) * 0.4)
+                chroma_bonus = min(0.06, (int_chroma / 60.0) * 0.06)
+                edge_denom = 0.85
+            else:
+                if int_grad < 5.0 and int_std < 18.0:
+                    continue
+                if int_std < 14.0:
+                    continue
+                tex_score = min(1.0, (int_grad / 16.0) * 0.6 + (int_std / 42.0) * 0.4)
+                chroma_bonus = min(0.06, (int_chroma / 60.0) * 0.06)
+                edge_denom = 0.85
 
-            # Texture richness bonus (real Pokémon cards have high art/text gradient & color variance)
-            tex_score = min(1.0, (int_grad / 16.0) * 0.6 + (int_std / 42.0) * 0.4)
-            chroma_bonus = min(0.06, (int_chroma / 60.0) * 0.06)
             size_bonus = min(1.0, math.sqrt(area_frac / 0.16))
 
             score = (
                 0.28 * aspect_score
-                + 0.28 * min(1.0, edge_sup / 0.85)
+                + 0.28 * min(1.0, edge_sup / edge_denom)
                 + 0.18 * min(1.0, fill_ratio / 0.92)
                 + 0.18 * tex_score
                 + 0.08 * size_bonus
                 + chroma_bonus
             )
 
-            # Card-back penalty (prevents picking blue Pokémon card back in binder photos!)
             if looks_like_back:
                 score -= 0.42
 
+            cx_n = float(ordered[:, 0].mean()) / work_w
+            cy_n = float(ordered[:, 1].mean()) / work_h
+            dist_c = math.hypot(cx_n - 0.5, cy_n - 0.5)
+
             if assume_single_card:
-                # Center-proximity bonus & border-clipped penalty (avoids off-center binder neighbors!)
-                cx_n = float(ordered[:, 0].mean()) / work_w
-                cy_n = float(ordered[:, 1].mean()) / work_h
-                dist_c = math.hypot(cx_n - 0.5, cy_n - 0.5)
                 score += 0.16 * max(0.0, 1.0 - dist_c / 0.52)
                 if edges_hit >= 1:
                     score -= 0.14 * edges_hit
                 if was_rotated and edges_hit >= 1:
-                    # Half-cut top/bottom binder neighbor looks landscape & gets rotated 90 deg
                     score -= 0.18
+
+            # In ring-aligned mode, pre-filter partial interior boxes & off-center clutter
+            # before NMS so they can never shadow a valid full-card quad!
+            if ring_aligned:
+                poly_area_frac = _polygon_area(ordered) / work_area
+                if (
+                    score < RING_TRUST_MIN_SCORE
+                    or poly_area_frac < RING_TRUST_MIN_AREA
+                    or not (RING_TRUST_MIN_ASPECT <= aspect <= RING_TRUST_MAX_ASPECT)
+                    or dist_c > RING_TRUST_MAX_DIST_CENTER
+                ):
+                    continue
 
             if score >= 0.46:
                 candidates.append((score, ordered, area_frac))
 
-    # NMS + nested-box filtering (discard inner artwork boxes inside a larger valid card,
-    # while preventing a merged 2-card blob from eating two separate valid cards in multi-card mode!)
+    # NMS + nested-box filtering
     candidates.sort(key=lambda item: item[0], reverse=True)
     kept: list[tuple[float, np.ndarray, float]] = []
     for score, q, afrac in candidates:
-        # In multi-card mode, if q encloses 2+ already-kept disjoint cards, q is a merged multi-card blob -> reject!
         if not assume_single_card:
             enclosed_count = sum(
                 1 for _, kq, ka in kept if _quad_center_inside(kq, q) and ka <= afrac * 0.65
@@ -941,9 +994,9 @@ def detect_cards(
             iou = _quad_bbox_iou(q, kq)
             if iou > 0.40:
                 if afrac > ka * 1.55 and score >= ks - 0.12:
-                    # Only replace if q doesn't also overlap another kept card
                     other_overlaps = sum(
-                        1 for j, (_, oq, _) in enumerate(kept) if j != k_idx and (_quad_bbox_iou(q, oq) > 0.18 or _quad_center_inside(oq, q))
+                        1 for j, (_, oq, _) in enumerate(kept)
+                        if j != k_idx and (_quad_bbox_iou(q, oq) > 0.18 or _quad_center_inside(oq, q))
                     )
                     if other_overlaps == 0:
                         kept[k_idx] = (score, q, afrac)
@@ -954,7 +1007,8 @@ def detect_cards(
                 break
             if _quad_center_inside(kq, q) and ka < afrac * 0.65 and score >= ks - 0.12:
                 other_overlaps = sum(
-                    1 for j, (_, oq, _) in enumerate(kept) if j != k_idx and (_quad_bbox_iou(q, oq) > 0.18 or _quad_center_inside(oq, q))
+                    1 for j, (_, oq, _) in enumerate(kept)
+                    if j != k_idx and (_quad_bbox_iou(q, oq) > 0.18 or _quad_center_inside(oq, q))
                 )
                 if other_overlaps == 0:
                     kept[k_idx] = (score, q, afrac)
@@ -963,18 +1017,13 @@ def detect_cards(
         if not duplicate:
             kept.append((score, q, afrac))
 
-    # In multi-card mode, also check if any kept box is a merged 2-card container that arrived BEFORE
-    # two separate smaller candidates — if we drop merged wide blobs (>1.75x median area of other cards)
-    # when separate cards exist inside, re-run pass: even simpler, check if a kept card has aspect ~0.58-0.66
-    # AND its width > height (i.e. 2 side-by-side cards merged horizontally) while other kept cards are upright!
+    # Split oversized merged multi-card blobs back into separate cards when present
     if not assume_single_card and len(kept) >= 3:
         med_area = float(np.median([item[2] for item in kept]))
-        # Find any raw candidate that cleanly splits a suspiciously oversized (>1.65x median) merged blob
         split_replacements: dict[int, list[tuple[float, np.ndarray, float]]] = {}
         for k_idx, (ks, kq, ka) in enumerate(kept):
             if ka < med_area * 1.65:
                 continue
-            # Look for 2+ non-overlapping candidates inside kq whose areas match med_area
             sub_cands = []
             for sc, cq, ca in candidates:
                 if ca < med_area * 0.55 or ca > med_area * 1.45:
@@ -994,10 +1043,128 @@ def detect_cards(
                     new_kept.append(item)
             kept = new_kept
 
-    # Drop tiny spurious boxes much smaller than the main card(s)
     if len(kept) > 1 and not assume_single_card:
         max_afrac = max(item[2] for item in kept)
         kept = [item for item in kept if item[2] >= max_afrac * 0.30]
+
+    # Map kept quads to original image pixel coordinates
+    sx = orig_w / float(work_w)
+    sy = orig_h / float(work_h)
+    src_tag = "quad-coarse" if is_coarse else "quad"
+    kept_orig: list[tuple[float, np.ndarray, float, str]] = []
+    for sc, qw, af in kept:
+        qo = np.stack([qw[:, 0] * sx, qw[:, 1] * sy], axis=1)
+        qo[:, 0] = np.clip(qo[:, 0], 0.0, float(orig_w))
+        qo[:, 1] = np.clip(qo[:, 1], 0.0, float(orig_h))
+        kept_orig.append((sc, qo, af, src_tag))
+
+    return {
+        "kept_work": kept,
+        "kept_orig": kept_orig,
+        "tight_scan": tight_scan,
+        "work_w": work_w,
+        "work_h": work_h,
+        "grad": grad,
+        "rgb": rgb,
+    }
+
+
+def _select_multiscale_kept(
+    normal_kept: list[tuple[float, np.ndarray, float, str]],
+    coarse_kept: list[tuple[float, np.ndarray, float, str]],
+    orig_w: int,
+    orig_h: int,
+    assume_single_card: bool,
+    quality: dict[str, Any],
+) -> list[tuple[float, np.ndarray, float, str]]:
+    """Fuse normal-scale and coarse-160px detections without regressing strong normal detections."""
+    if not normal_kept:
+        return coarse_kept
+    if not coarse_kept:
+        return normal_kept
+
+    if not assume_single_card:
+        if normal_kept[0][0] < 0.55:
+            return coarse_kept
+        if quality.get("isBlurry") and len(coarse_kept) > len(normal_kept) and coarse_kept[0][0] >= 0.55:
+            return coarse_kept
+        return normal_kept
+
+    n_sc, n_q, n_af, _ = normal_kept[0]
+    c_sc, c_q, c_af, _ = coarse_kept[0]
+
+    # 1. Normal pass was low-confidence (< 0.55) -> prefer coarse pyramid recovery
+    if n_sc < 0.55 and c_sc >= 0.46:
+        return coarse_kept
+
+    # 2. Blurry photo heuristics: rescue tiny specks, inner-art boxes, or merged blobs
+    if quality.get("isBlurry"):
+        _, _, c_dist = _quad_metrics_orig(c_q, orig_w, orig_h)
+        # Tiny normal noise box while coarse found a proper centered card
+        if n_af < 0.14 and c_af >= 0.16 and c_sc >= 0.55:
+            return coarse_kept
+        # Normal caught an inner artwork box enclosed inside coarse's full card
+        if _quad_center_inside(n_q, c_q) and c_af > n_af * 1.40 and c_af <= 0.72 and c_sc >= n_sc - 0.14:
+            return coarse_kept
+        # Normal merged card+background into an oversized blurry blob while coarse isolated the card
+        if n_af > 0.54 and n_sc < 0.78 and 0.15 <= c_af <= 0.50 and c_sc >= 0.65 and c_dist <= 0.24:
+            return coarse_kept
+        # Coarse decisively outscored a weak normal detection
+        if n_sc < 0.82 and c_sc >= n_sc + 0.16 and c_af >= 0.16:
+            return coarse_kept
+
+    return normal_kept
+
+
+def detect_cards(
+    image_path_or_pil: Any,
+    max_cards: int = 16,
+    assume_single_card: bool = False,
+    ring_aligned: bool = False,
+) -> list[dict[str, Any]]:
+    """Detect 1 or more Pokémon cards and return canonical 245x342 warped crops.
+
+    Args:
+        image_path_or_pil: PIL Image or path to image file.
+        max_cards: Maximum number of cards to return in multi-card mode.
+        assume_single_card: Prefer centered single card (single-scan mode).
+        ring_aligned: Set True when image came directly from the 2.5:3.5 camera alignment
+            ring (~10% outer padding). Prevents partial interior boxes or blurry edges from
+            slicing up the card and falls back cleanly to an 8%-trimmed inner-ring crop.
+
+    Returns:
+        List of dicts:
+            {
+                "quad": [[x0, y0], [x1, y1], [x2, y2], [x3, y3]],
+                "crop": PIL.Image (245x342 RGB),
+                "confidence": float (0..1),
+                "fallback": bool,
+                "source": str,        # "quad" | "quad-coarse" | "ring-trust" | "tight-scan" | "fallback"
+                # Optional when ring_aligned=True and quad confidence < 0.82:
+                "ring_crop": PIL.Image (245x342 RGB),
+            }
+    """
+    img = _load_pil(image_path_or_pil)
+    orig_w, orig_h = img.size
+    if orig_w < 20 or orig_h < 20:
+        return []
+
+    single_mode = bool(assume_single_card or ring_aligned)
+    orig_ratio = orig_w / float(orig_h)
+    quality = measure_image_quality(img)
+
+    # Pass 1: Normal full working resolution (384px)
+    normal_pass = _segment_at_scale(
+        img=img,
+        orig_w=orig_w,
+        orig_h=orig_h,
+        orig_ratio=orig_ratio,
+        work_max_side=384,
+        assume_single_card=single_mode,
+        edge_sup_min=0.28,
+        is_coarse=False,
+        ring_aligned=ring_aligned,
+    )
 
     def _make_full_frame(conf: float) -> list[dict[str, Any]]:
         full_quad = np.array(
@@ -1013,43 +1180,115 @@ def detect_cards(
                 "crop": crop,
                 "confidence": conf,
                 "fallback": False,
+                "source": "tight-scan",
             }
         ]
 
-    # Content-verified tight card scan guard (ONLY triggers on true tight scans, NEVER 3:4 desk photos!)
-    if tight_scan:
-        if not kept or kept[0][2] > 0.76:
+    # Content-verified tight card scan guard (preserved verbatim on non-ring sharp scans!)
+    if normal_pass["tight_scan"]:
+        kept_w = normal_pass["kept_work"]
+        ww, wh = normal_pass["work_w"], normal_pass["work_h"]
+        if not kept_w or kept_w[0][2] > 0.76:
             return _make_full_frame(0.92)
-        q0, a0 = kept[0][1], kept[0][2]
-        w0 = float(q0[:, 0].max() - q0[:, 0].min()) / work_w
-        h0 = float(q0[:, 1].max() - q0[:, 1].min()) / work_h
-        cx0 = float(q0[:, 0].mean()) / work_w
-        cy0 = float(q0[:, 1].mean()) / work_h
+        q0, a0 = kept_w[0][1], kept_w[0][2]
+        w0 = float(q0[:, 0].max() - q0[:, 0].min()) / ww
+        h0 = float(q0[:, 1].max() - q0[:, 1].min()) / wh
+        cx0 = float(q0[:, 0].mean()) / ww
+        cy0 = float(q0[:, 1].mean()) / wh
         if a0 < 0.55 and 0.34 <= cx0 <= 0.66 and cy0 <= 0.45 and w0 >= 0.64:
             return _make_full_frame(0.90)
-        if len(kept) == 1 and (a0 < 0.22 or (a0 < 0.45 and 0.34 <= cx0 <= 0.66 and 0.16 <= cy0 <= 0.58 and w0 > h0)):
+        if len(kept_w) == 1 and (a0 < 0.22 or (a0 < 0.45 and 0.34 <= cx0 <= 0.66 and 0.16 <= cy0 <= 0.58 and w0 > h0)):
             return _make_full_frame(0.88)
 
-    limit = 1 if assume_single_card else max(1, max_cards)
+    # Pass 2: Coarse Pyramid Pass (160px, relaxed edge_sup=0.18) ONLY when blurry OR normal weak/empty
+    normal_kept = normal_pass["kept_orig"]
+    normal_top_conf = normal_kept[0][0] if normal_kept else 0.0
+    need_coarse = bool(quality["isBlurry"]) or (not normal_kept) or (normal_top_conf < 0.55)
+
+    if need_coarse:
+        coarse_pass = _segment_at_scale(
+            img=img,
+            orig_w=orig_w,
+            orig_h=orig_h,
+            orig_ratio=orig_ratio,
+            work_max_side=COARSE_WORK_MAX_SIDE,
+            assume_single_card=single_mode,
+            edge_sup_min=0.18,
+            is_coarse=True,
+            ring_aligned=ring_aligned,
+        )
+        kept = _select_multiscale_kept(
+            normal_kept=normal_kept,
+            coarse_kept=coarse_pass["kept_orig"],
+            orig_w=orig_w,
+            orig_h=orig_h,
+            assume_single_card=single_mode,
+            quality=quality,
+        )
+    else:
+        kept = normal_kept
+
+    # Green-Ring Trust Mode: verify strict full-card ring gates or return clean 8%-trimmed ring crop
+    if ring_aligned:
+        ring_quad = _build_ring_trust_quad(orig_w, orig_h)
+        ring_crop = warp_card_quad(img, ring_quad, CANONICAL_W, CANONICAL_H)
+        if float(np.linalg.norm(ring_quad[1] - ring_quad[0])) >= 300.0:
+            ring_crop.info["ocr_crop"] = warp_card_quad(img, ring_quad, CANONICAL_W * 2, CANONICAL_H * 2)
+
+        accepted = None
+        for score, q_orig, _, src_tag in kept:
+            area_frac, aspect, dist_c = _quad_metrics_orig(q_orig, orig_w, orig_h)
+            if (
+                score >= RING_TRUST_MIN_SCORE
+                and area_frac >= RING_TRUST_MIN_AREA
+                and RING_TRUST_MIN_ASPECT <= aspect <= RING_TRUST_MAX_ASPECT
+                and dist_c <= RING_TRUST_MAX_DIST_CENTER
+            ):
+                accepted = (score, q_orig, src_tag)
+                break
+
+        if accepted is None:
+            return [
+                {
+                    "quad": [[round(float(x), 1), round(float(y), 1)] for x, y in ring_quad],
+                    "crop": ring_crop,
+                    "confidence": RING_TRUST_FALLBACK_CONF,
+                    "fallback": False,
+                    "source": "ring-trust",
+                }
+            ]
+
+        score, q_orig, src_tag = accepted
+        crop = warp_card_quad(img, q_orig, CANONICAL_W, CANONICAL_H)
+        q_final, crop_final, _ = _maybe_extract_slab_inner_quad(img, q_orig, crop)
+        if float(np.linalg.norm(q_final[1] - q_final[0])) >= 300.0:
+            crop_final.info["ocr_crop"] = warp_card_quad(img, q_final, CANONICAL_W * 2, CANONICAL_H * 2)
+
+        conf_val = round(float(min(0.99, score)), 3)
+        res_item: dict[str, Any] = {
+            "quad": [[round(float(x), 1), round(float(y), 1)] for x, y in q_final],
+            "crop": crop_final,
+            "confidence": conf_val,
+            "fallback": False,
+            "source": src_tag,
+        }
+        if conf_val < RING_ALT_CROP_CONF_THRESHOLD:
+            res_item["ring_crop"] = ring_crop
+        return [res_item]
+
+    limit = 1 if single_mode else max(1, max_cards)
     if kept:
         kept = kept[:limit]
         if len(kept) > 1:
             kept.sort(
                 key=lambda item: (
-                    round(float(item[1][:, 1].mean()) / max(work_h * 0.20, 1.0)),
+                    round(float(item[1][:, 1].mean()) / max(orig_h * 0.20, 1.0)),
                     float(item[1][:, 0].mean()),
                 )
             )
-        sx = orig_w / float(work_w)
-        sy = orig_h / float(work_h)
         results = []
-        for score, q_work, _ in kept:
-            q_orig = np.stack([q_work[:, 0] * sx, q_work[:, 1] * sy], axis=1)
-            q_orig[:, 0] = np.clip(q_orig[:, 0], 0.0, float(orig_w))
-            q_orig[:, 1] = np.clip(q_orig[:, 1], 0.0, float(orig_h))
+        for score, q_orig, _, src_tag in kept:
             crop = warp_card_quad(img, q_orig, CANONICAL_W, CANONICAL_H)
-
-            # Check for PSA / CGC / BGS graded slab header & extract inner card cleanly
             q_final, crop_final, _ = _maybe_extract_slab_inner_quad(img, q_orig, crop)
 
             q_w = float(np.linalg.norm(q_final[1] - q_final[0]))
@@ -1062,12 +1301,13 @@ def detect_cards(
                     "crop": crop_final,
                     "confidence": round(float(min(0.99, score)), 3),
                     "fallback": False,
+                    "source": src_tag,
                 }
             )
         return results
 
     # Fallback: saliency-centered aspect crop (honest fallback=True, conf=0.35!)
-    fb_quad, fb_conf = _smart_fallback_quad(orig_w, orig_h, grad, rgb)
+    fb_quad, fb_conf = _smart_fallback_quad(orig_w, orig_h, normal_pass["grad"], normal_pass["rgb"])
     fb_crop = warp_card_quad(img, fb_quad, CANONICAL_W, CANONICAL_H)
     if float(np.linalg.norm(fb_quad[1] - fb_quad[0])) >= 300.0:
         fb_crop.info["ocr_crop"] = warp_card_quad(img, fb_quad, CANONICAL_W * 2, CANONICAL_H * 2)
@@ -1077,5 +1317,6 @@ def detect_cards(
             "crop": fb_crop,
             "confidence": round(float(fb_conf), 3),
             "fallback": True,
+            "source": "fallback",
         }
     ]
