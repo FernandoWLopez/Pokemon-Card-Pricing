@@ -572,12 +572,12 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5 + Claude PR #2/#3/#5 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v8';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v9';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
         "./js/card-verifier.js",
-        "./css/intro.css",
+        "./css/intro.css?v=9",
     ):
         assert f"'{asset}'" in sw_src, f"docs/sw.js must precache {asset}"
     assert re.search(r"'\./js/intro\.js\?v=\d+'", sw_src), (
@@ -1196,3 +1196,29 @@ def test_intro_animation_wiring_and_size():
     assert f"'./js/intro.js?v={version}'" in sw, "index.html and sw.js must use the same intro version"
     assert "sessionStorage" not in js, "The intro must play on every page load"
     assert ".endsWith('.mp4')" in sw
+
+
+def test_big_bubble_wiring_and_cache_versions():
+    html = (DOCS / "index.html").read_text(encoding="utf-8")
+    sw = (DOCS / "sw.js").read_text(encoding="utf-8")
+    app = (JS / "app.js").read_text(encoding="utf-8")
+    # Versioned files must match, or returning visitors mix a new page with old code
+    versioned = re.findall(r'(?:href|src)="((?:css|js)/[\w.-]+\?v=\d+)"', html)
+    assert len(versioned) >= 7
+    for ref in versioned:
+        assert f"'./{ref}'" in sw, f"{ref} is not the version cached by sw.js"
+    for asset in ("scene-wide.webp", "scene-tall.webp", "fonts/fredoka.woff2"):
+        assert (DOCS / "assets" / asset).is_file() and f"./assets/{asset}" in sw
+    # Camera states drive the bubble
+    assert 'id="bubbleRig" data-camera="idle"' in html
+    assert "rig.dataset.camera = active ? 'live' : 'idle'" in app
+    # Drawn card outline must keep matching camera.js (78% of a square stage, 2.5:3.5)
+    assert 'viewBox="0 0 480 480"' in html
+    x, y, w, h = map(int, re.search(r'class="ring-frame" x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"', html).groups())
+    assert x * 2 + w == 480 and y * 2 + h == 480 and abs(w / h - 2.5 / 3.5) < 0.005
+    # Every documented DOM hook is still on the page
+    hooks = (ROOT / "CLAUDE.md").read_text(encoding="utf-8").split("## 3.")[1].split("## 4.")[0]
+    ids = [t for line in hooks.splitlines() if re.match(r"- \*\*(Nav|Scan|Port|Cond|Bench|Search)", line)
+           for t in re.findall(r"`([A-Za-z][A-Za-z-]*)`", line)]
+    missing = [t for t in ids if t not in html]
+    assert not missing, f"Missing DOM hooks: {missing}"

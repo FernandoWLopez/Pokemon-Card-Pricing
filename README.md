@@ -23,6 +23,15 @@ Zero-cost, zero-build Progressive Web App (PWA) for scanning ungraded English Po
    - Smooth crisp-to-blur domain ramp + anchor-relative discordant-branch Huber outlier damping (no single-branch holo/glare outlier knocks down `#1` DINOv2 matches).
    - Pure US **TCGplayer Market USD** default (`$13.27 USD`), explicit `€XX.XX EUR` Cardmarket ref + buyout-spread warnings, static daily-refreshed **TCGCSV fallback** (`1.15 MB`, `29,987` entries resolving promos like `bwp-BW38`), and interactive **`NM`–`DMG` Condition Lab** (30 hotspot pins, 3× macro loupes, photo comparator, 26-item checklist wizard).
 
+## Big Bubble Interface
+
+The whole app shares one golden hour look: the scanner is a big soap bubble, buttons are bubbles that lift and squish, and the scenery matches the opening animation.
+
+- **Files:** `docs/css/bubble.css` (look), `docs/js/bubble-ui.js` (motion), `docs/assets/scene-*.webp` (scenery), `docs/assets/fonts/fredoka.woff2` (font, hosted here so it works offline).
+- **Motion:** Start Camera pops and the film clears to show the live camera. The gold menu bubble floats to the tab you pick. Grass, pollen, small bubbles and light rays move behind the app.
+- **Saves power:** scenery rests while the camera is live, and motion is reduced for people who ask their device for that.
+- **Scanner and pricing:** unchanged. The motion file only watches the page and never changes app data.
+
 ## Opening Animation
 
 Corin, an original character, throws a gold ball at the screen and a golden flash opens onto the app. It lasts about 2.6 seconds and plays every time the site is opened, while the app and scanner load underneath.
