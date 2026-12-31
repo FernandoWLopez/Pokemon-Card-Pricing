@@ -5,27 +5,27 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v18';
+const CACHE_NAME = 'pokevault-static-v19';
 const MODEL_CACHE_NAME = 'pokevault-models-v1';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './assets/icon.svg',
-  './assets/apple-touch-icon.png',
-  './assets/icon-192.png',
-  './assets/icon-512.png',
+  './assets/icon.svg?v=2',
+  './assets/apple-touch-icon.png?v=2',
+  './assets/icon-192.png?v=2',
+  './assets/icon-512.png?v=2',
   './assets/fonts/fredoka.woff2',
   './assets/scene-wide.webp',
   './assets/scene-tall.webp',
   './assets/card-edges.bin.gz',
-  './css/styles.css?v=14',
-  './css/condition-lab.css?v=14',
-  './css/bubble.css?v=14',
-  './css/intro.css?v=14',
+  './css/styles.css?v=15',
+  './css/condition-lab.css?v=15',
+  './css/bubble.css?v=15',
+  './css/intro.css?v=15',
   './js/intro.js?v=5',
-  './js/bubble-ui.js?v=14',
-  './js/app.js?v=14',
+  './js/bubble-ui.js?v=15',
+  './js/app.js?v=15',
   './js/camera.js',
   './js/pricing.js',
   './js/portfolio.js',

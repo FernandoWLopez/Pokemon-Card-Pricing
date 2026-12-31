@@ -10,14 +10,14 @@
   <meta name="description" content="Offline Pokémon card scanner, condition lab, and live collector portfolio." />
   <title>PokéVault — Pokémon Card Scanner &amp; Portfolio</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
-  <link rel="icon" href="assets/icon-192.png" sizes="192x192" type="image/png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
+  <link rel="icon" href="assets/icon.svg?v=2" type="image/svg+xml" />
+  <link rel="icon" href="assets/icon-192.png?v=2" sizes="192x192" type="image/png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=2" />
   <link rel="preload" href="assets/fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="css/styles.css?v=14" />
-  <link rel="stylesheet" href="css/condition-lab.css?v=14" />
-  <link rel="stylesheet" href="css/bubble.css?v=14" />
-  <link rel="stylesheet" href="css/intro.css?v=14" />
+  <link rel="stylesheet" href="css/styles.css?v=15" />
+  <link rel="stylesheet" href="css/condition-lab.css?v=15" />
+  <link rel="stylesheet" href="css/bubble.css?v=15" />
+  <link rel="stylesheet" href="css/intro.css?v=15" />
 </head>
 <body data-view="scan">
   <!-- Opening animation: runs before the app so the app never flashes first -->
@@ -35,7 +35,7 @@
     <div class="app-main-wrap">
       <header class="topbar">
         <div class="brand-lockup">
-          <svg width="44" height="44" class="brand-icon" viewBox="0 0 128 128" fill="none" aria-hidden="true"><defs><linearGradient id="pvBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1128"/><stop offset=".52" stop-color="#162354"/><stop offset="1" stop-color="#1f3370"/></linearGradient><radialGradient id="pvGlow" cx=".5" cy=".46" r=".46"><stop offset="0" stop-color="#3b6ef5" stop-opacity=".42"/><stop offset="1" stop-color="#162354" stop-opacity="0"/></radialGradient><linearGradient id="pvBr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset=".55" stop-color="#f59e0b"/><stop offset="1" stop-color="#34d399"/></linearGradient><linearGradient id="pvRed" x1=".25" y1="0" x2=".75" y2="1"><stop offset="0" stop-color="#ff5e5e"/><stop offset=".45" stop-color="#e11d2f"/><stop offset="1" stop-color="#9f1239"/></linearGradient><linearGradient id="pvWht" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".68" stop-color="#e7eef7"/><stop offset="1" stop-color="#c3d0e3"/></linearGradient><clipPath id="pvTile"><rect width="128" height="128" rx="28"/></clipPath><clipPath id="pvBall"><circle cx="64" cy="64" r="25.5"/></clipPath></defs><g clip-path="url(#pvTile)"><rect width="128" height="128" fill="url(#pvBg)"/><rect width="128" height="128" fill="url(#pvGlow)"/><rect x="29" y="16" width="70" height="96" rx="8" fill="#091026" fill-opacity=".35" stroke="#93c5fd" stroke-opacity=".22" stroke-width="1.5"/><path d="M27 36V22a8 8 0 0 1 8-8h14M79 14h14a8 8 0 0 1 8 8v14M101 92v14a8 8 0 0 1-8 8H79M49 114H35a8 8 0 0 1-8-8V92" fill="none" stroke="url(#pvBr)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="64" cy="66.5" r="27" fill="#040817" fill-opacity=".5"/><g clip-path="url(#pvBall)"><rect x="37" y="37" width="54" height="27.5" fill="url(#pvRed)"/><rect x="37" y="63.5" width="54" height="27.5" fill="url(#pvWht)"/><path d="M44 57a21 21 0 0 1 17-16" fill="none" stroke="#fff" stroke-opacity=".52" stroke-width="3.6" stroke-linecap="round"/><circle cx="48" cy="49" r="2.2" fill="#fff" fill-opacity=".7"/><rect x="37" y="60.5" width="54" height="7" fill="#0b1128"/></g><circle cx="64" cy="64" r="26" fill="none" stroke="#0b1128" stroke-width="4.5"/><circle cx="64" cy="64" r="9.2" fill="#0b1128"/><circle cx="64" cy="64" r="5.6" fill="#f8fafc"/><circle cx="64" cy="64" r="3" fill="#dbe4f0" stroke="#94a3b8" stroke-width=".9"/><circle cx="62.7" cy="62.6" r="1" fill="#fff"/></g></svg>
+          <img class="brand-icon" src="assets/icon-192.png?v=2" width="38" height="38" alt="" aria-hidden="true" />
           <h1 class="brand-name">PokéVault</h1>
         </div>
 
@@ -109,6 +109,14 @@
                     <div class="ring-hud-top">
                       <span class="ring-status-pill" id="ringStatusPill" data-ring-state="idle" role="status" aria-live="polite">Start Camera</span>
                       <span class="ring-metrics-badge" id="ringMetricsBadge" hidden>Sharp — · Edge —</span>
+                    </div>
+
+                    <div class="capture-confirm-banner" id="captureConfirmBanner" role="status" aria-live="assertive" hidden>
+                      <span class="capture-confirm-check" aria-hidden="true">✓</span>
+                      <div class="capture-confirm-copy">
+                        <strong>Scan Captured</strong>
+                        <span>Move card away</span>
+                      </div>
                     </div>
                   </div>
 
@@ -197,10 +205,13 @@
 
         <!-- ═══════════════ TAB 2: PORTFOLIO VALUATION ═══════════════ -->
         <section class="tab-panel" id="tab-portfolio" role="tabpanel" aria-label="Portfolio Valuation" hidden>
-          <!-- Currency Clarity Header Strip -->
-          <div class="currency-strip">
-            <span class="badge badge-emerald" id="portfolioCurrencyBadge">USD · TCGplayer Market</span>
-            <span class="muted-note" id="portfolioCurrencyNote">Cardmarket EUR shown for reference</span>
+          <!-- Portfolio Header & Currency Metadata -->
+          <div class="portfolio-header-bar">
+            <h2 class="section-title">Portfolio</h2>
+            <div class="currency-strip">
+              <span class="currency-meta-main" id="portfolioCurrencyBadge">USD · TCGplayer Market</span>
+              <span class="muted-note" id="portfolioCurrencyNote">Cardmarket EUR ref</span>
+            </div>
           </div>
 
           <!-- Hero KPI Deck -->
@@ -266,6 +277,11 @@
               <input type="search" id="portfolioSearchInput" class="text-input search-input" placeholder="Filter card, #serial, or set…" aria-label="Filter portfolio by card name, serial, or set" />
             </div>
 
+            <div class="toolbar-primary-actions">
+              <button class="btn btn-primary btn-sm" id="portfolioManualAddBtn" type="button">+ Add Card</button>
+              <button class="btn btn-secondary btn-sm" id="refreshAllPricesBtn" type="button">Refresh Prices</button>
+            </div>
+
             <div class="toolbar-filters">
               <select id="portfolioCondFilter" class="select-input" aria-label="Filter by condition">
                 <option value="ALL">All Conditions</option>
@@ -296,9 +312,7 @@
               </label>
             </div>
 
-            <div class="toolbar-actions">
-              <button class="btn btn-primary btn-sm" id="portfolioManualAddBtn" type="button">+ Add Card</button>
-              <button class="btn btn-secondary btn-sm" id="refreshAllPricesBtn" type="button">Refresh Prices</button>
+            <div class="toolbar-secondary-actions">
               <button class="btn btn-ghost btn-sm" id="exportCsvBtn" type="button">CSV</button>
               <button class="btn btn-ghost btn-sm" id="exportJsonBtn" type="button">Backup</button>
               <button class="btn btn-ghost btn-sm" id="importJsonBtn" type="button">Restore</button>
@@ -315,16 +329,13 @@
           <div id="conditionLabContainer" class="condition-lab-mount"></div>
         </section>
 
-        <!-- ═══════════════ TAB 4: BENCHMARKS & SETTINGS ═══════════════ -->
-        <section class="tab-panel" id="tab-settings" role="tabpanel" aria-label="Benchmarks and Settings" hidden>
+        <!-- ═══════════════ TAB 4: SETTINGS ═══════════════ -->
+        <section class="tab-panel" id="tab-settings" role="tabpanel" aria-label="Settings" hidden>
           <div class="settings-grid">
             <!-- Vision Engine Status Card -->
             <div class="panel-card settings-card">
               <div class="card-head">
-                <div>
-                  <h2 class="card-title">Vision Engine</h2>
-                  <p class="card-sub">Local DINOv3 ViT-S+/16 (Q4, 19.3 MB) + pHash + OCR · 21,453 cards.</p>
-                </div>
+                <h2 class="card-title">Vision Engine</h2>
                 <span class="badge" id="settingsEngineModeBadge">Loading</span>
               </div>
 
@@ -346,100 +357,25 @@
               <div class="settings-row">
                 <label class="switch-row">
                   <div>
-                    <strong>OCR Serial &amp; Name</strong>
-                    <div class="muted-note">Splits look-alike reprints (e.g. BW38 vs 51/99).</div>
+                    <strong>Card Number OCR</strong>
+                    <div class="muted-note">Helps separate look-alike reprints.</div>
                   </div>
                   <input type="checkbox" id="settingsUseOcrCheck" checked />
                 </label>
               </div>
 
               <div class="card-actions">
-                <button class="btn btn-primary" id="preloadModelBtn" type="button">Preload DINOv3 Model</button>
+                <button class="btn btn-primary" id="preloadModelBtn" type="button">Download Offline Model</button>
                 <span class="muted-note" id="preloadStatusText"></span>
               </div>
             </div>
 
-            <!-- Live Benchmarks Card -->
-            <div class="panel-card settings-card span-2" id="benchmarksCard">
-              <div class="card-head">
-                <div>
-                  <h2 class="card-title">Benchmarks</h2>
-                  <p class="card-sub">Real-world wild photos vs synthetic stress.</p>
-                </div>
-                <button class="btn btn-ghost btn-sm" id="reloadBenchmarksBtn" type="button">Reload</button>
-              </div>
-              <div id="benchmarksContent" class="benchmarks-content">
-                <div class="empty-inline">Loading benchmarks…</div>
-              </div>
-            </div>
-
-            <!-- Condition Multipliers Card -->
+            <!-- Storage & Data Card -->
             <div class="panel-card settings-card">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">Condition Multipliers</h2>
-                  <p class="card-sub">Ungraded % of active market basis.</p>
-                </div>
-                <button class="btn btn-ghost btn-sm" id="resetMultipliersBtn" type="button">Reset</button>
-              </div>
-              <div class="multiplier-grid" id="conditionMultipliersEditor"></div>
-            </div>
-
-            <!-- Haircut & Tiered Wholesaler Editor -->
-            <div class="panel-card settings-card">
-              <div class="card-head">
-                <div>
-                  <h2 class="card-title">Payout Presets</h2>
-                  <p class="card-sub">Cash, credit, online net, and wholesale tiers.</p>
-                </div>
-                <button class="btn btn-ghost btn-sm" id="resetPresetsBtn" type="button">Reset</button>
-              </div>
-              <div id="presetsEditor" class="presets-editor"></div>
-            </div>
-
-            <!-- Platform Toggles & Optional JustTCG API Key -->
-            <div class="panel-card settings-card">
-              <div class="card-head">
-                <div>
-                  <h2 class="card-title">Pricing &amp; Optional Keys</h2>
-                  <p class="card-sub">TCGdex (USD), Cardmarket (EUR→USD), and offline TCGCSV fallback. Free, no key needed.</p>
-                </div>
-              </div>
-
-              <div class="control-block">
-                <span class="control-label">Price Sources</span>
-                <div class="checkbox-list" id="settingsPlatformCheckboxes"></div>
-              </div>
-
-              <div class="control-block divider-top">
-                <label class="control-label" for="justTcgKeyInput">JustTCG API Key (local only)</label>
-                <p class="muted-note">Optional. Adds condition-specific prices; never exported.</p>
-                <div class="inline-input-row">
-                  <input type="password" id="justTcgKeyInput" class="text-input" placeholder="JustTCG API key" autocomplete="off" />
-                  <button class="btn btn-ghost btn-sm" id="toggleJustTcgVisBtn" type="button" aria-pressed="false">Show</button>
-                  <button class="btn btn-secondary btn-sm" id="saveJustTcgKeyBtn" type="button">Save</button>
-                  <button class="btn btn-ghost btn-sm" id="clearJustTcgKeyBtn" type="button">Clear</button>
-                </div>
-              </div>
-
-              <div class="control-block divider-top">
-                <label class="control-label" for="geminiKeyInput">Gemini API Key (local only)</label>
-                <p class="muted-note">Optional. Uses Gemini 2.5 Flash on blurry shots.</p>
-                <div class="inline-input-row">
-                  <input type="password" id="geminiKeyInput" class="text-input" placeholder="Gemini API key" autocomplete="off" />
-                  <button class="btn btn-ghost btn-sm" id="toggleGeminiVisBtn" type="button" aria-pressed="false">Show</button>
-                  <button class="btn btn-secondary btn-sm" id="saveGeminiKeyBtn" type="button">Save</button>
-                  <button class="btn btn-ghost btn-sm" id="clearGeminiKeyBtn" type="button">Clear</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Storage & Maintenance Card -->
-            <div class="panel-card settings-card">
-              <div class="card-head">
-                <div>
-                  <h2 class="card-title">Storage &amp; Cache</h2>
-                  <p class="card-sub">Portfolio, 24h price cache, and history stay on this device.</p>
+                  <h2 class="card-title">Storage &amp; Data</h2>
+                  <p class="card-sub">Saved privately on this device.</p>
                 </div>
               </div>
               <div class="maintenance-actions">
@@ -447,6 +383,88 @@
                 <button class="btn btn-secondary" id="clearSnapshotsBtn" type="button">Clear History</button>
                 <button class="btn btn-danger" id="resetAllDataBtn" type="button">Reset All Data</button>
               </div>
+            </div>
+
+            <!-- Collapsible Advanced Settings Drawers (Closed by default) -->
+            <div class="settings-drawers span-2">
+              <details class="settings-drawer" id="settingsPricingDrawer">
+                <summary>Pricing &amp; Payout Rules</summary>
+                <div class="settings-drawer-body">
+                  <div class="drawer-section">
+                    <div class="card-head">
+                      <div>
+                        <h3 class="card-title">Condition Multipliers</h3>
+                        <p class="card-sub">Ungraded % of active market basis.</p>
+                      </div>
+                      <button class="btn btn-ghost btn-sm" id="resetMultipliersBtn" type="button">Reset</button>
+                    </div>
+                    <div class="multiplier-grid" id="conditionMultipliersEditor"></div>
+                  </div>
+
+                  <div class="drawer-section divider-top">
+                    <div class="card-head">
+                      <div>
+                        <h3 class="card-title">Payout Presets</h3>
+                        <p class="card-sub">Cash, credit, online net, and wholesale tiers.</p>
+                      </div>
+                      <button class="btn btn-ghost btn-sm" id="resetPresetsBtn" type="button">Reset</button>
+                    </div>
+                    <div id="presetsEditor" class="presets-editor"></div>
+                  </div>
+
+                  <div class="drawer-section divider-top">
+                    <div class="control-block">
+                      <span class="control-label">Price Sources</span>
+                      <div class="checkbox-list" id="settingsPlatformCheckboxes"></div>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="settings-drawer" id="settingsKeysDrawer">
+                <summary>API Keys (Optional)</summary>
+                <div class="settings-drawer-body">
+                  <div class="control-block">
+                    <label class="control-label" for="justTcgKeyInput">JustTCG API Key (local only)</label>
+                    <p class="muted-note">Optional. Adds condition-specific prices; never exported.</p>
+                    <div class="inline-input-row">
+                      <input type="password" id="justTcgKeyInput" class="text-input" placeholder="JustTCG API key" autocomplete="off" />
+                      <button class="btn btn-ghost btn-sm" id="toggleJustTcgVisBtn" type="button" aria-pressed="false">Show</button>
+                      <button class="btn btn-secondary btn-sm" id="saveJustTcgKeyBtn" type="button">Save</button>
+                      <button class="btn btn-ghost btn-sm" id="clearJustTcgKeyBtn" type="button">Clear</button>
+                    </div>
+                  </div>
+
+                  <div class="control-block divider-top">
+                    <label class="control-label" for="geminiKeyInput">Gemini API Key (local only)</label>
+                    <p class="muted-note">Optional. Uses Gemini 2.5 Flash on blurry shots.</p>
+                    <div class="inline-input-row">
+                      <input type="password" id="geminiKeyInput" class="text-input" placeholder="Gemini API key" autocomplete="off" />
+                      <button class="btn btn-ghost btn-sm" id="toggleGeminiVisBtn" type="button" aria-pressed="false">Show</button>
+                      <button class="btn btn-secondary btn-sm" id="saveGeminiKeyBtn" type="button">Save</button>
+                      <button class="btn btn-ghost btn-sm" id="clearGeminiKeyBtn" type="button">Clear</button>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="settings-drawer" id="settingsBenchmarksDrawer">
+                <summary>Developer Benchmarks</summary>
+                <div class="settings-drawer-body">
+                  <div class="drawer-section" id="benchmarksCard">
+                    <div class="card-head">
+                      <div>
+                        <h3 class="card-title">Benchmarks</h3>
+                        <p class="card-sub">Real-world wild photos vs synthetic stress.</p>
+                      </div>
+                      <button class="btn btn-ghost btn-sm" id="reloadBenchmarksBtn" type="button">Reload</button>
+                    </div>
+                    <div id="benchmarksContent" class="benchmarks-content">
+                      <div class="empty-inline">Loading benchmarks…</div>
+                    </div>
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
         </section>
@@ -506,7 +524,7 @@
   <script>
     (function () {
       if (!('serviceWorker' in navigator)) return;
-      var KEY = 'pv_sw_heal_v16';
+      var KEY = 'pv_sw_heal_v19';
       navigator.serviceWorker.register('./sw.js')
         .then(function (r) { if (r && r.update) r.update().catch(function () {}); })
         .catch(function () {});
@@ -520,7 +538,7 @@
       });
     })();
   </script>
-  <script type="module" src="js/app.js?v=14"></script>
-  <script type="module" src="js/bubble-ui.js?v=14"></script>
+  <script type="module" src="js/app.js?v=15"></script>
+  <script type="module" src="js/bubble-ui.js?v=15"></script>
 </body>
 </html>

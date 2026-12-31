@@ -603,7 +603,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v18';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v19';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
@@ -1281,7 +1281,7 @@ def test_v6_catalog_pricing_foil_classic_reprints_and_parity():
 
 def test_v7_dinov3_heavyweight_migration_contracts():
     """V7 Heavyweight DINOv3 migration audit: manifest v3.0.0, fusion_config v8.0.0,
-    SW pokevault-static-v18 preserving pokevault-models-v1, direct dinov3-loader.js
+    SW pokevault-static-v19 preserving pokevault-models-v1, direct dinov3-loader.js
     with 0 @huggingface/transformers refs, archived .json.gz reports, and v7_unseen_val.json."""
     # 1. index-manifest.json v3.0.0 + docs/data/ <= 19.5 MiB
     manifest = json.loads((DATA / "index-manifest.json").read_text(encoding="utf-8"))
@@ -1317,9 +1317,9 @@ def test_v7_dinov3_heavyweight_migration_contracts():
     assert fusion_cfg.get("numberReader", {}).get("fitVisualGap") == 0.06
     assert fusion_cfg.get("lookAlike", {}).get("catalogTwinCosine") == 0.72
 
-    # 3. docs/sw.js pokevault-static-v18, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
+    # 3. docs/sw.js pokevault-static-v19, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v18';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v19';" in sw_src
     assert "'./js/dinov3-loader.js'" in sw_src
     assert "'./js/foil-detector.js'" in sw_src
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
@@ -1624,3 +1624,77 @@ def test_condition_lab_modules_ship_together():
     for asset in ("./js/condition-guide.js", "./js/specimen.js", "./js/card-look.js", "./assets/card-edges.bin.gz"):
         assert asset in sw, f"{asset} must be precached with the Condition Lab"
         assert (root / "docs" / asset[2:]).exists()
+
+
+def test_v10_variant_pricing_capture_and_logo_contracts():
+    """V10 contracts: variant pricing v3, capture-hold diff/state, singleton module imports,
+    scanner finishMask exposure, versioned logo assets in manifest & SW, and endpoint guardrails."""
+    pricing_src = (JS / "pricing.js").read_text(encoding="utf-8")
+    for sym in (
+        "export const PRICING_BUNDLE_VERSION = 3;",
+        "pokeball-holofoil",
+        "masterball-holofoil",
+        "cosmos-holofoil",
+        "shadowless-holofoil",
+        "1st-edition-shadowless-holofoil",
+        "export function deriveFinishesFromMask(",
+        "export function extractVariantsDetailedPricing(",
+    ):
+        assert sym in pricing_src, f"Missing {sym!r} in docs/js/pricing.js"
+
+    camera_src = (JS / "camera.js").read_text(encoding="utf-8")
+    for sym in (
+        "export function computeThumbL1Diff(",
+        "CAPTURE_HOLD_MS",
+        "CARD_REMOVAL_STREAK",
+        "CARD_SWAP_L1_DIFF",
+    ):
+        assert sym in camera_src, f"Missing {sym!r} in docs/js/camera.js"
+
+    storage_src = (JS / "storage.js").read_text(encoding="utf-8")
+    app_src = (JS / "app.js").read_text(encoding="utf-8")
+    assert "from './portfolio.js?v=15'" in storage_src
+    assert "from './portfolio.js?v=15'" in app_src
+    assert "from './portfolio.js?v=15'" in pricing_src
+    assert "from './storage.js?v=15'" in app_src
+    assert "from './storage.js?v=15'" in pricing_src
+
+    se_src = (JS / "scanner-engine.js").read_text(encoding="utf-8")
+    assert "FINISH_FULL_ART_OR_ULTRA" in se_src
+    assert "finishMask" in se_src
+    csf_match = re.search(
+        r"export function computeSuggestedFinish\([\s\S]*?\n\}", se_src
+    )
+    assert csf_match and "FINISH_FULL_ART_OR_ULTRA" in csf_match.group(0), (
+        "computeSuggestedFinish must handle FINISH_FULL_ART_OR_ULTRA"
+    )
+    sc_match = re.search(
+        r"export function searchCatalog\([\s\S]*?\n\}", se_src
+    )
+    assert sc_match and "finishMask" in sc_match.group(0), (
+        "searchCatalog must expose finishMask"
+    )
+
+    manifest = json.loads((DOCS / "manifest.json").read_text(encoding="utf-8"))
+    sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
+    for name in ("icon-192.png", "icon-512.png", "apple-touch-icon.png", "icon.svg"):
+        asset_path = DOCS / "assets" / name
+        assert asset_path.is_file() and asset_path.stat().st_size > 0, (
+            f"Missing or empty logo asset: {asset_path}"
+        )
+        assert f"'./assets/{name}?v=2'" in sw_src, (
+            f"docs/sw.js must precache './assets/{name}?v=2'"
+        )
+    icon_srcs = [icon.get("src") for icon in manifest.get("icons", [])]
+    assert icon_srcs == [
+        "assets/icon-192.png?v=2",
+        "assets/icon-512.png?v=2",
+        "assets/icon-512.png?v=2",
+        "assets/icon.svg?v=2",
+    ], f"Unexpected manifest icon srcs: {icon_srcs}"
+
+    assert not (ROOT / "node_modules").exists()
+    for path in (DOCS / "sw.js", JS / "pricing.js", JS / "camera.js", JS / "storage.js", JS / "deep-links.js"):
+        code_only = _strip_js_comments(path.read_text(encoding="utf-8"))
+        assert "pokemontcg.io" not in code_only, f"Forbidden pokemontcg.io in {path}"
+        assert "tcgcsv.com" not in code_only, f"Forbidden tcgcsv.com fetch in {path}"

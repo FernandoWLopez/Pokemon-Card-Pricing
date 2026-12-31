@@ -31,6 +31,12 @@ const STILL_CAPTURE_TIMEOUT_MS = 2500;
 const BLUR_SHARPNESS_HARD_MIN = 55;
 const BLUR_SHARPNESS_SOFT_MIN = 80;
 const BLUR_TENENGRAD_SOFT_MIN = 220;
+const CAPTURE_HOLD_MS = 1800;
+const CARD_REMOVAL_STREAK = 4; // ~300ms at 75ms cadence
+const CARD_SWAP_L1_DIFF = 26;
+const THUMB_W = 16;
+const THUMB_H = 22;
+const SHUTTER_REENABLE_MS = 450;
 
 // Persistent reusable analysis scratch buffers (zero per-frame GC churn)
 let _ringGrayBuf = null;
@@ -105,7 +111,7 @@ export class GreenRingCamera {
     this.zoomCaps = defaultZoomCapabilities();
     this.autoCapture = false;
     this.active = false;
-    this.qualityState = 'idle'; // 'idle' | 'searching' | 'aligning' | 'locked' | 'glare' | 'blurry' | 'capturing'
+    this.qualityState = 'idle'; // 'idle' | 'searching' | 'aligning' | 'locked' | 'glare' | 'blurry' | 'capturing' | 'captured' | 'swap'
     this.lockStreak = 0;
     this.blurStreak = 0;
     this.lastAutoCaptureTs = 0;
@@ -120,6 +126,13 @@ export class GreenRingCamera {
     this._boundTrack = null;
     this._boundTrackEnded = null;
     this._boundVisibilityChange = null;
+    this._captureConfirmUntil = 0;
+    this._captureConfirmTimer = null;
+    this._shutterEnableTimer = null;
+    this._awaitingCardRemoval = false;
+    this._removalStreak = 0;
+    this._lastCaptureThumb = null;
+    this._audioCtx = null;
 
     this.sampleCanvas = document.createElement('canvas');
     this.sampleCanvas.width = SAMPLE_W;
@@ -130,6 +143,11 @@ export class GreenRingCamera {
   setAutoCapture(enabled) {
     this.autoCapture = Boolean(enabled);
     this.lockStreak = 0;
+    if (!this.autoCapture) {
+      this._awaitingCardRemoval = false;
+      this._removalStreak = 0;
+      this._lastCaptureThumb = null;
+    }
   }
 
   async start() {
@@ -290,6 +308,11 @@ export class GreenRingCamera {
     this._capturingBurst = false;
     this._samplingFrame = false;
     this._lastSampleTs = 0;
+    this._clearCaptureTimers();
+    this._captureConfirmUntil = 0;
+    this._awaitingCardRemoval = false;
+    this._removalStreak = 0;
+    this._lastCaptureThumb = null;
     this._attachLifecycleListeners(sessionId);
     this._setRingState('searching', 'Center card in ring');
 
@@ -500,6 +523,7 @@ export class GreenRingCamera {
 
   stop() {
     this._sessionId += 1;
+    this._clearCaptureTimers();
     this._detachLifecycleListeners();
     this._cancelAnalysisLoop();
     if (this.stream) {
@@ -525,6 +549,10 @@ export class GreenRingCamera {
     this._capturingBurst = false;
     this._samplingFrame = false;
     this._lastSampleTs = 0;
+    this._captureConfirmUntil = 0;
+    this._awaitingCardRemoval = false;
+    this._removalStreak = 0;
+    this._lastCaptureThumb = null;
     this._updateTorchButton();
     this._setRingState('idle', 'Camera paused');
   }
@@ -565,6 +593,14 @@ export class GreenRingCamera {
     const sessionId = this._sessionId;
     this.lockStreak = 0;
     this.blurStreak = 0;
+    this._clearCaptureTimers();
+    this._captureConfirmUntil = 0;
+    if (sourceLabel !== 'camera-auto') {
+      // Manual shutter explicitly overrides any pending post-capture swap hold
+      this._awaitingCardRemoval = false;
+      this._removalStreak = 0;
+      this._lastCaptureThumb = null;
+    }
 
     const burstCount = Math.max(1, Math.min(12, Number(opts.burstFrames) || BURST_FRAME_COUNT));
     const totalMs = Math.max(0, Number(opts.burstDurationMs ?? BURST_DURATION_MS));
@@ -575,11 +611,16 @@ export class GreenRingCamera {
 
     const topEntries = [];
     let totalCaptured = 0;
+    let capturedOk = false;
     try {
       // Path 1: Hardware full-sensor still capture via ImageCapture.takePhoto()
-      const stillCanvas = await this._tryTakePhotoStill(sourceLabel, opts, sessionId);
-      if (stillCanvas) {
-        return stillCanvas;
+      const stillResult = await this._tryTakePhotoStill(sourceLabel, opts, sessionId);
+      if (stillResult && stillResult.canvas) {
+        capturedOk = true;
+        if (typeof this.onCapture === 'function') {
+          this.onCapture(stillResult.canvas, stillResult.options);
+        }
+        return stillResult.canvas;
       }
 
       if (sessionId !== this._sessionId || !this.active || !this.videoEl || this.videoEl.videoWidth < 32) {
@@ -762,8 +803,8 @@ export class GreenRingCamera {
       }
 
       this.lastAutoCaptureTs = Date.now();
-      this._triggerShutterFlash();
-      this._vibrate(30);
+      this._enterCapturedState(sourceLabel, sessionId);
+      capturedOk = true;
 
       if (typeof this.onCapture === 'function') {
         this.onCapture(resultCanvas, {
@@ -791,11 +832,35 @@ export class GreenRingCamera {
       topEntries.length = 0;
       if (sessionId === this._sessionId) {
         this._capturingBurst = false;
-        if (this.shutterBtnEl && this.active) {
-          this.shutterBtnEl.disabled = false;
-        }
-        if (this.active) {
-          this._setRingState('searching', 'Center card in ring');
+        if (capturedOk) {
+          if (this.shutterBtnEl && this.active) {
+            if (this._shutterEnableTimer !== null) {
+              const clearT =
+                typeof window !== 'undefined' && typeof window.clearTimeout === 'function'
+                  ? window.clearTimeout.bind(window)
+                  : clearTimeout;
+              clearT(this._shutterEnableTimer);
+              this._shutterEnableTimer = null;
+            }
+            const setT =
+              typeof window !== 'undefined' && typeof window.setTimeout === 'function'
+                ? window.setTimeout.bind(window)
+                : setTimeout;
+            this._shutterEnableTimer = setT(() => {
+              this._shutterEnableTimer = null;
+              if (sessionId !== this._sessionId || !this.active) return;
+              if (this.shutterBtnEl && !this._capturingBurst) {
+                this.shutterBtnEl.disabled = false;
+              }
+            }, SHUTTER_REENABLE_MS);
+          }
+        } else {
+          if (this.shutterBtnEl && this.active) {
+            this.shutterBtnEl.disabled = false;
+          }
+          if (this.active) {
+            this._setRingState('searching', 'Center card in ring');
+          }
         }
       }
     }
@@ -872,13 +937,13 @@ export class GreenRingCamera {
       }
 
       this.lastAutoCaptureTs = Date.now();
-      this._triggerShutterFlash();
-      this._vibrate(30);
+      this._enterCapturedState(sourceLabel, sessionId);
 
       const result = outCanvas;
       outCanvas = null;
-      if (typeof this.onCapture === 'function') {
-        this.onCapture(result, {
+      return {
+        canvas: result,
+        options: {
           source: 'camera-still-hd',
           assumeSingleCard: true,
           ringAligned: true,
@@ -891,9 +956,8 @@ export class GreenRingCamera {
             sensorHeight: decoded.height,
             trigger: sourceLabel,
           },
-        });
-      }
-      return result;
+        },
+      };
     } catch {
       if (outCanvas) {
         outCanvas.width = 0;
@@ -978,6 +1042,141 @@ export class GreenRingCamera {
         // ignore
       }
     }
+  }
+
+  _extractGrayThumb() {
+    if (!this.sampleCtx || typeof this.sampleCtx.getImageData !== 'function') {
+      return null;
+    }
+    try {
+      const img = this.sampleCtx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
+      const data = img?.data;
+      if (!data || data.length < SAMPLE_W * SAMPLE_H * 4) {
+        return null;
+      }
+      const out = new Uint8Array(THUMB_W * THUMB_H);
+      for (let ty = 0; ty < THUMB_H; ty++) {
+        const y0 = Math.floor((ty * SAMPLE_H) / THUMB_H);
+        const y1 = Math.min(SAMPLE_H, Math.max(y0 + 1, Math.floor(((ty + 1) * SAMPLE_H) / THUMB_H)));
+        for (let tx = 0; tx < THUMB_W; tx++) {
+          const x0 = Math.floor((tx * SAMPLE_W) / THUMB_W);
+          const x1 = Math.min(SAMPLE_W, Math.max(x0 + 1, Math.floor(((tx + 1) * SAMPLE_W) / THUMB_W)));
+          let sum = 0;
+          let count = 0;
+          for (let y = y0; y < y1; y++) {
+            let p = (y * SAMPLE_W + x0) * 4;
+            for (let x = x0; x < x1; x++, p += 4) {
+              sum += 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+              count += 1;
+            }
+          }
+          out[ty * THUMB_W + tx] = count > 0 ? Math.round(sum / count) : 0;
+        }
+      }
+      return out;
+    } catch {
+      return null;
+    }
+  }
+
+  _playCaptureChime() {
+    try {
+      const AudioCtx =
+        (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) ||
+        (typeof globalThis !== 'undefined' && (globalThis.AudioContext || globalThis.webkitAudioContext)) ||
+        null;
+      if (!AudioCtx) return;
+
+      if (!this._audioCtx) {
+        if (
+          typeof navigator !== 'undefined' &&
+          navigator.userActivation &&
+          navigator.userActivation.hasBeenActive === false
+        ) {
+          return;
+        }
+        this._audioCtx = new AudioCtx();
+      }
+      const ctx = this._audioCtx;
+      if (!ctx || (ctx.state && ctx.state !== 'running')) return;
+
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(1320, now + 0.06);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.045, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      osc.start(now);
+      osc.stop(now + 0.065);
+    } catch {
+      // Safe no-op if AudioContext is missing, suspended, or blocked
+    }
+  }
+
+  _clearCaptureTimers() {
+    const clearT =
+      typeof window !== 'undefined' && typeof window.clearTimeout === 'function'
+        ? window.clearTimeout.bind(window)
+        : clearTimeout;
+    if (this._captureConfirmTimer !== null) {
+      clearT(this._captureConfirmTimer);
+      this._captureConfirmTimer = null;
+    }
+    if (this._shutterEnableTimer !== null) {
+      clearT(this._shutterEnableTimer);
+      this._shutterEnableTimer = null;
+    }
+  }
+
+  _enterCapturedState(sourceLabel, sessionId = this._sessionId) {
+    if (this._captureConfirmTimer !== null) {
+      const clearT =
+        typeof window !== 'undefined' && typeof window.clearTimeout === 'function'
+          ? window.clearTimeout.bind(window)
+          : clearTimeout;
+      clearT(this._captureConfirmTimer);
+      this._captureConfirmTimer = null;
+    }
+
+    this._lastCaptureThumb = this._extractGrayThumb();
+    this._captureConfirmUntil = Date.now() + CAPTURE_HOLD_MS;
+    this._awaitingCardRemoval = Boolean(this.autoCapture || sourceLabel === 'camera-auto');
+    this._removalStreak = 0;
+
+    this._triggerShutterFlash();
+    this._vibrate([35, 30, 20]);
+    this._playCaptureChime();
+    this._setRingState('captured', '✓ Scan Captured — Move card away');
+
+    const setT =
+      typeof window !== 'undefined' && typeof window.setTimeout === 'function'
+        ? window.setTimeout.bind(window)
+        : setTimeout;
+    this._captureConfirmTimer = setT(() => {
+      this._captureConfirmTimer = null;
+      if (sessionId !== this._sessionId || !this.active || this._capturingBurst) return;
+      this._captureConfirmUntil = 0;
+      if (this._awaitingCardRemoval) {
+        this._setRingState('swap', 'Captured — Swap to next card');
+      } else {
+        this._setRingState('searching', 'Center card in ring');
+      }
+    }, CAPTURE_HOLD_MS);
   }
 
   _detectTorchSupport() {
@@ -1128,6 +1327,11 @@ export class GreenRingCamera {
       return;
     }
 
+    // Guard 1: Keep post-capture confirmation rock-solid for CAPTURE_HOLD_MS
+    if (Date.now() < this._captureConfirmUntil) {
+      return;
+    }
+
     this._samplingFrame = true;
     try {
       const roi = this._computeVideoRingRect(0.03);
@@ -1145,6 +1349,30 @@ export class GreenRingCamera {
 
       const img = this.sampleCtx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
       const metrics = analyzeCardRingFrame(img.data, SAMPLE_W, SAMPLE_H);
+
+      // Guard 2: Anti-duplicate card-removal / card-swap gate after auto-capture
+      if (this._awaitingCardRemoval) {
+        const cardAbsent = metrics.edgeContrast < 11 || metrics.interiorStd < 16;
+        const curThumb = this._extractGrayThumb();
+        const swapped =
+          this._lastCaptureThumb && curThumb
+            ? computeThumbL1Diff(this._lastCaptureThumb, curThumb) >= CARD_SWAP_L1_DIFF
+            : false;
+        if (cardAbsent || swapped) {
+          this._removalStreak += 1;
+        } else {
+          this._removalStreak = 0;
+        }
+        if (this._removalStreak >= CARD_REMOVAL_STREAK) {
+          this._awaitingCardRemoval = false;
+          this._lastCaptureThumb = null;
+          this._removalStreak = 0;
+        } else {
+          this.lockStreak = 0;
+          this._setRingState('swap', 'Captured — Swap to next card', metrics);
+          return;
+        }
+      }
 
       // Evaluate ring quality state + Focus / Blur Coach
       let nextState = 'searching';
@@ -1206,7 +1434,7 @@ export class GreenRingCamera {
 
   _setRingState(state, message, metrics = null) {
     this.qualityState = state;
-    // Map extended states onto existing ring CSS visual states cleanly
+    // Preserve 'captured' and 'swap' as first-class visual states; map 'blurry' -> 'glare' and 'capturing' -> 'locked'
     const visualState = state === 'blurry' ? 'glare' : state === 'capturing' ? 'locked' : state;
     if (this.overlayEl && visualState !== this._lastVisualState) {
       this.overlayEl.dataset.ringState = visualState;
@@ -1231,6 +1459,37 @@ export class GreenRingCamera {
       });
     }
   }
+}
+
+/**
+ * Computes mean absolute pixel difference (0..255) between two equal-length
+ * non-empty grayscale thumbnail buffers. Fails open with 255 on invalid input
+ * so the scanner never locks up.
+ */
+export function computeThumbL1Diff(a, b) {
+  if (
+    !a ||
+    !b ||
+    typeof a !== 'object' ||
+    typeof b !== 'object' ||
+    typeof a.length !== 'number' ||
+    typeof b.length !== 'number' ||
+    a.length <= 0 ||
+    a.length !== b.length
+  ) {
+    return 255;
+  }
+  const len = a.length;
+  let sum = 0;
+  for (let i = 0; i < len; i++) {
+    const va = Number(a[i]);
+    const vb = Number(b[i]);
+    if (!Number.isFinite(va) || !Number.isFinite(vb)) {
+      return 255;
+    }
+    sum += Math.abs(va - vb);
+  }
+  return sum / len;
 }
 
 /**

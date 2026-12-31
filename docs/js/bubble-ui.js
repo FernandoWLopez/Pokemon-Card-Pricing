@@ -99,13 +99,13 @@ class Film {
     }
   }
 
-  step(dt, ax, ay, tight = false) {
+  step(dt, ax, ay) {
     if (!this.hasBase) return;
     const { n, u, v, f, nx, ny } = this;
-    const kLap = tight ? 1200 : 1800;
-    const kRest = tight ? 640 : 85;
-    const cDamp = tight ? 48 : 7.5;
-    const cLap = tight ? 12 : 14;
+    const kLap = 1800;
+    const kRest = 85;
+    const cDamp = 7.5;
+    const cLap = 14;
     let mean = 0;
     for (let i = 0; i < n; i++) {
       const a = i === 0 ? n - 1 : i - 1;
@@ -167,24 +167,20 @@ const PAD = 44; // room round the bar for the bubble to rise into
 const DOCK_POS_EPS = 0.08;
 const DOCK_VEL_EPS = 0.05;
 const DOCK_SLEEP_MS = 180;
-const MOBILE_DOCK_POS_EPS = 0.6;
-const MOBILE_DOCK_VEL_EPS = 8.0;
-const MOBILE_DOCK_SLEEP_MS = 0;
 
 function initDock(dock) {
   const still = dock.querySelector('.dock-bubble');
   const buttons = [...dock.querySelectorAll('[data-tab]')];
   const isBottomDock = dock.classList.contains('dock-bottom');
-  const isTight = () => isBottomDock || isCompactMobile.matches;
+  const isSimpleMode = () => isBottomDock || isCompactMobile.matches;
+  const canFluid = () => !isSimpleMode() && !calm.matches;
 
-  const canvas = document.createElement('canvas');
-  const g = canvas.getContext?.('2d');
-  canvas.className = 'dock-film dock-canvas';
-  canvas.setAttribute('aria-hidden', 'true');
-  dock.prepend(canvas);
-
-  const bar = new Film(96);
-  const orb = new Film(56);
+  let canvas = null;
+  let g = null;
+  let bar = null;
+  let orb = null;
+  let fluidUnavailable = false;
+  let fluidListenersBound = false;
   let size = null;       // { w, h, d }
   let dockRect = null;   // { left, top } cached outside rAF
   let btnLayout = [];    // [{ el, children, x, y, w, h, lastY }]
@@ -205,6 +201,69 @@ function initDock(dock) {
     if (!size) return;
     const box = dock.getBoundingClientRect();
     dockRect = { left: box.left, top: box.top };
+  };
+
+  // Touching the bar dents it; a passing cursor ruffles it (desktop fine-pointer top dock only)
+  const local = (e) => {
+    if (!dockRect) refreshDockRect();
+    return [e.clientX - dockRect.left - size.w * 0.5, e.clientY - dockRect.top - size.h * 0.5];
+  };
+
+  const ensureFluid = () => {
+    if (!canFluid() || fluidUnavailable) return false;
+    if (!canvas) {
+      const nextCanvas = document.createElement('canvas');
+      const nextCtx = nextCanvas.getContext?.('2d') || null;
+      if (!nextCtx) {
+        fluidUnavailable = true;
+        return false;
+      }
+      canvas = nextCanvas;
+      g = nextCtx;
+      canvas.className = 'dock-film dock-canvas';
+      canvas.setAttribute('aria-hidden', 'true');
+      dock.prepend(canvas);
+      bar = new Film(96);
+      orb = new Film(56);
+    }
+    if (!fluidListenersBound) {
+      fluidListenersBound = true;
+      dock.addEventListener('pointerenter', () => {
+        if (canFluid()) refreshDockRect();
+      }, { passive: true });
+      dock.addEventListener('pointerdown', (e) => {
+        if (!canFluid() || !size || !me || !bar || !orb || e.pointerType === 'touch') return;
+        refreshDockRect();
+        const [x, y] = local(e);
+        bar.poke(x, (Math.sign(y) || -1) * size.h * 0.5, -155, 38);
+        orb.poke(x + size.w * 0.5 - me.x, y, -185, 32);
+        wake();
+      }, { passive: true });
+      dock.addEventListener('pointermove', (e) => {
+        if (!canFluid() || !size || !me || !bar || !orb || e.pointerType !== 'mouse') return;
+        const move = Math.abs(e.movementX) + Math.abs(e.movementY);
+        if (!move) return;
+        const [x, y] = local(e);
+        const push = Math.min(24, move);
+        bar.poke(x, y, push * 0.5, 32);
+        orb.poke(x + size.w * 0.5 - me.x, y, push * 0.95, 24);
+        wake();
+      }, { passive: true });
+      dock.addEventListener('click', () => {
+        if (canFluid() && size && me) wake();
+      }, { passive: true });
+      dock.addEventListener('focusin', (e) => {
+        if (!canFluid() || !size || !me || !bar) return;
+        const btn = e.target.closest?.('[data-tab]');
+        const item = btn && btnLayout.find((entry) => entry.el === btn);
+        if (item) {
+          bar.poke(item.x - size.w * 0.5, -size.h * 0.5, 70, 36);
+          wake();
+        }
+      });
+      addEventListener('scroll', () => { dockRect = null; }, { passive: true });
+    }
+    return true;
   };
 
   const ensureBarGradients = (w, h, d) => {
@@ -241,7 +300,7 @@ function initDock(dock) {
     return orbCache;
   };
 
-  // Plain version: a bubble that sits still. Used with reduced motion, or without canvas.
+  // Lightweight GPU-composited CSS bubble slide used on mobile/touch, bottom dock, reduced motion, or without canvas.
   const park = () => {
     const item = active();
     if (!item || !still) return;
@@ -278,10 +337,15 @@ function initDock(dock) {
       btnLayout = [];
       return false;
     }
+    const soft = ensureFluid();
     const d = Math.min(2, devicePixelRatio || 1);
     const resized = !size || size.w !== w || size.h !== h || size.d !== d;
     size = { w, h, d };
-    refreshDockRect();
+    if (soft) {
+      refreshDockRect();
+    } else {
+      dockRect = null;
+    }
 
     const prevLastY = new Map(btnLayout.map((item) => [item.el, item.lastY]));
     btnLayout = buttons.map((el) => {
@@ -298,16 +362,19 @@ function initDock(dock) {
       };
     });
 
-    const soft = Boolean(g) && !calm.matches;
-    if (soft && resized) {
-      canvas.width = Math.round((w + PAD * 2) * d);
-      canvas.height = Math.round((h + PAD * 2) * d);
-      canvas.style.width = `${w + PAD * 2}px`;
-      canvas.style.height = `${h + PAD * 2}px`;
-      bar.rest(w, h);
-      barCache = null;
-      orbCache = null;
-      ensureBarGradients(w, h, d);
+    if (soft) {
+      const targetCw = Math.round((w + PAD * 2) * d);
+      const targetCh = Math.round((h + PAD * 2) * d);
+      if (resized || !bar.hasBase || canvas.width !== targetCw || canvas.height !== targetCh) {
+        canvas.width = targetCw;
+        canvas.height = targetCh;
+        canvas.style.width = `${w + PAD * 2}px`;
+        canvas.style.height = `${h + PAD * 2}px`;
+        bar.rest(w, h);
+        barCache = null;
+        orbCache = null;
+        ensureBarGradients(w, h, d);
+      }
     }
 
     const item = active();
@@ -315,8 +382,8 @@ function initDock(dock) {
       goal = { x: item.x, y: item.y, w: item.w, h: item.h };
       if (!me || !preserveMotion) {
         me = { x: goal.x, y: 0, w: goal.w, vx: 0, vy: 0, vw: 0 };
-        bar.zero();
-        orb.zero();
+        bar?.zero();
+        orb?.zero();
         away = false;
       }
       if (soft) {
@@ -348,53 +415,49 @@ function initDock(dock) {
   };
 
   const isSettled = () => {
+    if (!bar || !orb) return true;
     if (away || !me || !goal) return false;
-    const tight = isTight();
-    const posEps = tight ? MOBILE_DOCK_POS_EPS : DOCK_POS_EPS;
-    const velEps = tight ? MOBILE_DOCK_VEL_EPS : DOCK_VEL_EPS;
     if (
-      Math.abs(goal.x - me.x) >= posEps ||
-      Math.abs(me.y) >= posEps ||
-      Math.abs(goal.w - me.w) >= posEps ||
-      Math.abs(me.vx) >= velEps ||
-      Math.abs(me.vy) >= velEps ||
-      Math.abs(me.vw) >= velEps
+      Math.abs(goal.x - me.x) >= DOCK_POS_EPS ||
+      Math.abs(me.y) >= DOCK_POS_EPS ||
+      Math.abs(goal.w - me.w) >= DOCK_POS_EPS ||
+      Math.abs(me.vx) >= DOCK_VEL_EPS ||
+      Math.abs(me.vy) >= DOCK_VEL_EPS ||
+      Math.abs(me.vw) >= DOCK_VEL_EPS
     ) {
       return false;
     }
-    if (!bar.isSettled(posEps, velEps) || !orb.isSettled(posEps, velEps)) {
+    if (!bar.isSettled(DOCK_POS_EPS, DOCK_VEL_EPS) || !orb.isSettled(DOCK_POS_EPS, DOCK_VEL_EPS)) {
       return false;
     }
     for (let i = 0; i < btnLayout.length; i++) {
-      if (Math.abs(btnLayout[i].lastY) >= posEps) return false;
+      if (Math.abs(btnLayout[i].lastY) >= DOCK_POS_EPS) return false;
     }
     return true;
   };
 
   const land = () => {
-    const tight = isTight();
     away = false;
-    me.vy += tight ? 15 : 55;
-    bar.poke(goal.x - size.w * 0.5, -size.h * 0.5, tight ? -40 : -140, 48);
-    bar.poke(goal.x - size.w * 0.5, size.h * 0.5, tight ? 34 : 120, 48);
-    if (!tight && dockRect) {
+    me.vy += 55;
+    bar.poke(goal.x - size.w * 0.5, -size.h * 0.5, -140, 48);
+    bar.poke(goal.x - size.w * 0.5, size.h * 0.5, 120, 48);
+    if (dockRect) {
       blow(dockRect.left + goal.x - goal.w * 0.36, dockRect.top + goal.y + goal.h * 0.34, 2);
       blow(dockRect.left + goal.x + goal.w * 0.36, dockRect.top + goal.y + goal.h * 0.34, 2);
     }
   };
 
   const advance = (dt) => {
-    const tight = isTight();
     const far = goal.x - me.x;
-    const kx = tight ? 2800 : 110;
-    const cx = tight ? 102 : 16.5;
-    const ky = tight ? 2800 : 120;
-    const cy = tight ? 102 : 14.5;
-    const kw = tight ? 2800 : 120;
-    const cw = tight ? 102 : 18;
+    const kx = 110;
+    const cx = 16.5;
+    const ky = 120;
+    const cy = 14.5;
+    const kw = 120;
+    const cw = 18;
     const ax = kx * far - cx * me.vx;
     // Rises like a bubble while there is distance to cover, then sinks back in
-    const lift = away ? -Math.min(1, Math.abs(far) / 46) * (tight ? 5 : 14) : 0;
+    const lift = away ? -Math.min(1, Math.abs(far) / 46) * 14 : 0;
     const ay = ky * (lift - me.y) - cy * me.vy;
     me.vx += ax * dt;
     me.x += me.vx * dt;
@@ -403,14 +466,14 @@ function initDock(dock) {
     me.vw += (kw * (goal.w - me.w) - cw * me.vw) * dt;
     me.w += me.vw * dt;
     const cap = (v) => (v > 1500 ? 1500 : v < -1500 ? -1500 : v);
-    orb.step(dt, cap(ax * (tight ? 0.06 : 0.24)), cap(ay * (tight ? 0.1 : 0.42)), tight);
-    bar.step(dt, 0, 0, tight);
+    orb.step(dt, cap(ax * 0.24), cap(ay * 0.42));
+    bar.step(dt, 0, 0);
     if (away && Math.abs(far) < goal.w * 0.16) land();
-    if (away) bar.poke(me.x - size.w * 0.5, -size.h * 0.5, (-me.y * (tight ? 5 : 16) + Math.abs(me.vx) * (tight ? 0.02 : 0.1)) * dt, 34);
+    if (away) bar.poke(me.x - size.w * 0.5, -size.h * 0.5, (-me.y * 16 + Math.abs(me.vx) * 0.1) * dt, 34);
   };
 
   const draw = (settled = false) => {
-    if (!size || !me || !goal || !g) return;
+    if (!canFluid() || !size || !me || !goal || !g || !bar || !orb) return;
     const { w, h, d } = size;
     const barGrads = ensureBarGradients(w, h, d);
     const bw = goal.w;
@@ -424,7 +487,7 @@ function initDock(dock) {
     g.save();
     g.translate(PAD + w * 0.5, PAD + h * 0.5);
     bar.trace(g);
-    g.fillStyle = isBottomDock ? 'rgba(255, 253, 250, 0.97)' : 'rgba(255, 248, 239, 0.94)';
+    g.fillStyle = 'rgba(255, 248, 239, 0.94)';
     g.fill();
     g.save();
     g.clip();
@@ -437,7 +500,7 @@ function initDock(dock) {
     g.stroke();
     g.restore();
     g.lineWidth = 1;
-    g.strokeStyle = isBottomDock ? 'rgba(47, 39, 71, 0.12)' : 'rgba(90, 70, 130, 0.14)';
+    g.strokeStyle = 'rgba(90, 70, 130, 0.14)';
     g.stroke();
     g.restore();
 
@@ -490,7 +553,7 @@ function initDock(dock) {
 
   const tick = (now) => {
     raf = 0;
-    if (!size || !me || !goal || document.hidden || calm.matches) return;
+    if (!canFluid() || !g || !size || !me || !goal || !bar || !orb || document.hidden) return;
     const dtMs = Math.max(0, Math.min(50, now - last));
     const dt = dtMs * 0.001;
     last = now;
@@ -499,16 +562,14 @@ function initDock(dock) {
       advance(Math.min(left, 1 / 120));
     }
 
-    const tight = isTight();
-    if (!tight && away && Math.abs(me.vx) > 60 && (shed += dt) > 0.12 && dockRect) {
+    if (away && Math.abs(me.vx) > 60 && (shed += dt) > 0.12 && dockRect) {
       shed = 0;
       blow(dockRect.left + me.x - Math.sign(me.vx) * me.w * 0.4, dockRect.top + goal.y + me.y + goal.h * 0.3, 1);
     }
 
-    const sleepMs = tight ? MOBILE_DOCK_SLEEP_MS : DOCK_SLEEP_MS;
     if (isSettled()) {
       quietMs += dtMs;
-      if (quietMs >= sleepMs) {
+      if (quietMs >= DOCK_SLEEP_MS) {
         me.x = goal.x;
         me.y = 0;
         me.w = goal.w;
@@ -529,7 +590,7 @@ function initDock(dock) {
   };
 
   const wake = () => {
-    if (!g || !size || !me || calm.matches || document.hidden) return;
+    if (!canFluid() || !g || !size || !me || !bar || !orb || document.hidden) return;
     quietMs = 0;
     if (raf) return;
     last = performance.now();
@@ -537,30 +598,42 @@ function initDock(dock) {
   };
 
   const send = () => {
+    if (!size) measure(false);
     const item = active();
-    if (!dock.classList.contains('is-fluid')) park();
-    if (!item || !me || !size) return;
+    if (!dock.classList.contains('is-fluid') || !canFluid()) {
+      park();
+      return;
+    }
+    if (!item || !me || !size || !bar || !orb) return;
     if (Math.abs(item.x - goal.x) < 1 && Math.abs(item.w - goal.w) < 1) return;
-    const tight = isTight();
     refreshDockRect();
     goal = { x: item.x, y: item.y, w: item.w, h: item.h };
     away = true;
     shed = 0;
-    me.vy -= tight ? 30 : 92; // lifts off
-    bar.poke(me.x - size.w * 0.5, -size.h * 0.5, tight ? 40 : 115, 44);
+    me.vy -= 92; // lifts off
+    bar.poke(me.x - size.w * 0.5, -size.h * 0.5, 115, 44);
     wake();
   };
 
   const reset = () => {
     stop();
+    if (badgeRaf) {
+      cancelAnimationFrame(badgeRaf);
+      badgeRaf = 0;
+    }
     const ok = measure(false);
     park();
-    const soft = Boolean(g) && !calm.matches && ok;
-    dock.classList.toggle('is-fluid', soft);
-    if (soft) {
+    const fluid = canFluid() && Boolean(g) && ok;
+    if (fluid) {
+      dock.classList.add('is-fluid');
       draw(true);
     } else {
+      dock.classList.remove('is-fluid');
       clearButtonTransforms();
+      if (canvas && (canvas.width || canvas.height)) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
   };
 
@@ -570,51 +643,15 @@ function initDock(dock) {
       badgeRaf = 0;
       if (!size) return;
       const ok = measure(true);
-      if (!dock.classList.contains('is-fluid')) park();
-      if (Boolean(g) && !calm.matches && ok) {
+      const fluid = dock.classList.contains('is-fluid') && canFluid() && Boolean(g) && ok;
+      if (fluid) {
         draw(false);
         wake();
+      } else {
+        park();
       }
     });
   };
-
-  // Touching the bar dents it; a passing cursor ruffles it
-  const local = (e) => {
-    if (!dockRect) refreshDockRect();
-    return [e.clientX - dockRect.left - size.w * 0.5, e.clientY - dockRect.top - size.h * 0.5];
-  };
-  dock.addEventListener('pointerenter', refreshDockRect, { passive: true });
-  dock.addEventListener('pointerdown', (e) => {
-    if (!size || !me || calm.matches) return;
-    const tight = isTight();
-    refreshDockRect();
-    const [x, y] = local(e);
-    bar.poke(x, (Math.sign(y) || -1) * size.h * 0.5, tight ? -55 : -155, 38);
-    orb.poke(x + size.w * 0.5 - me.x, y, tight ? -65 : -185, 32);
-    wake();
-  }, { passive: true });
-  dock.addEventListener('pointermove', (e) => {
-    if (!size || !me || calm.matches || e.pointerType !== 'mouse') return;
-    const move = Math.abs(e.movementX) + Math.abs(e.movementY);
-    if (!move) return;
-    const [x, y] = local(e);
-    const push = Math.min(24, move);
-    bar.poke(x, y, push * 0.5, 32);
-    orb.poke(x + size.w * 0.5 - me.x, y, push * 0.95, 24);
-    wake();
-  }, { passive: true });
-  dock.addEventListener('click', () => {
-    if (size && me && !calm.matches) wake();
-  }, { passive: true });
-  dock.addEventListener('focusin', (e) => {
-    if (!size || !me || calm.matches) return;
-    const btn = e.target.closest?.('[data-tab]');
-    const item = btn && btnLayout.find((entry) => entry.el === btn);
-    if (item) {
-      bar.poke(item.x - size.w * 0.5, -size.h * 0.5, 70, 36);
-      wake();
-    }
-  });
 
   reset();
 
@@ -645,14 +682,12 @@ function initDock(dock) {
     reset();
   }).observe(dock);
   addEventListener('orientationchange', reset, { passive: true });
-  if (!dock.classList.contains('dock-bottom')) {
-    addEventListener('scroll', () => { dockRect = null; }, { passive: true });
-  }
   document.fonts?.ready?.then(reset);
   calm.addEventListener?.('change', reset);
+  isCompactMobile.addEventListener?.('change', reset);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stop();
-    else if (!isSettled()) wake();
+    else if (canFluid() && dock.classList.contains('is-fluid') && !isSettled()) wake();
   });
 }
 
@@ -667,10 +702,12 @@ let fx = null;
 function openFx() {
   if (!fx) {
     const canvas = document.createElement('canvas');
+    const g = canvas.getContext?.('2d');
+    if (!g) return false;
     canvas.className = 'fx-canvas';
     canvas.setAttribute('aria-hidden', 'true');
     document.body.append(canvas);
-    fx = { canvas, g: canvas.getContext('2d'), bits: [], raf: 0, last: 0, d: 0 };
+    fx = { canvas, g, bits: [], raf: 0, last: 0, d: 0 };
   }
   const d = Math.min(2, devicePixelRatio || 1);
   if (fx.canvas.width !== Math.round(innerWidth * d) || fx.canvas.height !== Math.round(innerHeight * d)) {
@@ -678,18 +715,39 @@ function openFx() {
     fx.canvas.height = Math.round(innerHeight * d);
   }
   fx.d = d;
+  return true;
 }
 
+function clearFx() {
+  if (!fx) return;
+  if (fx.raf) {
+    cancelAnimationFrame(fx.raf);
+    fx.raf = 0;
+  }
+  fx.bits.length = 0;
+  fx.canvas.width = 0;
+  fx.canvas.height = 0;
+  fx.canvas.remove();
+  fx = null;
+}
+
+calm.addEventListener?.('change', () => {
+  if (calm.matches) clearFx();
+});
+isCompactMobile.addEventListener?.('change', () => {
+  if (isCompactMobile.matches) clearFx();
+});
+
 function runFx() {
-  if (fx.raf) return;
+  if (!fx || fx.raf) return;
   fx.last = performance.now();
   fx.raf = requestAnimationFrame(drawPops);
 }
 
 /** A few tiny bubbles that float up and go. */
 function blow(x, y, count) {
-  if (calm.matches) return;
-  openFx();
+  if (calm.matches || isCompactMobile.matches) return;
+  if (!openFx()) return;
   for (let i = 0; i < count; i++) {
     fx.bits.push({ kind: 'bubble', x: x + (Math.random() - 0.5) * 16, y, vx: (Math.random() - 0.5) * 30, vy: -26 - Math.random() * 44, r: 3 + Math.random() * 5.5, sway: Math.random() * 6, age: 0, life: 0.7 + Math.random() * 0.6 });
   }
@@ -697,8 +755,9 @@ function blow(x, y, count) {
 }
 
 function pop(rect, tone = 'sun', size = 1) {
-  if (calm.matches || !rect?.width) return;
-  openFx();
+  if (calm.matches || isCompactMobile.matches) return;
+  if (!rect?.width) return;
+  if (!openFx()) return;
   const cx = rect.left + rect.width * 0.5;
   const cy = rect.top + rect.height * 0.5;
   const rx = rect.width * 0.5;
@@ -739,6 +798,10 @@ function drawBubble(g, x, y, r) {
 }
 
 function drawPops(now) {
+  if (!fx || calm.matches || isCompactMobile.matches) {
+    clearFx();
+    return;
+  }
   const { g, d, canvas } = fx;
   const dt = Math.max(0, Math.min(0.04, (now - fx.last) * 0.001));
   fx.last = now;
@@ -824,8 +887,10 @@ function initPress() {
   const sideBucket = (ratio) => (ratio < -0.25 ? 0 : ratio > 0.25 ? 2 : 1);
 
   document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' || isCompactMobile.matches || calm.matches) return;
+    if (e.pointerType === 'mouse' && e.button) return;
     const el = e.target.closest?.(PRESSABLE);
-    if (!el || el.disabled || calm.matches || (e.pointerType === 'mouse' && e.button)) return;
+    if (!el || el.disabled) return;
     held?.press?.cancel();
     const box = el.getBoundingClientRect();
     const sz = sizeBucket(box.width);
@@ -838,7 +903,9 @@ function initPress() {
     if (!held) return;
     const { el, sz, sd, press } = held;
     held = null;
-    if (el.isConnected) el.animate(RELEASE_KF[sz][sd], RELEASE_OPT);
+    if (el.isConnected && !calm.matches && !isCompactMobile.matches) {
+      el.animate(RELEASE_KF[sz][sd], RELEASE_OPT);
+    }
     press?.cancel();
   };
   addEventListener('pointerup', letGo, { passive: true });
@@ -847,10 +914,16 @@ function initPress() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) letGo();
   });
+  isCompactMobile.addEventListener?.('change', () => {
+    if (isCompactMobile.matches) {
+      held?.press?.cancel();
+      held = null;
+    }
+  });
 
   // Keyboard presses arrive as clicks with no pointer
   document.addEventListener('click', (e) => {
-    if (e.detail || calm.matches) return;
+    if (e.detail || calm.matches || isCompactMobile.matches) return;
     const el = e.target.closest?.(PRESSABLE);
     if (el && !el.disabled) el.animate(RELEASE_KF[sizeBucket(el.offsetWidth)][1], RELEASE_OPT);
   }, { passive: true });
@@ -859,16 +932,20 @@ function initPress() {
 function initPops() {
   const start = document.getElementById('startCameraHeroBtn');
   start?.addEventListener('click', () => {
-    if (calm.matches) return;
+    if (calm.matches || isCompactMobile.matches) return;
     start.classList.add('is-popping');
     setTimeout(() => pop(start.getBoundingClientRect(), 'sun', 1.3), 110);
     setTimeout(() => start.classList.remove('is-popping'), 190);
   }, { passive: true });
-  document.getElementById('shutterBtn')?.addEventListener('click', (e) => pop(e.currentTarget.getBoundingClientRect(), 'film', 0.7), { passive: true });
+  document.getElementById('shutterBtn')?.addEventListener('click', (e) => {
+    if (calm.matches || isCompactMobile.matches) return;
+    pop(e.currentTarget.getBoundingClientRect(), 'film', 0.7);
+  }, { passive: true });
   // Capture phase: the card is removed from the list by the app's own click handler
   document.addEventListener(
     'click',
     (e) => {
+      if (calm.matches || isCompactMobile.matches) return;
       const btn = e.target.closest?.('[data-qaction="add-to-portfolio"], #addAllHighConfBtn, [data-role="apply-recommended"], [data-modal-apply]');
       if (btn && !btn.disabled) pop(btn.getBoundingClientRect(), 'sun', 0.8);
     },

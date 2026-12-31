@@ -1727,6 +1727,17 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
 
     # Switch to Benchmarks & Settings tab
     assert _click_tab(page, "settings"), "Could not click Benchmarks & Settings tab"
+    drawers_closed = page.evaluate(
+        """() => ({
+          pricing: Boolean(document.getElementById('settingsPricingDrawer')?.open),
+          keys: Boolean(document.getElementById('settingsKeysDrawer')?.open),
+          benchmarks: Boolean(document.getElementById('settingsBenchmarksDrawer')?.open),
+        })"""
+    )
+    assert drawers_closed == {"pricing": False, "keys": False, "benchmarks": False}, (
+        f"Expected all Settings drawers closed by default ({label}), got {drawers_closed}"
+    )
+    page.locator("#settingsBenchmarksDrawer > summary").click()
     page.wait_for_selector("#benchmarksContent .bench-table", timeout=10000)
     _assert_no_horizontal_overflow(page, f"pwa-benchmarks-{label}")
     bench_text = page.locator("#benchmarksContent").inner_text()
@@ -2586,3 +2597,321 @@ def test_v6_catalog_foil_pricing_avif_and_classic_reprint_browser(docs_server: s
     assert not wrf_pwa, f"V6 PWA willReadFrequently warnings: {wrf_pwa}"
     pwa_page.close()
     ctx.close()
+
+
+def test_v10_variant_pricing_capture_confirm_and_clean_settings(docs_server: str, browser):
+    """V10 E2E check: sv08.5-001 4-finish distinct productIds + Master Ball deep-links,
+    sv03-223 single holofoil print, computeThumbL1Diff & GreenRingCamera captured banner state,
+    and clean Settings / zero-scroll-carry / zero-mobile-canvas on 390x844 and 1440x900."""
+    import json
+
+    # --- Part 1: Deterministic module harness (zero external network dependency) ---
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+
+    sv085_mock = {
+        "id": "sv08.5-001",
+        "name": "Exeggcute",
+        "localId": "001",
+        "set": {"id": "sv08.5", "name": "Prismatic Evolutions"},
+        "variants": {"normal": True, "reverse": True, "holo": False, "firstEdition": False},
+        "variants_detailed": [
+            {"variantId": "sv08.5-001-normal", "type": "normal", "size": "standard"},
+            {"variantId": "sv08.5-001-reverse", "type": "reverse", "size": "standard"},
+            {
+                "variantId": "sv08.5-001-pokeball",
+                "type": "reverse",
+                "foil": "pokeball",
+                "size": "standard",
+                "thirdParty": {"tcgplayer": 610536},
+                "pricing": {
+                    "tcgplayer": {
+                        "reverse-holofoil": {
+                            "productId": 610536,
+                            "marketPrice": 1.25,
+                            "lowPrice": 0.90,
+                            "midPrice": 1.40,
+                            "highPrice": 3.00,
+                        }
+                    }
+                },
+            },
+            {
+                "variantId": "sv08.5-001-masterball",
+                "type": "reverse",
+                "foil": "masterball",
+                "size": "standard",
+                "thirdParty": {"tcgplayer": 610637},
+                "pricing": {
+                    "tcgplayer": {
+                        "reverse-holofoil": {
+                            "productId": 610637,
+                            "marketPrice": 28.50,
+                            "lowPrice": 24.00,
+                            "midPrice": 30.00,
+                            "highPrice": 45.00,
+                        }
+                    }
+                },
+            },
+        ],
+        "pricing": {
+            "tcgplayer": {
+                "normal": {
+                    "productId": 610356,
+                    "marketPrice": 0.12,
+                    "lowPrice": 0.05,
+                    "midPrice": 0.20,
+                    "highPrice": 1.00,
+                },
+                "reverse-holofoil": {
+                    "productId": 610356,
+                    "marketPrice": 0.35,
+                    "lowPrice": 0.15,
+                    "midPrice": 0.45,
+                    "highPrice": 1.50,
+                },
+            },
+            "cardmarket": {"trend": 0.10, "avg30": 0.12, "low": 0.02, "trend-holo": 0.30},
+        },
+    }
+    sv03_mock = {
+        "id": "sv03-223",
+        "name": "Charizard ex",
+        "localId": "223",
+        "set": {"id": "sv03", "name": "Obsidian Flames"},
+        "variants": {"normal": False, "reverse": False, "holo": True, "firstEdition": False},
+        "variants_detailed": [
+            {"variantId": "sv03-223-holo", "type": "holo", "size": "standard"},
+        ],
+        "pricing": {
+            "tcgplayer": {
+                "holofoil": {
+                    "productId": 509986,
+                    "marketPrice": 52.00,
+                    "lowPrice": 46.00,
+                    "midPrice": 55.00,
+                    "highPrice": 79.00,
+                }
+            },
+            "cardmarket": {"trend": 48.00, "avg30": 47.00, "low": 39.00},
+        },
+    }
+
+    page.route(
+        "https://api.frankfurter.dev/**",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body='{"amount":1.0,"base":"EUR","date":"2026-01-01","rates":{"USD":1.08}}',
+        ),
+    )
+    page.route(
+        "https://api.tcgdex.net/v2/en/cards/sv08.5-001",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(sv085_mock)),
+    )
+    page.route(
+        "https://api.tcgdex.net/v2/en/cards/sv03-223",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(sv03_mock)),
+    )
+
+    page.route(
+        f"{docs_server}/__harness_v10.html",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="text/html; charset=utf-8",
+            body="""<!doctype html><meta charset="utf-8">
+            <div id="overlay" data-ring-state="idle">
+              <span id="pill" data-ring-state="idle"></span>
+              <div id="banner" hidden>Scan Captured</div>
+            </div>
+            <video id="vid"></video>
+            <script type="module">
+              import { fetchCardPricing } from './js/pricing.js?v=15';
+              import { buildDeepLinks } from './js/deep-links.js?v=15';
+              import { GreenRingCamera, computeThumbL1Diff } from './js/camera.js?v=15';
+              window.__v10 = { fetchCardPricing, buildDeepLinks, GreenRingCamera, computeThumbL1Diff };
+            </script>""",
+        ),
+    )
+    page.goto(f"{docs_server}/__harness_v10.html", wait_until="networkidle")
+    res = page.evaluate(
+        """async () => {
+          const { fetchCardPricing, buildDeepLinks, GreenRingCamera, computeThumbL1Diff } = window.__v10;
+          const bSv085 = await fetchCardPricing(
+            { id: 'sv08.5-001', name: 'Exeggcute', localId: '001', setName: 'Prismatic Evolutions', finishMask: 7 },
+            { forceRefresh: true }
+          );
+          const linksMb = buildDeepLinks(
+            { name: 'Exeggcute', localId: '001', setName: 'Prismatic Evolutions' },
+            bSv085,
+            'masterball-holofoil'
+          );
+          const bSv03 = await fetchCardPricing(
+            { id: 'sv03-223', name: 'Charizard ex', localId: '223', setName: 'Obsidian Flames', finishMask: 6 },
+            { forceRefresh: true }
+          );
+
+          const frameA = new Uint8Array(352).fill(40);
+          const frameSame = new Uint8Array(352).fill(40);
+          const frameSwap = new Uint8Array(352).fill(180);
+          const diffSame = computeThumbL1Diff(frameA, frameSame);
+          const diffSwap = computeThumbL1Diff(frameA, frameSwap);
+
+          const overlayEl = document.getElementById('overlay');
+          const statusPillEl = document.getElementById('pill');
+          const bannerEl = document.getElementById('banner');
+          const videoEl = document.getElementById('vid');
+          let lastState = null;
+          const cam = new GreenRingCamera({
+            videoEl,
+            overlayEl,
+            statusPillEl,
+            onCapture: () => {},
+            onStateChange: (s) => {
+              lastState = s;
+              bannerEl.hidden = !(s.active && s.quality === 'captured');
+            },
+          });
+          cam.active = true;
+          cam._enterCapturedState('camera-auto');
+          const camSnap = {
+            qualityState: cam.qualityState,
+            overlayState: overlayEl.dataset.ringState,
+            pillState: statusPillEl.dataset.ringState,
+            bannerHidden: bannerEl.hidden,
+            lastQuality: lastState?.quality,
+          };
+          cam.active = false;
+          if (cam._captureConfirmTimer !== null) {
+            clearTimeout(cam._captureConfirmTimer);
+            cam._captureConfirmTimer = null;
+          }
+
+          return {
+            sv085: {
+              finishes: bSv085.availableFinishes,
+              pids: {
+                normal: bSv085.byFinish['normal']?.tcgplayerProductId ?? null,
+                reverse: bSv085.byFinish['reverse-holofoil']?.tcgplayerProductId ?? null,
+                pokeball: bSv085.byFinish['pokeball-holofoil']?.tcgplayerProductId ?? null,
+                masterball: bSv085.byFinish['masterball-holofoil']?.tcgplayerProductId ?? null,
+              },
+            },
+            linksMb,
+            sv03Finishes: bSv03.availableFinishes,
+            diffSame,
+            diffSwap,
+            camSnap,
+          };
+        }"""
+    )
+
+    assert not page_errors, f"V10 harness page errors: {page_errors}"
+    assert not local_404s, f"V10 harness local 404s: {local_404s}"
+    assert not [e for e in console_errors if "favicon" not in e.lower()], (
+        f"V10 harness console errors: {console_errors}"
+    )
+    page.close()
+    ctx.close()
+
+    assert set(res["sv085"]["finishes"]) == {
+        "normal",
+        "reverse-holofoil",
+        "pokeball-holofoil",
+        "masterball-holofoil",
+    }, f"Expected 4 finishes on sv08.5-001, got {res['sv085']}"
+    assert res["sv085"]["pids"] == {
+        "normal": 610356,
+        "reverse": 610356,
+        "pokeball": 610536,
+        "masterball": 610637,
+    }, f"Unexpected sv08.5-001 productIds: {res['sv085']['pids']}"
+    assert "product/610637" in res["linksMb"]["tcgplayer"], res["linksMb"]
+    assert "Master%20Ball" in res["linksMb"]["ebaySold"], res["linksMb"]
+    assert "Master%20Ball" in res["linksMb"]["priceCharting"], res["linksMb"]
+    assert res["sv03Finishes"] == ["holofoil"], f"Expected strictly ['holofoil'] for sv03-223, got {res['sv03Finishes']}"
+    assert res["diffSame"] == 0, f"Expected 0 L1 diff for identical frames, got {res['diffSame']}"
+    assert res["diffSwap"] > 26, f"Expected > 26 L1 diff for swapped frames, got {res['diffSwap']}"
+    assert res["camSnap"] == {
+        "qualityState": "captured",
+        "overlayState": "captured",
+        "pillState": "captured",
+        "bannerHidden": False,
+        "lastQuality": "captured",
+    }, f"Unexpected GreenRingCamera captured state: {res['camSnap']}"
+
+    # --- Part 2: Live PWA navigation, clean Settings, scroll reset & mobile canvas checks ---
+    for vp, label in [({"width": 390, "height": 844}, "mobile"), ({"width": 1440, "height": 900}, "desktop")]:
+        pctx = browser.new_context(viewport=vp, is_mobile=(label == "mobile"), has_touch=(label == "mobile"))
+        ppage = pctx.new_page()
+        p_console_errors, p_page_errors, p_local_404s = _attach_error_collectors(ppage, docs_server)
+        ppage.route(
+            "https://api.frankfurter.dev/**",
+            lambda r: r.fulfill(
+                status=200,
+                content_type="application/json",
+                body='{"amount":1.0,"base":"EUR","date":"2026-01-01","rates":{"USD":1.08}}',
+            ),
+        )
+        ppage.goto(docs_server + "/?intro=0", wait_until="domcontentloaded", timeout=30000)
+        ppage.wait_for_function(
+            """() => {
+              const txt = (document.querySelector('#settingsIndexCount')?.textContent || '').trim();
+              return txt.includes('21,453') || txt.includes('21453');
+            }""",
+            timeout=30000,
+        )
+        ppage.wait_for_timeout(200)
+
+        for tab_id in ("portfolio", "condition", "settings", "scan"):
+            ppage.evaluate("() => window.scrollTo(0, 320)")
+            assert _click_tab(ppage, tab_id), f"Could not click tab {tab_id} on {label}"
+            ppage.wait_for_timeout(150)
+            scroll_y = ppage.evaluate("() => window.scrollY")
+            assert scroll_y == 0, f"Expected window.scrollY === 0 on {tab_id} ({label}), got {scroll_y}"
+            _assert_no_horizontal_overflow(ppage, f"v10-{tab_id}-{label}")
+            if tab_id == "settings":
+                settings_info = ppage.evaluate(
+                    """() => {
+                      const cards = Array.from(document.querySelectorAll('#tab-settings .settings-card'))
+                        .filter(el => el.offsetParent !== null)
+                        .map(el => el.querySelector('.card-title')?.textContent?.trim());
+                      return {
+                        cards,
+                        drawers: {
+                          pricing: Boolean(document.getElementById('settingsPricingDrawer')?.open),
+                          keys: Boolean(document.getElementById('settingsKeysDrawer')?.open),
+                          benchmarks: Boolean(document.getElementById('settingsBenchmarksDrawer')?.open),
+                        },
+                      };
+                    }"""
+                )
+                assert settings_info["cards"] == ["Vision Engine", "Storage & Data"], (
+                    f"Unexpected visible Settings cards ({label}): {settings_info['cards']}"
+                )
+                assert settings_info["drawers"] == {
+                    "pricing": False,
+                    "keys": False,
+                    "benchmarks": False,
+                }, f"Expected all 3 Settings drawers closed by default ({label}): {settings_info['drawers']}"
+
+        if label == "mobile":
+            canvas_counts = ppage.evaluate(
+                """() => ({
+                  dockCanvas: document.querySelectorAll('.dock-canvas').length,
+                  fxCanvas: document.querySelectorAll('.fx-canvas').length,
+                })"""
+            )
+            assert canvas_counts == {"dockCanvas": 0, "fxCanvas": 0}, (
+                f"Expected 0 .dock-canvas and 0 .fx-canvas on mobile, got {canvas_counts}"
+            )
+
+        assert not p_page_errors, f"V10 PWA page errors ({label}): {p_page_errors}"
+        assert not p_local_404s, f"V10 PWA local 404s ({label}): {p_local_404s}"
+        assert not [e for e in p_console_errors if "favicon" not in e.lower()], (
+            f"V10 PWA console errors ({label}): {p_console_errors}"
+        )
+        ppage.close()
+        pctx.close()
