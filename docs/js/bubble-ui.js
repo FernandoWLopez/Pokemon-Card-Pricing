@@ -40,24 +40,45 @@ function initDock(dock) {
     bubble.style.transform = `translate(${to.x}px, ${to.y}px)`;
     if (!animate || !start || calm.matches || !bubble.animate) return;
 
+    // Peel off, drift over in two lazy arcs, hover above the new tab, then settle and wobble
     const far = Math.abs(to.x - start.x) / Math.max(1, to.w);
-    const lift = Math.min(16, 8 + far * 3);
-    const step = (k, up, sx, sy) => {
+    const lift = Math.min(26, 15 + far * 4);
+    const time = 980 + Math.min(3, far) * 170;
+    const step = (k, up, sx, sy, tilt = 0) => {
       const w = start.w + (to.w - start.w) * k;
       const x = start.x + (to.x - start.x) * k + (w - to.w) / 2;
-      return `translate(${x}px, ${to.y - up}px) scale(${(w / to.w) * sx}, ${sy})`;
+      return `translate(${x}px, ${to.y - up}px) rotate(${tilt}deg) scale(${(w / to.w) * sx}, ${sy})`;
     };
+    const lean = to.x > start.x ? 1 : -1;
     flight = bubble.animate(
       [
         { transform: step(0, 0, 1, 1), easing: 'ease-in' },
-        { transform: step(0.06, lift * 0.6, 0.9, 1.05), offset: 0.16, easing: 'cubic-bezier(0.45, 0, 0.35, 1)' },
-        { transform: step(0.9, lift, 0.97, 0.93), offset: 0.7, easing: 'ease-in-out' },
-        { transform: step(1.015, -1, 1.06, 0.92), offset: 0.85, easing: 'ease-out' },
-        { transform: step(1, 0, 0.98, 1.03), offset: 0.94 },
+        { transform: step(-0.02, 2, 1.07, 0.84), offset: 0.09, easing: 'cubic-bezier(0.3, 0, 0.3, 1)' },
+        { transform: step(0.2, lift, 0.86, 0.92, 4 * lean), offset: 0.27, easing: 'ease-in-out' },
+        { transform: step(0.5, lift * 0.55, 0.92, 0.84, -2 * lean), offset: 0.43, easing: 'ease-in-out' },
+        { transform: step(0.88, lift * 1.05, 0.86, 0.92, 3 * lean), offset: 0.61, easing: 'ease-in-out' },
+        { transform: step(1.02, lift * 0.8, 0.9, 0.9, -1 * lean), offset: 0.71, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)' },
+        { transform: step(1, -2, 1.09, 0.82), offset: 0.82, easing: 'ease-out' },
+        { transform: step(1, 2, 0.96, 1.07), offset: 0.89, easing: 'ease-in-out' },
+        { transform: step(1, 0, 1.025, 0.965), offset: 0.95, easing: 'ease-in-out' },
         { transform: step(1, 0, 1, 1) },
       ],
-      { duration: 760 + Math.min(3, far) * 130 }
+      { duration: time }
     );
+    // Small bubbles shed along the way, and a splash of them on landing
+    for (let i = 0; i < 5; i++) {
+      setTimeout(() => {
+        const b = bubble.getBoundingClientRect();
+        blow(b.left + b.width * (0.2 + Math.random() * 0.6), b.bottom - 6, 1);
+      }, time * (0.16 + i * 0.11));
+    }
+    setTimeout(() => {
+      const b = btn.getBoundingClientRect();
+      blow(b.left + 10, b.bottom - 8, 2);
+      blow(b.right - 10, b.bottom - 8, 2);
+      const icon = btn.querySelector('svg');
+      icon?.animate([{ scale: '1' }, { scale: '1.22 0.86' }, { scale: '0.92 1.12' }, { scale: '1' }], { duration: 420, easing: 'ease-out' });
+    }, time * 0.82);
   };
 
   place(false);
@@ -77,19 +98,41 @@ const COLOURS = {
 };
 let fx = null;
 
-function pop(rect, tone = 'sun', size = 1) {
-  if (calm.matches || !rect?.width) return;
+function openFx() {
   if (!fx) {
     const canvas = document.createElement('canvas');
     canvas.className = 'fx-canvas';
     canvas.setAttribute('aria-hidden', 'true');
     document.body.append(canvas);
-    fx = { canvas, g: canvas.getContext('2d'), bits: [], raf: 0, last: 0 };
+    fx = { canvas, g: canvas.getContext('2d'), bits: [], raf: 0, last: 0, d: 0 };
   }
   const d = Math.min(2, devicePixelRatio || 1);
-  fx.canvas.width = innerWidth * d;
-  fx.canvas.height = innerHeight * d;
+  if (fx.canvas.width !== Math.round(innerWidth * d) || fx.canvas.height !== Math.round(innerHeight * d)) {
+    fx.canvas.width = Math.round(innerWidth * d);
+    fx.canvas.height = Math.round(innerHeight * d);
+  }
   fx.d = d;
+}
+
+function runFx() {
+  if (fx.raf) return;
+  fx.last = performance.now();
+  fx.raf = requestAnimationFrame(drawPops);
+}
+
+/** A few tiny bubbles that float up and go. */
+function blow(x, y, count) {
+  if (calm.matches) return;
+  openFx();
+  for (let i = 0; i < count; i++) {
+    fx.bits.push({ kind: 'bubble', x: x + (Math.random() - 0.5) * 16, y, vx: (Math.random() - 0.5) * 30, vy: -26 - Math.random() * 44, r: 3 + Math.random() * 5.5, sway: Math.random() * 6, age: 0, life: 0.8 + Math.random() * 0.7 });
+  }
+  runFx();
+}
+
+function pop(rect, tone = 'sun', size = 1) {
+  if (calm.matches || !rect?.width) return;
+  openFx();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
   const rx = rect.width / 2;
@@ -106,22 +149,45 @@ function pop(rect, tone = 'sun', size = 1) {
     });
   }
   navigator.vibrate?.(12);
-  if (!fx.raf) {
-    fx.last = performance.now();
-    fx.raf = requestAnimationFrame(drawPops);
-  }
+  runFx();
+}
+
+/** One soap bubble: clear middle, coloured rim, a window reflection and its small twin. */
+function drawBubble(g, x, y, r) {
+  const rim = g.createRadialGradient(x, y, r * 0.55, x, y, r);
+  rim.addColorStop(0, 'rgba(255,255,255,0.05)');
+  rim.addColorStop(0.72, 'rgba(255,190,225,0.35)');
+  rim.addColorStop(0.88, 'rgba(150,220,255,0.6)');
+  rim.addColorStop(1, 'rgba(255,255,255,0.95)');
+  g.fillStyle = rim;
+  g.beginPath();
+  g.arc(x, y, r, 0, 7);
+  g.fill();
+  g.fillStyle = '#ffffff';
+  g.beginPath();
+  g.ellipse(x - r * 0.38, y - r * 0.42, r * 0.26, r * 0.15, -0.7, 0, 7);
+  g.fill();
+  g.beginPath();
+  g.arc(x + r * 0.42, y + r * 0.44, r * 0.09, 0, 7);
+  g.fill();
 }
 
 function drawPops(now) {
   const { g, d, canvas } = fx;
-  const dt = Math.min(0.04, (now - fx.last) / 1000);
+  const dt = Math.max(0, Math.min(0.04, (now - fx.last) / 1000));
   fx.last = now;
   g.setTransform(d, 0, 0, d, 0, 0);
   g.clearRect(0, 0, canvas.width, canvas.height);
   fx.bits = fx.bits.filter((b) => (b.age += dt) < b.life);
   for (const b of fx.bits) {
     const k = b.age / b.life;
-    if (b.kind === 'ring') {
+    if (b.kind === 'bubble') {
+      b.x += (b.vx + Math.sin(b.age * 7 + b.sway) * 22) * dt;
+      b.y += b.vy * dt;
+      const swell = k > 0.86 ? 1 + (k - 0.86) * 4 : Math.min(1, 0.05 + b.age * 9);
+      g.globalAlpha = k > 0.86 ? (1 - k) / 0.14 : 1;
+      drawBubble(g, b.x, b.y, b.r * swell);
+    } else if (b.kind === 'ring') {
       // the film splits into arcs as it flies outward
       const grow = 1 + 0.32 * (1 - (1 - k) ** 3);
       g.globalAlpha = 1 - k;
@@ -157,6 +223,48 @@ function drawPops(now) {
   if (!fx.raf) g.clearRect(0, 0, canvas.width, canvas.height);
 }
 
+// ── Press feel: every bubble squashes under the finger and wobbles back ──────
+
+const PRESSABLE = '.btn, .icon-btn, .engine-pill, .total-chip, .orbit, .stop-bubble, .start-bubble, .shutter-btn, .cond-btn, .alt-pill, .toggle-chip, .deep-link, .chip-checkbox, .nav-btn, .mnav-btn, .qty-stepper button, .search-result-btn, .switch-row, .checkbox-row, .cl-btn, .cl-seg-btn, .cl-tube-btn, .cl-defect-chip, .cl-hotspot-pin, .cl-knob, .cl-pick, .cl-check-item, .cl-matrix-tier-btn, .cl-modal-close';
+
+function initPress() {
+  if (!Element.prototype.animate) return;
+  let held = null;
+
+  const amount = (el) => Math.min(1, 74 / Math.max(48, el.offsetWidth)); // wide rows move less than round buttons
+  const squash = (el) => {
+    const a = amount(el);
+    return el.animate([{ scale: '1' }, { scale: `${1 + 0.05 * a} ${1 - 0.17 * a}` }], { duration: 90, easing: 'ease-out', fill: 'forwards' });
+  };
+  const release = (el, press) => {
+    const a = amount(el);
+    const s = (x, y) => ({ scale: `${1 + x * a} ${1 + y * a}` });
+    el.animate([s(0.05, -0.17), s(-0.07, 0.13), s(0.05, -0.07), s(-0.025, 0.035), s(0.01, -0.012), s(0, 0)], { duration: 520, easing: 'ease-out' });
+    press?.cancel();
+  };
+
+  document.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest?.(PRESSABLE);
+    if (!el || el.disabled || calm.matches || (e.pointerType === 'mouse' && e.button)) return;
+    held = { el, press: squash(el) };
+    navigator.vibrate?.(6);
+  }, { passive: true });
+  const letGo = () => {
+    if (!held) return;
+    const { el, press } = held;
+    held = null;
+    if (el.isConnected) release(el, press);
+  };
+  addEventListener('pointerup', letGo, { passive: true });
+  addEventListener('pointercancel', letGo, { passive: true });
+  // Keyboard presses arrive as clicks with no pointer
+  document.addEventListener('click', (e) => {
+    if (e.detail || calm.matches) return;
+    const el = e.target.closest?.(PRESSABLE);
+    if (el && !el.disabled) release(el);
+  });
+}
+
 function initPops() {
   const start = document.getElementById('startCameraHeroBtn');
   start?.addEventListener('click', () => {
@@ -170,7 +278,7 @@ function initPops() {
   document.addEventListener(
     'click',
     (e) => {
-      const btn = e.target.closest?.('[data-qaction="add-to-portfolio"], #addAllHighConfBtn');
+      const btn = e.target.closest?.('[data-qaction="add-to-portfolio"], #addAllHighConfBtn, [data-role="apply-recommended"], [data-modal-apply]');
       if (btn && !btn.disabled) pop(btn.getBoundingClientRect(), 'sun', 0.8);
     },
     true
@@ -285,6 +393,7 @@ function mirrorState() {
 
 mirrorState();
 document.querySelectorAll('.dock').forEach(initDock);
+initPress();
 initPops();
 initMotes();
 initGrass();

@@ -400,13 +400,48 @@ function switchTab(tabName) {
   }
 }
 
+/** A catalogue or portfolio card in the shape the Condition Lab takes, so its specimens match the real card. */
+function labCard(c, finish = c.finish) {
+  const id = c.id || c.cardId;
+  return {
+    id,
+    name: c.name,
+    serial: formatSerial(c.localId, c.setOfficial),
+    setId: c.setId || String(id || '').split('-')[0],
+    setName: c.setName || '',
+    finish: finish || '',
+    image: c.imageBase ? cardImageUrl(c.imageBase, 'high') : null,
+  };
+}
+
+/** Cards on hand for the lab: what is waiting in the scan queue, then the portfolio. */
+function labCards() {
+  const scanned = state.scanQueue.filter((q) => q.candidates?.[q.selectedIdx]).map((q) => labCard(q.candidates[q.selectedIdx], q.finish));
+  const owned = state.portfolio.map((item) => labCard({ ...item, id: item.cardId }));
+  const seen = new Set();
+  return [...scanned, ...owned].filter((c) => c.id && !seen.has(c.id) && seen.add(c.id));
+}
+
 function mountConditionLabIfNeeded() {
-  if (state.conditionLabMounted) return;
+  if (state.conditionLabMounted) {
+    // Follow the newest scan (or a changed finish), but leave a hand-picked card alone
+    const next = labCards()[0];
+    const key = next && `${next.id}|${next.finish}`;
+    if (key && key !== state.labCardKey) state.conditionLab?.setCard?.(next);
+    state.labCardKey = key;
+    return;
+  }
   const container = document.getElementById('conditionLabContainer');
   if (!container) return;
   try {
-    renderConditionLab(container, { initialTier: 'NM' });
+    state.conditionLab = renderConditionLab(container, {
+      initialTier: 'NM',
+      card: labCards()[0] || null,
+      getCards: labCards,
+      searchCards: (query) => (state.scannerMod?.searchCatalog?.(query, 12) || []).map((c) => labCard(c)),
+    });
     state.conditionLabMounted = true;
+    state.labCardKey = labCards()[0] ? `${labCards()[0].id}|${labCards()[0].finish}` : undefined;
   } catch (err) {
     console.error('[app] Failed to mount Condition Lab:', err);
     container.innerHTML = `<div class="empty-inline">Could not load Condition Lab.</div>`;
@@ -1339,14 +1374,14 @@ function renderRefineMatchHtml(q) {
           placeholder="Serial # e.g. 51/99, BW38"
           aria-label="Refine by card serial number"
           value="${esc(serialVal)}"
-          style="flex:1 1 130px;min-width:0;min-height:32px;padding:5px 9px;font-size:0.78rem;"
+          style="flex:1 1 130px;min-width:0;min-height:32px;padding:5px 9px;font-size:0.84rem;"
         />
         <select
           class="select-input"
           data-qaction="refine-finish"
           data-qid="${esc(q.qid)}"
           aria-label="Refine by card finish"
-          style="flex:1 1 125px;min-width:0;min-height:32px;padding:5px 8px;font-size:0.78rem;"
+          style="flex:1 1 125px;min-width:0;min-height:32px;padding:5px 8px;font-size:0.84rem;"
         >
           ${REFINE_FINISH_OPTIONS.map(
             (opt) => `<option value="${esc(opt.value)}" ${opt.value === finishVal ? 'selected' : ''}>${esc(opt.label)}</option>`
@@ -1563,7 +1598,7 @@ function renderReviewQueueCard(q) {
               <span class="cond-dot" style="background:${esc(condDef.color)}"></span>
               ${esc(condDef.code)} (${Math.round((state.settings.conditionMultipliers[condDef.code] ?? 1) * 100)}%)
             </span>
-            <span style="font-size:0.7rem;color:var(--text-secondary)">Lab ▸</span>
+            <span style="font-size:0.84rem;color:var(--text-secondary)">Lab ▸</span>
           </button>
         </div>
 
@@ -1596,7 +1631,7 @@ function renderReviewQueueCard(q) {
         </div>
       </div>
 
-      <div class="muted-note" data-price-source-strip style="font-size:0.73rem;line-height:1.4;padding:6px 9px;border-radius:8px;background:rgba(90,70,130,0.08);border:1px solid var(--border-subtle);">
+      <div class="muted-note" data-price-source-strip style="font-size:0.84rem;line-height:1.4;padding:6px 9px;border-radius:8px;background:rgba(90,70,130,0.08);border:1px solid var(--border-subtle);">
         ${esc(priceSourceLine)}
       </div>
 
@@ -1812,7 +1847,7 @@ function renderPortfolioRow(item, val, activePreset) {
           ${srcChip}
         </div>
         <div class="pf-set">${esc(item.setName || item.setId)} · <code>${esc(item.cardId)}</code></div>
-        <div class="muted-note" data-price-source-strip style="font-size:0.72rem;line-height:1.35;margin-top:4px;">${esc(priceSourceLine)}</div>
+        <div class="muted-note" data-price-source-strip style="font-size:0.84rem;line-height:1.35;margin-top:4px;">${esc(priceSourceLine)}</div>
         <div class="deep-links-row" style="margin-top:6px;">
           <a class="deep-link" href="${esc(links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
           <a class="deep-link" href="${esc(links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
@@ -1827,7 +1862,7 @@ function renderPortfolioRow(item, val, activePreset) {
             .join('')}
         </select>
 
-        <button class="cond-btn" style="min-height:30px;padding:0 8px;font-size:0.75rem;" type="button" data-pfaction="compare-cond" data-uid="${esc(item.uid)}" title="Inspect & update condition in Condition Comparator">
+        <button class="cond-btn" style="min-height:30px;padding:0 8px;font-size:0.84rem;" type="button" data-pfaction="compare-cond" data-uid="${esc(item.uid)}" title="Inspect & update condition in Condition Comparator">
           <span class="cond-dot" style="background:${esc(condDef.color)}"></span>
           ${esc(condDef.code)}
         </button>
@@ -2074,7 +2109,7 @@ function buildBenchmarkChartSvg(rounds, rawPctVal) {
 
   return `
     <div class="bench-chart-wrap">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.74rem;color:var(--text-secondary);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.84rem;color:var(--text-secondary);">
         <strong>Accuracy Progression by Round</strong>
         <span style="display:inline-flex;gap:10px;">
           <span style="color:#4a7a1c;">■ Wild Top-1</span>
@@ -2451,6 +2486,7 @@ function wireGlobalEvents() {
         userPhotoDataUrl: qItem.previewDataUrl,
         cardName: card?.name || 'Scanned Card',
         currentTier: qItem.condition,
+        card: card ? labCard(card, qItem.finish) : null,
         onSelect: (tierCode) => {
           qItem.condition = tierCode;
           renderScanQueue();
@@ -2645,6 +2681,7 @@ function wireGlobalEvents() {
         userPhotoDataUrl: cardImageUrl(item.imageBase, 'high'),
         cardName: item.name,
         currentTier: item.condition,
+        card: labCard({ ...item, id: item.cardId }),
         onSelect: async (tierCode) => {
           await savePortfolioItem({ ...item, condition: tierCode });
           await reloadPortfolioAndSnapshot();

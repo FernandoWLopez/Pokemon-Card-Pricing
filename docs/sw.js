@@ -5,7 +5,7 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v9';
+const CACHE_NAME = 'pokevault-static-v10';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -14,19 +14,22 @@ const CORE_ASSETS = [
   './assets/fonts/fredoka.woff2',
   './assets/scene-wide.webp',
   './assets/scene-tall.webp',
-  './css/styles.css?v=9',
-  './css/condition-lab.css?v=9',
-  './css/bubble.css?v=9',
-  './css/intro.css?v=9',
+  './assets/card-edges.bin.gz',
+  './css/styles.css?v=10',
+  './css/condition-lab.css?v=10',
+  './css/bubble.css?v=10',
+  './css/intro.css?v=10',
   './js/intro.js?v=4',
-  './js/bubble-ui.js?v=9',
-  './js/app.js?v=9',
+  './js/bubble-ui.js?v=10',
+  './js/app.js?v=10',
   './js/camera.js',
   './js/pricing.js',
   './js/portfolio.js',
   './js/storage.js',
   './js/deep-links.js',
   './js/condition-guide.js',
+  './js/specimen.js',
+  './js/card-look.js',
   './js/image-enhance.js',
   './js/quad-detector.js',
   './js/ocr-parser.js',

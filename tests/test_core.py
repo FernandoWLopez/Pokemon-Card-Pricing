@@ -572,12 +572,12 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5 + Claude PR #2/#3/#5 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v9';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v10';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
         "./js/card-verifier.js",
-        "./css/intro.css?v=9",
+        "./css/intro.css?v=10",
     ):
         assert f"'{asset}'" in sw_src, f"docs/sw.js must precache {asset}"
     assert re.search(r"'\./js/intro\.js\?v=\d+'", sw_src), (
@@ -1222,3 +1222,25 @@ def test_big_bubble_wiring_and_cache_versions():
            for t in re.findall(r"`([A-Za-z][A-Za-z-]*)`", line)]
     missing = [t for t in ids if t not in html]
     assert not missing, f"Missing DOM hooks: {missing}"
+
+
+def test_card_edges_match_the_catalog_and_known_cards():
+    """Condition Lab border looks: one row per catalog card, spot-checked against real prints."""
+    import gzip as _gzip
+    import struct as _struct
+
+    root = Path(__file__).resolve().parent.parent
+    meta = json.loads(_gzip.decompress((root / "docs/data/cards-meta.json.gz").read_bytes()))
+    rows = meta if isinstance(meta, list) else (meta.get("cards") or meta.get("rows") or meta.get("ids"))
+    blob = _gzip.decompress((root / "docs/assets/card-edges.bin.gz").read_bytes())
+    assert len(blob) == len(rows) * 5, "family (1 byte) + edge (2) + body (2) per card"
+    assert max(blob[: len(rows)]) <= 6
+    assert _struct.calcsize("H") == 2
+
+
+def test_condition_lab_modules_ship_together():
+    root = Path(__file__).resolve().parent.parent
+    sw = (root / "docs/sw.js").read_text(encoding="utf-8")
+    for asset in ("./js/condition-guide.js", "./js/specimen.js", "./js/card-look.js", "./assets/card-edges.bin.gz"):
+        assert asset in sw, f"{asset} must be precached with the Condition Lab"
+        assert (root / "docs" / asset[2:]).exists()

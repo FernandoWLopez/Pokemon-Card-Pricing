@@ -273,6 +273,13 @@ Classic script with no exports. It runs first in `<body>` so the app never flash
 - **Service worker:** `docs/sw.js` must not intercept `.mp4` requests, because Safari needs byte-range responses.
 - **Size limit:** each video stays under 900 KB (checked in `tests/test_core.py`).
 
+### Condition Lab specimens (Opus lane)
+- `docs/js/card-look.js`: `loadCardEdges()` resolves to `(cardId) => row` or `null`; `cardLook(card, row)` returns `{ family, edge, body, borderless, foil: { area, pattern }, label }`. The lab card shape is `{ id, name, serial, setId, setName, finish, image }` (`labCard()` in `docs/js/app.js`).
+- `docs/js/specimen.js`: `specimenSvg({ tier, side, image, focus, label, look, measure })` draws a card at 10 units per mm (630 x 880), so wear sizes are real measurements.
+- `docs/assets/card-edges.bin.gz`: 5 bytes per card, in the order of `docs/data/cards-meta.json.gz`. **After adding cards to the catalog, run `python tools/build_card_edges.py` and commit the result**, or `test-core` fails.
+- `renderConditionLab()` and `openConditionComparator()` also take `card`; the lab also takes `getCards` and `searchCards`, and its controller has `setCard(card)`.
+- Limits shown in the lab come from TCGplayer's grading guide. The checklist rules are unchanged.
+
 ### `docs/js/bubble-ui.js` (motion layer, Opus lane)
 Module with no exports. Decoration only: it watches the page and never changes app state, so the app works without it.
 - Reads: `.is-active` on `[data-tab]` buttons, `hidden` on `.tab-panel`, and `data-camera` on `#bubbleRig`.
