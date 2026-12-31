@@ -92,8 +92,8 @@ def browser():
     with sync_playwright() as p:
         last_err = None
         for kwargs in (
-            {"headless": True, "channel": "chrome"},
             {"headless": True, "channel": "msedge"},
+            {"headless": True, "channel": "chrome"},
             {"headless": True},
         ):
             try:
@@ -103,7 +103,7 @@ def browser():
                 return
             except Exception as err:
                 last_err = err
-        raise RuntimeError(f"Could not launch Chromium/Chrome/Edge via Playwright: {last_err}")
+        raise RuntimeError(f"Could not launch Chromium/Edge/Chrome via Playwright: {last_err}")
 
 
 def _attach_error_collectors(page: Page, base_url: str):
@@ -427,15 +427,310 @@ def test_browser_wasm_dinov2_mew_ex_parity(docs_server: str, browser):
     assert res["status"].get("hasBlurIndex") is True, f"Expected hasBlurIndex=True, got: {res['status']}"
     assert res["status"].get("hasSpatialIndex") is True, f"Expected hasSpatialIndex=True, got: {res['status']}"
     assert res["status"].get("hasAdapter") is True, f"Expected hasAdapter=True, got: {res['status']}"
+    assert res["status"].get("adapterRank") == 256, f"Expected adapterRank=256, got: {res['status']}"
+    assert res["status"].get("fusionVersion") == "5.0.0", f"Expected fusionVersion='5.0.0', got: {res['status']}"
     assert res["noOcrTop1"]["id"] == "sv03.5-205", f"No-OCR expected sv03.5-205, got {res['noOcrTop1']}"
     assert res["noOcrTop1"]["signals"]["sharp"] > 0.70, f"Expected sharp cosine > 0.70, got {res['noOcrTop1']}"
-    assert res["noOcrTop1"]["signals"]["visual"] > 0.55, f"Expected fused V2 visual score > 0.55, got {res['noOcrTop1']}"
+    assert res["noOcrTop1"]["signals"]["visual"] > 0.55, f"Expected fused V3 visual score > 0.55, got {res['noOcrTop1']}"
     assert res["noOcrTop1"]["signals"]["zVisual"] > 3.0, f"Expected zVisual > 3.0, got {res['noOcrTop1']}"
     ocr_top3_ids = [c["id"] for c in res["ocrTop3"]]
     assert "sv03.5-205" in ocr_top3_ids, (
         f"Expected sv03.5-205 in OCR Top-3, got {ocr_top3_ids} (ocr={res['ocr']})"
     )
     assert not [e for e in console_errors if "onnxruntime" in e.lower()], f"Unexpected ORT console errors: {console_errors}"
+
+
+def test_v3_quad_hires_ocr_canvas_and_preview(docs_server: str, browser, tmp_path: Path):
+    """Validates V3 quad-detector.js outputs 490x684 _ocrCanvas & previewDataUrl when src >= 260px while keeping cropCanvas at 245x342."""
+    import base64
+
+    hi_path = _make_synthetic_card_photo(tmp_path / "synth_card_hi.jpg")
+    lo_img = Image.open(hi_path).resize((200, 273), Image.Resampling.BILINEAR)
+    lo_buf = io.BytesIO()
+    lo_img.save(lo_buf, format="JPEG", quality=90)
+
+    hi_b64 = base64.b64encode(hi_path.read_bytes()).decode("ascii")
+    lo_b64 = base64.b64encode(lo_buf.getvalue()).decode("ascii")
+
+    ctx = browser.new_context(viewport={"width": 1024, "height": 768})
+    page = ctx.new_page()
+    console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+    page.route(
+        f"{docs_server}/__harness_v3_quad.html",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="text/html; charset=utf-8",
+            body="""<!doctype html><meta charset="utf-8"><script type="module">
+              import { detectCardsInCanvas, CANONICAL_W, CANONICAL_H } from '/js/quad-detector.js';
+              window.__qd = { detectCardsInCanvas, CANONICAL_W, CANONICAL_H };
+            </script>""",
+        ),
+    )
+    page.goto(f"{docs_server}/__harness_v3_quad.html", wait_until="networkidle")
+    res = page.evaluate(
+        """async ({ hiB64, loB64 }) => {
+          async function runOne(b64) {
+            const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            const bm = await createImageBitmap(new Blob([u8], { type: 'image/jpeg' }));
+            const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height;
+            c.getContext('2d').drawImage(bm, 0, 0);
+            const dets = await window.__qd.detectCardsInCanvas(c, { maxCards: 1, assumeSingleCard: true });
+            const d = dets[0];
+            const prevImg = new Image();
+            await new Promise((resolve, reject) => {
+              prevImg.onload = resolve;
+              prevImg.onerror = reject;
+              prevImg.src = d.previewDataUrl;
+            });
+            return {
+              srcW: c.width,
+              cropW: d.cropCanvas.width,
+              cropH: d.cropCanvas.height,
+              ocrW: d.cropCanvas._ocrCanvas ? d.cropCanvas._ocrCanvas.width : null,
+              ocrH: d.cropCanvas._ocrCanvas ? d.cropCanvas._ocrCanvas.height : null,
+              previewW: prevImg.naturalWidth,
+              previewH: prevImg.naturalHeight,
+              source: d.source,
+            };
+          }
+          return {
+            canonicalW: window.__qd.CANONICAL_W,
+            canonicalH: window.__qd.CANONICAL_H,
+            hi: await runOne(hiB64),
+            lo: await runOne(loB64),
+          };
+        }""",
+        {"hiB64": hi_b64, "loB64": lo_b64},
+    )
+    ctx.close()
+    assert not console_errors, f"Console errors: {console_errors}"
+    assert not page_errors, f"Page errors: {page_errors}"
+    assert not local_404s, f"Local 404s: {local_404s}"
+    assert (res["canonicalW"], res["canonicalH"]) == (245, 342)
+    assert res["hi"]["cropW"] == 245 and res["hi"]["cropH"] == 342
+    assert res["hi"]["ocrW"] == 490 and res["hi"]["ocrH"] == 684, f"Expected 490x684 _ocrCanvas: {res['hi']}"
+    assert res["hi"]["previewW"] == 490 and res["hi"]["previewH"] == 684, f"Expected 490x684 previewDataUrl: {res['hi']}"
+    assert res["lo"]["cropW"] == 245 and res["lo"]["cropH"] == 342
+    assert res["lo"]["ocrW"] is None and res["lo"]["previewW"] == 245 and res["lo"]["previewH"] == 342
+
+
+def test_v3_burst_fusion_alignment_and_shake_fallback(docs_server: str, browser):
+    """Validates image-enhance.js fuseBurstFrames aligns jittered frames deterministically and falls back cleanly on big shake."""
+    ctx = browser.new_context(viewport={"width": 800, "height": 600})
+    page = ctx.new_page()
+    console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+    page.route(
+        f"{docs_server}/__harness_v3_burst.html",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="text/html; charset=utf-8",
+            body="""<!doctype html><meta charset="utf-8"><script type="module">
+              import { fuseBurstFrames } from '/js/image-enhance.js';
+              window.__bf = fuseBurstFrames;
+            </script>""",
+        ),
+    )
+    page.goto(f"{docs_server}/__harness_v3_burst.html", wait_until="networkidle")
+    res = page.evaluate(
+        """() => {
+          const W = 220, H = 300;
+          function makeFrame(dx, dy) {
+            const base = document.createElement('canvas'); base.width = W + 120; base.height = H + 120;
+            const bctx = base.getContext('2d');
+            bctx.fillStyle = '#182238'; bctx.fillRect(0, 0, base.width, base.height);
+            // Rich deterministic grid + geometric card artwork so NCC peak is unambiguous
+            for (let y = 0; y < base.height; y += 22) {
+              for (let x = 0; x < base.width; x += 22) {
+                const v = (x * 13 + y * 29) % 180;
+                bctx.fillStyle = `rgb(${40 + v}, ${70 + ((v * 3) % 140)}, ${110 + ((v * 5) % 130)})`;
+                bctx.fillRect(x + 2, y + 2, 16, 16);
+              }
+            }
+            bctx.fillStyle = '#facc15'; bctx.beginPath(); bctx.arc(170, 180, 46, 0, Math.PI * 2); bctx.fill();
+            bctx.fillStyle = '#f8fafc'; bctx.fillRect(92, 92, 150, 26);
+            bctx.fillStyle = '#0f172a'; bctx.fillRect(96, 98, 120, 14);
+            bctx.strokeStyle = '#fbbf24'; bctx.lineWidth = 8; bctx.strokeRect(70, 70, 200, 280);
+
+            const out = document.createElement('canvas'); out.width = W; out.height = H;
+            out.getContext('2d').drawImage(base, 60 - dx, 60 - dy, W, H, 0, 0, W, H);
+            return out;
+          }
+
+          const f0 = makeFrame(0, 0);
+          const f1 = makeFrame(2, -1);
+          const f2 = makeFrame(-1, 2);
+          const rA = window.__bf([f0, f1, f2]);
+          const rB = window.__bf([f0, f1, f2]);
+
+          const pxA = rA.canvas.getContext('2d').getImageData(0, 0, rA.canvas.width, rA.canvas.height).data;
+          const pxB = rB.canvas.getContext('2d').getImageData(0, 0, rB.canvas.width, rB.canvas.height).data;
+          let identical = pxA.length === pxB.length;
+          if (identical) {
+            for (let i = 0; i < pxA.length; i++) {
+              if (pxA[i] !== pxB[i]) { identical = false; break; }
+            }
+          }
+
+          const bigShake = makeFrame(42, -38);
+          const rShake = window.__bf([f0, bigShake]);
+          return {
+            jitter: {
+              framesUsed: rA.framesUsed,
+              framesRejected: rA.framesRejected,
+              fallbackReason: rA.fallbackReason,
+              deterministic: identical,
+              shifts: rA.shifts.map(s => ({ dx: s.dx, dy: s.dy, accepted: s.accepted, ncc: Math.round(s.ncc * 1000) / 1000 })),
+            },
+            shake: {
+              framesUsed: rShake.framesUsed,
+              framesRejected: rShake.framesRejected,
+              fallbackReason: rShake.fallbackReason,
+              shifts: rShake.shifts.map(s => ({ dx: s.dx, dy: s.dy, accepted: s.accepted, reason: s.reason })),
+            },
+          };
+        }"""
+    )
+    ctx.close()
+    assert not console_errors, f"Console errors: {console_errors}"
+    assert not page_errors, f"Page errors: {page_errors}"
+    assert not local_404s, f"Local 404s: {local_404s}"
+    assert res["jitter"]["framesUsed"] >= 2, f"Expected jittered frames stacked: {res['jitter']}"
+    assert res["jitter"]["deterministic"] is True, f"Expected deterministic burst fusion output: {res['jitter']}"
+    assert res["shake"]["framesUsed"] == 1, f"Expected single-frame fallback on big shake: {res['shake']}"
+    assert res["shake"]["framesRejected"] >= 1, f"Expected shaken frame rejected: {res['shake']}"
+    assert res["shake"]["fallbackReason"], f"Expected non-empty fallbackReason on big shake: {res['shake']}"
+
+
+def test_v3_card_verifier_rw_gh_03_online_and_offline(docs_server: str, browser):
+    """Validates card-verifier.js + identifyCard() flips rw_gh_03.jpg to xy12-20 online and degrades cleanly as strict no-op offline."""
+    import base64
+
+    photo_path = ROOT / "benchmarks" / "raw_photos" / "rw_gh_03.jpg"
+    if not photo_path.is_file() or not (DOCS / "js" / "card-verifier.js").is_file():
+        pytest.skip("rw_gh_03.jpg or card-verifier.js not available")
+
+    photo_b64 = base64.b64encode(photo_path.read_bytes()).decode("ascii")
+    ctx = browser.new_context(viewport={"width": 1024, "height": 768})
+
+    # 1. Online run (with real TCGdex /low.webp reference thumbnail fetches)
+    page_on = ctx.new_page()
+    page_errors_on: list[str] = []
+    page_on.on("pageerror", lambda err: page_errors_on.append(str(err)))
+    page_on.route(
+        f"{docs_server}/__harness_v3_ver.html",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="text/html; charset=utf-8",
+            body="""<!doctype html><meta charset="utf-8"><script type="module">
+              import { initScanner, detectCardsInImage, identifyCard, getScannerStatus } from '/js/scanner-engine.js';
+              import { verifyCandidates, clearVerifierCache, VERIFIER_CONFIG } from '/js/card-verifier.js';
+              window.__se = { initScanner, detectCardsInImage, identifyCard, getScannerStatus };
+              window.__cv = { verifyCandidates, clearVerifierCache, VERIFIER_CONFIG };
+            </script>""",
+        ),
+    )
+    page_on.goto(f"{docs_server}/__harness_v3_ver.html", wait_until="networkidle")
+    res_on = page_on.evaluate(
+        """async (b64) => {
+          window.__cv.clearVerifierCache();
+          await window.__se.initScanner();
+          for (let i = 0; i < 80; i++) {
+            if (window.__se.getScannerStatus().modelReady) break;
+            await new Promise(r => setTimeout(r, 250));
+          }
+          const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          const bm = await createImageBitmap(new Blob([u8], { type: 'image/jpeg' }), { imageOrientation: 'from-image' });
+          const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height;
+          c.getContext('2d').drawImage(bm, 0, 0);
+          const crops = await window.__se.detectCardsInImage(c, { maxCards: 1, assumeSingleCard: true });
+          const rNoVer = await window.__se.identifyCard(crops[0].cropCanvas, { topK: 5, useOcr: false, useVerifier: false });
+          const rVer = await window.__se.identifyCard(crops[0].cropCanvas, { topK: 5, useOcr: false, useVerifier: true });
+          return {
+            status: window.__se.getScannerStatus(),
+            verConfigMaxPrints: window.__cv.VERIFIER_CONFIG.maxPrints,
+            noVerTop3: rNoVer.candidates.slice(0, 3).map(x => ({ id: x.id, score: x.score, visual: x.signals.visual })),
+            verTop3: rVer.candidates.slice(0, 3).map(x => ({ id: x.id, score: x.score, visual: x.signals.visual, verifier: x.signals.verifier ?? null })),
+            verifier: rVer.verifier,
+          };
+        }""",
+        photo_b64,
+    )
+    page_on.close()
+
+    # 2. Offline run (block assets.tcgdex.net to simulate offline/no-CORS failure)
+    page_off = ctx.new_page()
+    page_errors_off: list[str] = []
+    page_off.on("pageerror", lambda err: page_errors_off.append(str(err)))
+    page_off.route(
+        f"{docs_server}/__harness_v3_ver_off.html",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="text/html; charset=utf-8",
+            body="""<!doctype html><meta charset="utf-8"><script type="module">
+              import { initScanner, detectCardsInImage, identifyCard, getScannerStatus } from '/js/scanner-engine.js';
+              import { clearVerifierCache } from '/js/card-verifier.js';
+              window.__se = { initScanner, detectCardsInImage, identifyCard, getScannerStatus };
+              window.__clearVer = clearVerifierCache;
+            </script>""",
+        ),
+    )
+    page_off.route("https://assets.tcgdex.net/**", lambda r: r.abort("failed"))
+    page_off.goto(f"{docs_server}/__harness_v3_ver_off.html", wait_until="networkidle")
+    res_off = page_off.evaluate(
+        """async (b64) => {
+          window.__clearVer();
+          await window.__se.initScanner();
+          for (let i = 0; i < 80; i++) {
+            if (window.__se.getScannerStatus().modelReady) break;
+            await new Promise(r => setTimeout(r, 250));
+          }
+          const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          const bm = await createImageBitmap(new Blob([u8], { type: 'image/jpeg' }), { imageOrientation: 'from-image' });
+          const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height;
+          c.getContext('2d').drawImage(bm, 0, 0);
+          const crops = await window.__se.detectCardsInImage(c, { maxCards: 1, assumeSingleCard: true });
+          const rNoVer = await window.__se.identifyCard(crops[0].cropCanvas, { topK: 5, useOcr: false, useVerifier: false });
+          const rVerOff = await window.__se.identifyCard(crops[0].cropCanvas, { topK: 5, useOcr: false, useVerifier: true });
+          return {
+            noVerTop1: rNoVer.candidates[0],
+            verOffTop1: rVerOff.candidates[0],
+            verifier: rVerOff.verifier,
+          };
+        }""",
+        photo_b64,
+    )
+    page_off.close()
+    ctx.close()
+
+    assert not page_errors_on, f"Online verifier page errors: {page_errors_on}"
+    assert not page_errors_off, f"Offline verifier page errors: {page_errors_off}"
+    import json
+    (SCREENSHOTS / "v3_verifier_report.json").write_text(
+        json.dumps({"online": res_on, "offline": res_off}, indent=2),
+        encoding="utf-8",
+    )
+    assert res_on["verConfigMaxPrints"] == 5
+    assert res_on["status"]["adapterRank"] == 256
+    assert res_on["status"]["fusionVersion"] == "5.0.0"
+    assert res_on["verifier"]["ran"] is True and res_on["verifier"]["countOk"] >= 2, (
+        f"Expected online verifier to run with >=2 fetched refs: {res_on}"
+    )
+    assert res_on["verifier"]["weight"] > 0, f"Expected positive verifier weight online: {res_on}"
+    assert res_on["verTop3"][0]["id"] == "xy12-20", (
+        f"Expected online verifier + identifyCard to resolve rw_gh_03.jpg to xy12-20 #1: {res_on}"
+    )
+    assert res_off["verifier"]["weight"] == 0 or res_off["verifier"]["countOk"] == 0, (
+        f"Expected strict no-op verifier offline: {res_off}"
+    )
+    assert res_off["verOffTop1"]["id"] == res_off["noVerTop1"]["id"], (
+        f"Expected offline verifier to preserve unverified #1: {res_off}"
+    )
+    assert res_off["verOffTop1"]["score"] == res_off["noVerTop1"]["score"], (
+        f"Expected offline verifier to leave #1 score unchanged: {res_off}"
+    )
 
 
 def test_v2_blurry_gauntlet_live_browser_wasm(docs_server: str, browser):
@@ -603,6 +898,47 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     )
 
     _assert_no_horizontal_overflow(page, f"pwa-home-{label}")
+
+    # Verify all CLAUDE.md Section 3 DOM IDs & V3 camera hooks are intact in live DOM
+    dom_audit = page.evaluate(
+        """() => {
+          const requiredIds = [
+            'mainStage', 'tab-scan', 'tab-portfolio', 'tab-condition', 'tab-settings', 'toastContainer',
+            'mobileEnginePill', 'mobileTotalChip', 'sidebarEngineCard',
+            'viewfinderStage', 'cameraVideo', 'ringOverlay', 'cardCutoutMask', 'ringStatusPill', 'ringMetricsBadge',
+            'cameraFallback', 'startCameraHeroBtn', 'toggleCameraBtn', 'toggleCameraLabel', 'switchCameraBtn',
+            'torchBtn', 'shutterBtn', 'autoCaptureToggle', 'batchFileInput', 'dropZone', 'uploadTriggerBtn',
+            'heroUploadBtn', 'manualAddScanBtn', 'scanProcessingBanner', 'scanProcessingText', 'scanQueueSection',
+            'scanQueueList', 'queueCountPill', 'addAllHighConfBtn', 'clearQueueBtn',
+            'nativeHdCameraInput', 'nativeHdCameraBtn', 'cameraZoomWrap', 'cameraZoomSlider', 'cameraZoomValue',
+            'portfolioCurrencyBadge', 'portfolioCurrencyNote', 'portfolioKpiGrid', 'kpiMarket', 'kpiMarketSub',
+            'kpiCash', 'kpiCashSub', 'kpiCredit', 'kpiCreditSub', 'kpiCount', 'kpiCountSub', 'portfolioSparkline',
+            'portfolioPlatformPills', 'portfolioPresetPills', 'activePresetHint', 'portfolioBasisSelect',
+            'portfolioCondFilter', 'portfolioSearchInput', 'portfolioSortSelect', 'portfolioSortDirBtn',
+            'portfolioSpreadOnlyCheck', 'portfolioManualAddBtn', 'refreshAllPricesBtn', 'portfolioList',
+            'exportCsvBtn', 'exportJsonBtn', 'importJsonBtn', 'importJsonInput',
+            'conditionLabContainer',
+            'benchmarksCard', 'benchmarksContent', 'reloadBenchmarksBtn', 'settingsEngineModeBadge',
+            'settingsIndexCount', 'settingsModelState', 'settingsFxRate', 'preloadModelBtn', 'preloadStatusText',
+            'settingsUseOcrCheck', 'settingsPlatformCheckboxes', 'conditionMultipliersEditor', 'resetMultipliersBtn',
+            'presetsEditor', 'resetPresetsBtn', 'justTcgKeyInput', 'toggleJustTcgVisBtn', 'saveJustTcgKeyBtn',
+            'clearJustTcgKeyBtn', 'geminiKeyInput', 'toggleGeminiVisBtn', 'saveGeminiKeyBtn', 'clearGeminiKeyBtn',
+            'clearPriceCacheBtn', 'clearSnapshotsBtn', 'resetAllDataBtn',
+            'searchModal', 'searchModalTitle', 'searchModalSub', 'closeSearchModalBtn', 'catalogSearchInput',
+            'catalogSearchMeta', 'catalogSearchResults', 'directIdLookupBtn',
+          ];
+          const missingIds = requiredIds.filter(id => !document.getElementById(id));
+          const hdInput = document.getElementById('nativeHdCameraInput');
+          return {
+            missingIds,
+            nativeHdCaptureEnv: Boolean(hdInput && hdInput.getAttribute('capture') === 'environment'),
+          };
+        }"""
+    )
+    assert not dom_audit["missingIds"], f"Missing required DOM IDs ({label}): {dom_audit['missingIds']}"
+    assert dom_audit["nativeHdCaptureEnv"] is True, "Expected #nativeHdCameraInput to have capture='environment'"
+    report["domContract"] = dom_audit
+
     page.screenshot(path=str(SCREENSHOTS / f"pwa-{label}-scan.png"), full_page=False)
 
     # Upload real wild card photo (rw_edo_01.jpg -> ex1-95 Rainbow Energy)
@@ -692,7 +1028,9 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     )
     report["currencyClarity"] = cur_text
     assert "USD" in cur_text["kpiMarket"], f"Expected explicit USD in KPI market value, got {cur_text}"
-    assert "USD" in cur_text["badge"] or "USD" in cur_text["note"], f"Expected USD currency badge/note on Portfolio tab, got {cur_text}"
+    assert "USD" in cur_text["badge"] and "EUR" in cur_text["note"], (
+        f"Expected explicit USD badge and EUR reference note on Portfolio tab, got {cur_text}"
+    )
 
     preset_payouts = {}
     for preset_label in ["LGS Cash", "LGS Store Credit", "Online Net", "Tiered Wholesaler"]:
@@ -743,10 +1081,21 @@ def test_full_pwa_navigation_scan_portfolio_and_condition(
     _assert_no_horizontal_overflow(page, f"pwa-benchmarks-{label}")
     bench_text = page.locator("#benchmarksContent").inner_text()
     assert "90.7" in bench_text or "68/75" in bench_text, f"Expected Round 4 real_wild score in Benchmarks tab: {bench_text[:400]}"
-    assert "Round 1" in bench_text and ("Round 7" in bench_text or "Round 4" in bench_text), "Expected Round 1..7 progression"
-    assert "95.0" in bench_text or "95/100" in bench_text or "85.2" in bench_text, (
-        f"Expected V2 Round 7 metrics in Benchmarks tab: {bench_text[:500]}"
+    assert "Round 1" in bench_text and "Round 7" in bench_text and "Round 10" in bench_text, (
+        f"Expected Round 1..7..10 progression in Benchmarks tab: {bench_text[:800]}"
     )
+    assert "90.6%" in bench_text and "96.1%" in bench_text, (
+        f"Expected V3 Round 10 real_wild Top-1/Top-3 metrics in Benchmarks tab: {bench_text[:800]}"
+    )
+    assert "100.0%" in bench_text, (
+        f"Expected V3 Round 10 synthetic_stress Top-1 metric in Benchmarks tab: {bench_text[:800]}"
+    )
+    # Also verify live served benchmark-summary.json exposes V3 Round 10 webcam_blur_gauntlet 97/100 verbatim
+    bs_live = page.evaluate("async () => (await fetch('./data/benchmark-summary.json')).json()")
+    r10_live = next(r for r in bs_live["rounds"] if r["round"] == 10)
+    assert r10_live["v2"]["real_wild_all"]["top1"] == 232 and r10_live["v2"]["real_wild_all"]["total"] == 256
+    assert r10_live["v2"]["webcam_blur_gauntlet"]["top1"] == 97 and r10_live["v2"]["webcam_blur_gauntlet"]["total"] == 100
+    assert r10_live["synthetic_stress"]["top1"] == 50 and r10_live["synthetic_stress"]["total"] == 50
     page.locator("#benchmarksCard").evaluate("e => e.scrollIntoView({ block: 'start' })")
     page.wait_for_timeout(200)
     page.screenshot(path=str(SCREENSHOTS / f"pwa-{label}-benchmarks.png"), full_page=False)

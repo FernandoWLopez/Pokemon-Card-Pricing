@@ -453,3 +453,704 @@ export function enhanceStripForOcr(source, invert = false) {
   outCtx.putImageData(outImg, 0, 0);
   return outCanvas;
 }
+
+// Deterministic multi-frame sub-pixel burst stacking defaults (matches ml/enhance.py verbatim)
+export const BURST_FUSION_DEFAULTS = Object.freeze({
+  maxFrames: 4,
+  maxShiftPx: 10,
+  minNcc: 0.72,
+  maxOutW: 640,
+  maxOutLong: 980,
+  glareThresh: 242.0,
+  outlierMadMult: 2.5,
+  deconvAmount: 0.30,
+});
+
+function burstFrameScore(m) {
+  const sharp = Number(m?.sharpness) || 0;
+  const ten = Number(m?.tenengrad) || 0;
+  const glare = Number(m?.glareRatio) || 0;
+  return (sharp + 0.5 * ten) * Math.max(0.2, 1.0 - 2.0 * glare);
+}
+
+function rgbaRoiToLumaFloat64(rgba, w, rx0, ry0, rw, rh) {
+  const out = new Float64Array(rw * rh);
+  for (let y = 0; y < rh; y++) {
+    const srcRow = (ry0 + y) * w + rx0;
+    const dstRow = y * rw;
+    for (let x = 0; x < rw; x++) {
+      const p = (srcRow + x) << 2;
+      out[dstRow + x] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
+    }
+  }
+  return out;
+}
+
+function alignTranslationNcc(
+  refZm, refNorm, refZmC, refNormC, cw, ch, supLuma, w, px0, py0, patchW, patchH, maxShiftPx, searchPad
+) {
+  const nPix = patchW * patchH;
+  const nPixC = cw * ch;
+  const stride = 2 * searchPad + 1;
+  const cacheVal = new Float64Array(stride * stride);
+  const cacheHit = new Uint8Array(stride * stride);
+
+  const evalNccCoarse = (dxI, dyI) => {
+    let sumF = 0;
+    let sumF2 = 0;
+    let sumRF = 0;
+    const xBase = px0 + dxI;
+    const yBase = py0 + dyI;
+    for (let cy = 0; cy < ch; cy++) {
+      const rRow = cy * cw;
+      const fRow = (yBase + (cy << 1)) * w + xBase;
+      for (let cx = 0; cx < cw; cx++) {
+        const fv = supLuma[fRow + (cx << 1)];
+        sumF += fv;
+        sumF2 += fv * fv;
+        sumRF += refZmC[rRow + cx] * fv;
+      }
+    }
+    const varF = Math.max(0, sumF2 - (sumF * sumF) / nPixC);
+    const denom = refNormC * Math.sqrt(varF);
+    return denom > 1e-6 ? sumRF / denom : 0;
+  };
+
+  const evalNcc = (dxI, dyI) => {
+    const ci = (dyI + searchPad) * stride + (dxI + searchPad);
+    if (cacheHit[ci]) return cacheVal[ci];
+    let sumF = 0;
+    let sumF2 = 0;
+    let sumRF = 0;
+    const xBase = px0 + dxI;
+    const yBase = py0 + dyI;
+    for (let y = 0; y < patchH; y++) {
+      const rRow = y * patchW;
+      const fRow = (yBase + y) * w + xBase;
+      for (let x = 0; x < patchW; x++) {
+        const fv = supLuma[fRow + x];
+        sumF += fv;
+        sumF2 += fv * fv;
+        sumRF += refZm[rRow + x] * fv;
+      }
+    }
+    const varF = Math.max(0, sumF2 - (sumF * sumF) / nPix);
+    const denom = refNorm * Math.sqrt(varF);
+    const val = denom > 1e-6 ? sumRF / denom : 0;
+    cacheHit[ci] = 1;
+    cacheVal[ci] = val;
+    return val;
+  };
+
+  // 1. Coarse pass: [-maxShiftPx..+maxShiftPx] step 2 (stride-2 patch, 4x faster)
+  let bestDx = 0;
+  let bestDy = 0;
+  let bestC = -2.0;
+  for (let dyI = -maxShiftPx; dyI <= maxShiftPx; dyI += 2) {
+    for (let dxI = -maxShiftPx; dxI <= maxShiftPx; dxI += 2) {
+      const c = evalNccCoarse(dxI, dyI);
+      if (c > bestC) {
+        bestC = c;
+        bestDx = dxI;
+        bestDy = dyI;
+      }
+    }
+  }
+
+  // 2. Fine integer pass: +-2 px around coarse peak, step 1 (full stride-1 patch)
+  const cdx = bestDx;
+  const cdy = bestDy;
+  const yLo = Math.max(-searchPad, cdy - 2);
+  const yHi = Math.min(searchPad, cdy + 2);
+  const xLo = Math.max(-searchPad, cdx - 2);
+  const xHi = Math.min(searchPad, cdx + 2);
+  let bestNcc = -2.0;
+  for (let dyI = yLo; dyI <= yHi; dyI++) {
+    for (let dxI = xLo; dxI <= xHi; dxI++) {
+      const c = evalNcc(dxI, dyI);
+      if (c > bestNcc) {
+        bestNcc = c;
+        bestDx = dxI;
+        bestDy = dyI;
+      }
+    }
+  }
+
+  if (Math.abs(bestDx) > maxShiftPx || Math.abs(bestDy) > maxShiftPx) {
+    return { dx: bestDx, dy: bestDy, ncc: bestNcc, within: false };
+  }
+
+  // 3. Parabolic sub-pixel peak refinement to 0.25 px precision
+  let subX = 0;
+  if (Math.abs(bestDx) < searchPad) {
+    const cm = evalNcc(bestDx - 1, bestDy);
+    const c0 = bestNcc;
+    const cp = evalNcc(bestDx + 1, bestDy);
+    const denomX = cm - 2.0 * c0 + cp;
+    if (denomX < -1e-9) {
+      const rawSx = (0.5 * (cm - cp)) / denomX;
+      subX = Math.round(Math.max(-0.5, Math.min(0.5, rawSx)) * 4.0) / 4.0;
+    }
+  }
+
+  let subY = 0;
+  if (Math.abs(bestDy) < searchPad) {
+    const cm = evalNcc(bestDx, bestDy - 1);
+    const c0 = bestNcc;
+    const cp = evalNcc(bestDx, bestDy + 1);
+    const denomY = cm - 2.0 * c0 + cp;
+    if (denomY < -1e-9) {
+      const rawSy = (0.5 * (cm - cp)) / denomY;
+      subY = Math.round(Math.max(-0.5, Math.min(0.5, rawSy)) * 4.0) / 4.0;
+    }
+  }
+
+  const dx = bestDx + subX;
+  const dy = bestDy + subY;
+  const within = Math.abs(dx) <= maxShiftPx && Math.abs(dy) <= maxShiftPx;
+  return { dx, dy, ncc: bestNcc, within };
+}
+
+function estimateAlignedMadStride2(refRgba, supRgba, w, h, dx, dy) {
+  const maxX = w - 1;
+  const maxY = h - 1;
+  const hist = new Uint32Array(256);
+  let total = 0;
+
+  for (let y = 0; y < h; y += 2) {
+    const sy = y + dy;
+    if (sy < 0 || sy > maxY) continue;
+    const y0 = Math.floor(sy);
+    const y1 = y0 < maxY ? y0 + 1 : maxY;
+    const fy = sy - y0;
+    const iy = 1 - fy;
+    const row0 = y0 * w;
+    const row1 = y1 * w;
+    const refRow = y * w;
+
+    for (let x = 0; x < w; x += 2) {
+      const sx = x + dx;
+      if (sx < 0 || sx > maxX) continue;
+      const x0 = Math.floor(sx);
+      const x1 = x0 < maxX ? x0 + 1 : maxX;
+      const fx = sx - x0;
+      const ix = 1 - fx;
+
+      const w00 = ix * iy;
+      const w10 = fx * iy;
+      const w01 = ix * fy;
+      const w11 = fx * fy;
+
+      const p00 = (row0 + x0) * 4;
+      const p10 = (row0 + x1) * 4;
+      const p01 = (row1 + x0) * 4;
+      const p11 = (row1 + x1) * 4;
+
+      const sr = w00 * supRgba[p00] + w10 * supRgba[p10] + w01 * supRgba[p01] + w11 * supRgba[p11];
+      const sg = w00 * supRgba[p00 + 1] + w10 * supRgba[p10 + 1] + w01 * supRgba[p01 + 1] + w11 * supRgba[p11 + 1];
+      const sb = w00 * supRgba[p00 + 2] + w10 * supRgba[p10 + 2] + w01 * supRgba[p01 + 2] + w11 * supRgba[p11 + 2];
+
+      const rp = (refRow + x) * 4;
+      const diff = (Math.abs(sr - refRgba[rp]) + Math.abs(sg - refRgba[rp + 1]) + Math.abs(sb - refRgba[rp + 2])) / 3.0;
+      const bin = diff < 0 ? 0 : (diff > 255 ? 255 : Math.floor(diff));
+      hist[bin]++;
+      total++;
+    }
+  }
+
+  if (total <= 0) return 4.0;
+  const target = 0.5 * total;
+  let acc = 0;
+  for (let i = 0; i < 256; i++) {
+    acc += hist[i];
+    if (acc >= target) return i;
+  }
+  return 255;
+}
+
+/**
+ * Deterministic multi-frame sub-pixel burst stacking (ZERO AI hallucination).
+ * 100% dual-parity mirror of ml/enhance.py `fuse_burst_frames()`.
+ *
+ * @param {Array<HTMLCanvasElement|HTMLImageElement|ImageBitmap>} frames
+ * @param {Array<object|null>|null} [metricsList=null]
+ * @param {{
+ *   maxFrames?: number,
+ *   maxShiftPx?: number,
+ *   minNcc?: number,
+ *   maxOutW?: number,
+ *   maxOutLong?: number,
+ *   glareThresh?: number,
+ *   outlierMadMult?: number,
+ *   deconvAmount?: number
+ * }} [options={}]
+ * @returns {{
+ *   canvas: HTMLCanvasElement|null,
+ *   framesUsed: number,
+ *   framesRejected: number,
+ *   scaleFactor: number,
+ *   shifts: Array<{ frameIndex: number, dx: number, dy: number, ncc: number, weight: number, accepted: boolean, reason: string }>,
+ *   fallbackReason: string|null
+ * }}
+ */
+export function fuseBurstFrames(frames, metricsList = null, options = {}) {
+  if (metricsList && !Array.isArray(metricsList) && typeof metricsList === 'object') {
+    options = metricsList;
+    metricsList = null;
+  }
+  if (!Array.isArray(frames) || frames.length === 0) {
+    return {
+      canvas: null,
+      framesUsed: 0,
+      framesRejected: 0,
+      scaleFactor: 1.0,
+      shifts: [],
+      fallbackReason: 'empty_frames',
+    };
+  }
+
+  const maxFrames = Math.max(1, Math.round(options.maxFrames ?? BURST_FUSION_DEFAULTS.maxFrames));
+  const maxShiftPx = Math.max(1, Math.round(options.maxShiftPx ?? BURST_FUSION_DEFAULTS.maxShiftPx));
+  const minNcc = Number(options.minNcc ?? BURST_FUSION_DEFAULTS.minNcc);
+  const maxOutW = Math.max(32, Math.round(options.maxOutW ?? BURST_FUSION_DEFAULTS.maxOutW));
+  const maxOutLong = Math.max(32, Math.round(options.maxOutLong ?? BURST_FUSION_DEFAULTS.maxOutLong));
+  const glareThresh = Number(options.glareThresh ?? BURST_FUSION_DEFAULTS.glareThresh);
+  const outlierMadMult = Number(options.outlierMadMult ?? BURST_FUSION_DEFAULTS.outlierMadMult);
+  const deconvAmount = Number(options.deconvAmount ?? BURST_FUSION_DEFAULTS.deconvAmount);
+
+  const canvases = frames.map((f) => toSourceCanvas(f));
+  const w = canvases[0].width;
+  const h = canvases[0].height;
+
+  const validItems = [];
+  let dimRejected = 0;
+  for (let i = 0; i < canvases.length; i++) {
+    const c = canvases[i];
+    if (c.width !== w || c.height !== h) {
+      dimRejected++;
+      continue;
+    }
+    const mIn = Array.isArray(metricsList) && i < metricsList.length ? metricsList[i] : null;
+    const qMetrics =
+      mIn && typeof mIn === 'object' && typeof mIn.sharpness === 'number' && Number.isFinite(mIn.sharpness)
+        ? mIn
+        : measureImageQuality(c);
+    validItems.push({
+      frameIndex: i,
+      canvas: c,
+      metrics: qMetrics,
+      score: burstFrameScore(qMetrics),
+    });
+  }
+
+  if (validItems.length === 1) {
+    return {
+      canvas: validItems[0].canvas,
+      framesUsed: 1,
+      framesRejected: dimRejected,
+      scaleFactor: 1.0,
+      shifts: [{
+        frameIndex: validItems[0].frameIndex,
+        dx: 0,
+        dy: 0,
+        ncc: 1.0,
+        weight: 1.0,
+        accepted: true,
+        reason: 'reference',
+      }],
+      fallbackReason: 'single_frame',
+    };
+  }
+
+  // 1. Pick top K frames by quality score (descending, index tie-break)
+  validItems.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.frameIndex - b.frameIndex));
+  const selected = validItems.slice(0, Math.min(maxFrames, validItems.length));
+  const refItem = selected[0];
+  const refCanvas = refItem.canvas;
+  const refScore = Math.max(refItem.score, 1e-6);
+
+  const searchPad = maxShiftPx + 1;
+  const maxPatchW = w - 2 * searchPad;
+  const maxPatchH = h - 2 * searchPad;
+  if (maxPatchW < 16 || maxPatchH < 16) {
+    return {
+      canvas: refCanvas,
+      framesUsed: 1,
+      framesRejected: dimRejected,
+      scaleFactor: 1.0,
+      shifts: [{
+        frameIndex: refItem.frameIndex,
+        dx: 0,
+        dy: 0,
+        ncc: 1.0,
+        weight: 1.0,
+        accepted: true,
+        reason: 'reference',
+      }],
+      fallbackReason: 'image_too_small',
+    };
+  }
+
+  const patchSide = Math.min(128, Math.floor(Math.min(w, h) / 2));
+  const patchW = Math.max(16, Math.min(patchSide, maxPatchW));
+  const patchH = Math.max(16, Math.min(patchSide, maxPatchH));
+  const px0 = Math.floor((w - patchW) / 2);
+  const py0 = Math.floor((h - patchH) / 2);
+
+  const refRgba = refCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  const roiX0 = px0 - searchPad;
+  const roiY0 = py0 - searchPad;
+  const roiW = patchW + 2 * searchPad;
+  const roiH = patchH + 2 * searchPad;
+
+  const nPatch = patchW * patchH;
+  const refZm = new Float64Array(nPatch);
+  let refMean = 0;
+  for (let y = 0; y < patchH; y++) {
+    const srcRow = (py0 + y) * w + px0;
+    const dstRow = y * patchW;
+    for (let x = 0; x < patchW; x++) {
+      const p = (srcRow + x) << 2;
+      const v = 0.299 * refRgba[p] + 0.587 * refRgba[p + 1] + 0.114 * refRgba[p + 2];
+      refZm[dstRow + x] = v;
+      refMean += v;
+    }
+  }
+  refMean /= nPatch;
+  let refNormSq = 0;
+  for (let i = 0; i < nPatch; i++) {
+    const zm = refZm[i] - refMean;
+    refZm[i] = zm;
+    refNormSq += zm * zm;
+  }
+  const refNorm = Math.sqrt(refNormSq);
+
+  const cw = (patchW + 1) >> 1;
+  const ch = (patchH + 1) >> 1;
+  const nPatchC = cw * ch;
+  const refZmC = new Float64Array(nPatchC);
+  let refMeanC = 0;
+  for (let cy = 0; cy < ch; cy++) {
+    const srcRow = (py0 + (cy << 1)) * w + px0;
+    const dstRow = cy * cw;
+    for (let cx = 0; cx < cw; cx++) {
+      const p = (srcRow + (cx << 1)) << 2;
+      const v = 0.299 * refRgba[p] + 0.587 * refRgba[p + 1] + 0.114 * refRgba[p + 2];
+      refZmC[dstRow + cx] = v;
+      refMeanC += v;
+    }
+  }
+  refMeanC /= nPatchC;
+  let refNormCSq = 0;
+  for (let i = 0; i < nPatchC; i++) {
+    const zm = refZmC[i] - refMeanC;
+    refZmC[i] = zm;
+    refNormCSq += zm * zm;
+  }
+  const refNormC = Math.sqrt(refNormCSq);
+
+  if (refNorm < 1e-3 || refNormC < 1e-3) {
+    return {
+      canvas: refCanvas,
+      framesUsed: 1,
+      framesRejected: dimRejected + (selected.length - 1),
+      scaleFactor: 1.0,
+      shifts: [{
+        frameIndex: refItem.frameIndex,
+        dx: 0,
+        dy: 0,
+        ncc: 1.0,
+        weight: 1.0,
+        accepted: true,
+        reason: 'reference',
+      }],
+      fallbackReason: 'low_texture_reference',
+    };
+  }
+
+  // 2. Align each supporting frame against the sharpest reference
+  const shifts = [{
+    frameIndex: refItem.frameIndex,
+    dx: 0,
+    dy: 0,
+    ncc: 1.0,
+    weight: 1.0,
+    accepted: true,
+    reason: 'reference',
+  }];
+  const acceptedSup = [];
+  let framesRejected = dimRejected;
+
+  for (let k = 1; k < selected.length; k++) {
+    const item = selected[k];
+    const supRgba = item.canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+    const supRoiLuma = rgbaRoiToLumaFloat64(supRgba, w, roiX0, roiY0, roiW, roiH);
+    const { dx, dy, ncc, within } = alignTranslationNcc(
+      refZm, refNorm, refZmC, refNormC, cw, ch, supRoiLuma, roiW, searchPad, searchPad, patchW, patchH, maxShiftPx, searchPad
+    );
+
+    if (!within) {
+      framesRejected++;
+      shifts.push({
+        frameIndex: item.frameIndex,
+        dx: Math.round(dx * 1000) / 1000,
+        dy: Math.round(dy * 1000) / 1000,
+        ncc: Math.round(ncc * 10000) / 10000,
+        weight: 0,
+        accepted: false,
+        reason: 'shift_exceeds_max',
+      });
+      continue;
+    }
+    if (ncc < minNcc) {
+      framesRejected++;
+      shifts.push({
+        frameIndex: item.frameIndex,
+        dx: Math.round(dx * 1000) / 1000,
+        dy: Math.round(dy * 1000) / 1000,
+        ncc: Math.round(ncc * 10000) / 10000,
+        weight: 0,
+        accepted: false,
+        reason: 'low_correlation',
+      });
+      continue;
+    }
+
+    const wFrame = Math.max(0.35, Math.min(1.0, item.score / refScore));
+    acceptedSup.push({ rgba: supRgba, dx, dy, wFrame });
+    shifts.push({
+      frameIndex: item.frameIndex,
+      dx: Math.round(dx * 1000) / 1000,
+      dy: Math.round(dy * 1000) / 1000,
+      ncc: Math.round(ncc * 10000) / 10000,
+      weight: Math.round(wFrame * 10000) / 10000,
+      accepted: true,
+      reason: 'aligned',
+    });
+  }
+
+  if (acceptedSup.length === 0) {
+    return {
+      canvas: refCanvas,
+      framesUsed: 1,
+      framesRejected,
+      scaleFactor: 1.0,
+      shifts,
+      fallbackReason: 'no_aligned_supporting_frames',
+    };
+  }
+
+  // 3. Bilinearly warp & accumulate onto 2x super-resolution grid with glare/outlier rejection
+  const scale = Math.min(2.0, maxOutW / w, maxOutLong / Math.max(w, h));
+  const outW = Math.max(1, Math.round(w * scale));
+  const outH = Math.max(1, Math.round(h * scale));
+  const scaleFactor = Math.round((outW / w) * 10000) / 10000;
+  const outN = outW * outH;
+
+  const sxRef1D = new Float32Array(outW);
+  const syRef1D = new Float32Array(outH);
+  const stepX = w / outW;
+  const stepY = h / outH;
+  for (let ox = 0; ox < outW; ox++) sxRef1D[ox] = (ox + 0.5) * stepX - 0.5;
+  for (let oy = 0; oy < outH; oy++) syRef1D[oy] = (oy + 0.5) * stepY - 0.5;
+
+  const refUpR = new Float32Array(outN);
+  const refUpG = new Float32Array(outN);
+  const refUpB = new Float32Array(outN);
+  const refIsGlare = new Uint8Array(outN);
+  const accR = new Float32Array(outN);
+  const accG = new Float32Array(outN);
+  const accB = new Float32Array(outN);
+  const accW = new Float32Array(outN);
+
+  const maxX = w - 1;
+  const maxY = h - 1;
+  const glareSpan = Math.max(1.0, 255.0 - glareThresh);
+
+  // Precompute 1D horizontal interpolation tables for the reference warp
+  const rx0 = new Int32Array(outW);
+  const rx1 = new Int32Array(outW);
+  const rfx = new Float32Array(outW);
+  const rix = new Float32Array(outW);
+  for (let ox = 0; ox < outW; ox++) {
+    const sx = Math.max(0, Math.min(maxX, sxRef1D[ox]));
+    const x0 = sx | 0;
+    rx0[ox] = x0;
+    rx1[ox] = x0 < maxX ? x0 + 1 : maxX;
+    const fx = sx - x0;
+    rfx[ox] = fx;
+    rix[ox] = 1 - fx;
+  }
+
+  for (let oy = 0; oy < outH; oy++) {
+    const sy = Math.max(0, Math.min(maxY, syRef1D[oy]));
+    const y0 = sy | 0;
+    const y1 = y0 < maxY ? y0 + 1 : maxY;
+    const fy = sy - y0;
+    const iy = 1 - fy;
+    const row0 = y0 * w;
+    const row1 = y1 * w;
+    const outRow = oy * outW;
+
+    for (let ox = 0; ox < outW; ox++) {
+      const x0 = rx0[ox];
+      const x1 = rx1[ox];
+      const fx = rfx[ox];
+      const ix = rix[ox];
+
+      const w00 = ix * iy;
+      const w10 = fx * iy;
+      const w01 = ix * fy;
+      const w11 = fx * fy;
+
+      const p00 = (row0 + x0) << 2;
+      const p10 = (row0 + x1) << 2;
+      const p01 = (row1 + x0) << 2;
+      const p11 = (row1 + x1) << 2;
+
+      const r0 = w00 * refRgba[p00] + w10 * refRgba[p10] + w01 * refRgba[p01] + w11 * refRgba[p11];
+      const g0 = w00 * refRgba[p00 + 1] + w10 * refRgba[p10 + 1] + w01 * refRgba[p01 + 1] + w11 * refRgba[p11 + 1];
+      const b0 = w00 * refRgba[p00 + 2] + w10 * refRgba[p10 + 2] + w01 * refRgba[p01 + 2] + w11 * refRgba[p11 + 2];
+
+      const oi = outRow + ox;
+      refUpR[oi] = r0;
+      refUpG[oi] = g0;
+      refUpB[oi] = b0;
+
+      const minCh = r0 < g0 ? (r0 < b0 ? r0 : b0) : (g0 < b0 ? g0 : b0);
+      let wGlare = 1.0;
+      if (minCh > glareThresh) {
+        refIsGlare[oi] = 1;
+        wGlare = Math.max(0.08, 1.0 - 0.92 * ((minCh - glareThresh) / glareSpan));
+      }
+      accR[oi] = r0 * wGlare;
+      accG[oi] = g0 * wGlare;
+      accB[oi] = b0 * wGlare;
+      accW[oi] = wGlare;
+    }
+  }
+
+  const sx0Arr = new Int32Array(outW);
+  const sx1Arr = new Int32Array(outW);
+  const sfxArr = new Float32Array(outW);
+  const sixArr = new Float32Array(outW);
+
+  for (const sup of acceptedSup) {
+    const { rgba: supRgba, dx, dy, wFrame } = sup;
+    const madVal = estimateAlignedMadStride2(refRgba, supRgba, w, h, dx, dy);
+    const thr = outlierMadMult * Math.max(4.0, madVal);
+
+    // Precompute valid X range and 1D horizontal interpolation tables for this frame
+    let oxStart = outW;
+    let oxEnd = -1;
+    for (let ox = 0; ox < outW; ox++) {
+      const sx = sxRef1D[ox] + dx;
+      if (sx >= 0 && sx <= maxX) {
+        if (ox < oxStart) oxStart = ox;
+        oxEnd = ox;
+        const x0 = sx | 0;
+        sx0Arr[ox] = x0;
+        sx1Arr[ox] = x0 < maxX ? x0 + 1 : maxX;
+        const fx = sx - x0;
+        sfxArr[ox] = fx;
+        sixArr[ox] = 1 - fx;
+      }
+    }
+    if (oxStart > oxEnd) continue;
+
+    for (let oy = 0; oy < outH; oy++) {
+      const sy = syRef1D[oy] + dy;
+      if (sy < 0 || sy > maxY) continue;
+      const y0 = sy | 0;
+      const y1 = y0 < maxY ? y0 + 1 : maxY;
+      const fy = sy - y0;
+      const iy = 1 - fy;
+      const row0 = y0 * w;
+      const row1 = y1 * w;
+      const outRow = oy * outW;
+
+      for (let ox = oxStart; ox <= oxEnd; ox++) {
+        const x0 = sx0Arr[ox];
+        const x1 = sx1Arr[ox];
+        const fx = sfxArr[ox];
+        const ix = sixArr[ox];
+
+        const w00 = ix * iy;
+        const w10 = fx * iy;
+        const w01 = ix * fy;
+        const w11 = fx * fy;
+
+        const p00 = (row0 + x0) << 2;
+        const p10 = (row0 + x1) << 2;
+        const p01 = (row1 + x0) << 2;
+        const p11 = (row1 + x1) << 2;
+
+        const sr = w00 * supRgba[p00] + w10 * supRgba[p10] + w01 * supRgba[p01] + w11 * supRgba[p11];
+        const sg = w00 * supRgba[p00 + 1] + w10 * supRgba[p10 + 1] + w01 * supRgba[p01 + 1] + w11 * supRgba[p11 + 1];
+        const sb = w00 * supRgba[p00 + 2] + w10 * supRgba[p10 + 2] + w01 * supRgba[p01 + 2] + w11 * supRgba[p11 + 2];
+
+        const oi = outRow + ox;
+        const minCh = sr < sg ? (sr < sb ? sr : sb) : (sg < sb ? sg : sb);
+        const supIsGlare = minCh > glareThresh;
+        const wGlare = supIsGlare
+          ? Math.max(0.08, 1.0 - 0.92 * ((minCh - glareThresh) / glareSpan))
+          : 1.0;
+
+        const diff = (Math.abs(sr - refUpR[oi]) + Math.abs(sg - refUpG[oi]) + Math.abs(sb - refUpB[oi])) * 0.3333333333333333;
+        let wOut = 1.0;
+        if (!(refIsGlare[oi] && !supIsGlare) && diff > thr) {
+          const ratio = thr / (diff > 1e-4 ? diff : 1e-4);
+          wOut = ratio * ratio;
+        }
+
+        const wTot = wFrame * wGlare * wOut;
+        accR[oi] += sr * wTot;
+        accG[oi] += sg * wTot;
+        accB[oi] += sb * wTot;
+        accW[oi] += wTot;
+      }
+    }
+  }
+
+  for (let i = 0; i < outN; i++) {
+    const invW = 1.0 / Math.max(accW[i], 1e-6);
+    accR[i] *= invW;
+    accG[i] *= invW;
+    accB[i] *= invW;
+  }
+
+  // 4. Gentle deterministic tent-filter deconvolution finish (only when upscaled with >=2 frames)
+  if (deconvAmount > 0 && scaleFactor > 1.05) {
+    const rBlur = boxBlur3Float(accR, outW, outH);
+    const gBlur = boxBlur3Float(accG, outW, outH);
+    const bBlur = boxBlur3Float(accB, outW, outH);
+    for (let i = 0; i < outN; i++) {
+      accR[i] += deconvAmount * (accR[i] - rBlur[i]);
+      accG[i] += deconvAmount * (accG[i] - gBlur[i]);
+      accB[i] += deconvAmount * (accB[i] - bBlur[i]);
+    }
+  }
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outW;
+  outCanvas.height = outH;
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+  const outImg = outCtx.createImageData(outW, outH);
+  const od = outImg.data;
+  for (let i = 0, p = 0; i < outN; i++, p += 4) {
+    od[p] = Math.max(0, Math.min(255, Math.round(accR[i])));
+    od[p + 1] = Math.max(0, Math.min(255, Math.round(accG[i])));
+    od[p + 2] = Math.max(0, Math.min(255, Math.round(accB[i])));
+    od[p + 3] = 255;
+  }
+  outCtx.putImageData(outImg, 0, 0);
+
+  return {
+    canvas: outCanvas,
+    framesUsed: 1 + acceptedSup.length,
+    framesRejected,
+    scaleFactor,
+    shifts,
+    fallbackReason: null,
+  };
+}

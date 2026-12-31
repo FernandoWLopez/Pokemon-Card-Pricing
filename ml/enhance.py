@@ -325,3 +325,479 @@ def enhance_strip_for_ocr(pil_strip: Any, invert: bool = False) -> Image.Image:
 
     out_u8 = np.clip(np.rint(sharpened), 0, 255).astype(np.uint8)
     return Image.fromarray(out_u8, mode="L")
+
+
+# Deterministic multi-frame sub-pixel burst stacking defaults (shared verbatim with docs/js/image-enhance.js)
+BURST_FUSION_DEFAULTS: dict[str, float] = {
+    "maxFrames": 4,
+    "maxShiftPx": 10,
+    "minNcc": 0.72,
+    "maxOutW": 640,
+    "maxOutLong": 980,
+    "glareThresh": 242.0,
+    "outlierMadMult": 2.5,
+    "deconvAmount": 0.30,
+}
+
+
+def _bilinear_sample_rgb_separable(
+    arr_f32: np.ndarray, sx_1d: np.ndarray, sy_1d: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Separable bilinear sampling of (H, W, 3) float32 image at 1D coordinate grids (sx_1d, sy_1d).
+
+    Algebraically identical to 2D bilinear sampling, but 5-10x faster in NumPy.
+    Returns (sampled_rgb (out_h, out_w, 3), valid_mask (out_h, out_w)).
+    """
+    h, w, _ = arr_f32.shape
+    max_x = float(w - 1)
+    max_y = float(h - 1)
+    vx = (sx_1d >= 0.0) & (sx_1d <= max_x)
+    vy = (sy_1d >= 0.0) & (sy_1d <= max_y)
+    valid = vy[:, None] & vx[None, :]
+
+    xc = np.clip(sx_1d, 0.0, max_x)
+    yc = np.clip(sy_1d, 0.0, max_y)
+    x0 = np.floor(xc).astype(np.int32)
+    y0 = np.floor(yc).astype(np.int32)
+    x1 = np.minimum(x0 + 1, w - 1)
+    y1 = np.minimum(y0 + 1, h - 1)
+    fx = (xc - x0).astype(np.float32)[None, :, None]
+    fy = (yc - y0).astype(np.float32)[:, None, None]
+
+    horiz = (1.0 - fx) * arr_f32[:, x0, :] + fx * arr_f32[:, x1, :]
+    out = (1.0 - fy) * horiz[y0, :, :] + fy * horiz[y1, :, :]
+    return out, valid
+
+
+def _align_translation_ncc(
+    ref_zm: np.ndarray,
+    ref_norm: float,
+    ref_zm_c: np.ndarray,
+    ref_norm_c: float,
+    sup_luma: np.ndarray,
+    px0: int,
+    py0: int,
+    patch_w: int,
+    patch_h: int,
+    max_shift_px: int,
+    search_pad: int,
+) -> tuple[float, float, float, bool]:
+    """Coarse-to-fine NCC translation alignment with parabolic 0.25px sub-pixel refinement.
+
+    Coarse pass (+-max_shift_px, step 2) uses stride-2 patch sampling (4x faster);
+    fine pass (+-2 px, step 1) and parabolic 0.25px refinement use full stride-1 patch.
+    Returns (dx, dy, best_ncc, within_max_shift).
+    Sign convention: sup(x + dx, y + dy) matches ref(x, y).
+    """
+    n_pix = float(patch_w * patch_h)
+    n_pix_c = float(ref_zm_c.size)
+    cache: dict[tuple[int, int], float] = {}
+
+    def eval_ncc_coarse(dx_i: int, dy_i: int) -> float:
+        y_start = py0 + dy_i
+        x_start = px0 + dx_i
+        patch = sup_luma[y_start : y_start + patch_h : 2, x_start : x_start + patch_w : 2]
+        sum_f = float(patch.sum(dtype=np.float64))
+        sum_f2 = float(np.einsum("ij,ij->", patch, patch))
+        sum_rf = float(np.einsum("ij,ij->", ref_zm_c, patch))
+        var_f = max(0.0, sum_f2 - (sum_f * sum_f) / n_pix_c)
+        denom = ref_norm_c * math.sqrt(var_f)
+        return (sum_rf / denom) if denom > 1e-6 else 0.0
+
+    def eval_ncc(dx_i: int, dy_i: int) -> float:
+        key = (dx_i, dy_i)
+        if key in cache:
+            return cache[key]
+        y_start = py0 + dy_i
+        x_start = px0 + dx_i
+        patch = sup_luma[y_start : y_start + patch_h, x_start : x_start + patch_w]
+        sum_f = float(patch.sum(dtype=np.float64))
+        sum_f2 = float(np.einsum("ij,ij->", patch, patch))
+        sum_rf = float(np.einsum("ij,ij->", ref_zm, patch))
+        var_f = max(0.0, sum_f2 - (sum_f * sum_f) / n_pix)
+        denom = ref_norm * math.sqrt(var_f)
+        val = (sum_rf / denom) if denom > 1e-6 else 0.0
+        cache[key] = val
+        return val
+
+    # 1. Coarse pass: [-max_shift_px..+max_shift_px] step 2 (stride-2 patch)
+    best_dx = 0
+    best_dy = 0
+    best_c = -2.0
+    for dy_i in range(-max_shift_px, max_shift_px + 1, 2):
+        for dx_i in range(-max_shift_px, max_shift_px + 1, 2):
+            c = eval_ncc_coarse(dx_i, dy_i)
+            if c > best_c:
+                best_c = c
+                best_dx = dx_i
+                best_dy = dy_i
+
+    # 2. Fine integer pass: +-2 px around coarse peak, step 1 (full stride-1 patch)
+    cdx, cdy = best_dx, best_dy
+    best_ncc = -2.0
+    for dy_i in range(max(-search_pad, cdy - 2), min(search_pad, cdy + 2) + 1):
+        for dx_i in range(max(-search_pad, cdx - 2), min(search_pad, cdx + 2) + 1):
+            c = eval_ncc(dx_i, dy_i)
+            if c > best_ncc:
+                best_ncc = c
+                best_dx = dx_i
+                best_dy = dy_i
+
+    if abs(best_dx) > max_shift_px or abs(best_dy) > max_shift_px:
+        return float(best_dx), float(best_dy), float(best_ncc), False
+
+    # 3. Parabolic sub-pixel peak refinement to 0.25 px precision
+    sub_x = 0.0
+    if abs(best_dx) < search_pad:
+        cm = eval_ncc(best_dx - 1, best_dy)
+        c0 = best_ncc
+        cp = eval_ncc(best_dx + 1, best_dy)
+        denom_x = cm - 2.0 * c0 + cp
+        if denom_x < -1e-9:
+            raw_sx = 0.5 * (cm - cp) / denom_x
+            sub_x = round(max(-0.5, min(0.5, raw_sx)) * 4.0) / 4.0
+
+    sub_y = 0.0
+    if abs(best_dy) < search_pad:
+        cm = eval_ncc(best_dx, best_dy - 1)
+        c0 = best_ncc
+        cp = eval_ncc(best_dx, best_dy + 1)
+        denom_y = cm - 2.0 * c0 + cp
+        if denom_y < -1e-9:
+            raw_sy = 0.5 * (cm - cp) / denom_y
+            sub_y = round(max(-0.5, min(0.5, raw_sy)) * 4.0) / 4.0
+
+    dx = float(best_dx + sub_x)
+    dy = float(best_dy + sub_y)
+    within = abs(dx) <= float(max_shift_px) and abs(dy) <= float(max_shift_px)
+    return dx, dy, float(best_ncc), within
+
+
+def _burst_frame_score(m: dict[str, Any]) -> float:
+    sharp = float(m.get("sharpness", 0.0) or 0.0)
+    ten = float(m.get("tenengrad", 0.0) or 0.0)
+    glare = float(m.get("glareRatio", 0.0) or 0.0)
+    return (sharp + 0.5 * ten) * max(0.2, 1.0 - 2.0 * glare)
+
+
+def fuse_burst_frames(
+    frames: list[Any],
+    metrics_list: list[dict[str, Any] | None] | None = None,
+    *,
+    max_frames: int = 4,
+    max_shift_px: int = 10,
+    min_ncc: float = 0.72,
+    max_out_w: int = 640,
+    max_out_long: int = 980,
+    glare_thresh: float = 242.0,
+    outlier_mad_mult: float = 2.5,
+    deconv_amount: float = 0.30,
+) -> dict[str, Any]:
+    """Deterministic multi-frame sub-pixel burst stacking (ZERO AI hallucination).
+
+    100% dual-parity mirror of `fuseBurstFrames` in docs/js/image-enhance.js:
+      1. Ranks burst frames by `(sharpness + 0.5 * tenengrad) * max(0.2, 1 - 2 * glareRatio)`
+         and picks the top `K = min(max_frames, len(frames))` frames (#0 = sharpest reference).
+      2. Aligns each supporting frame `(dx, dy)` via coarse-to-fine NCC on a centered
+         `min(128, min(W,H)//2)` luminance patch (`+-max_shift_px` step 2 -> `+-2` step 1 ->
+         parabolic `0.25 px` sub-pixel peak). Rejects shifts `> max_shift_px` or `NCC < min_ncc`.
+      3. Bilinearly warps & accumulates accepted frames onto a 2x super-resolution grid
+         (capped at `max_out_w` width / `max_out_long` long side) weighted by
+         `frameSharpnessWeight * perPixelGlareWeight * outlierRejectionWeight`.
+      4. Falls back cleanly to the single sharpest reference frame if < 2 frames align.
+
+    Returns:
+        {
+            "canvas": PIL.Image | None,
+            "image": PIL.Image | None,
+            "framesUsed": int,
+            "framesRejected": int,
+            "scaleFactor": float,
+            "shifts": list[dict],
+            "fallbackReason": str | None,
+        }
+    """
+    if not frames:
+        return {
+            "canvas": None,
+            "image": None,
+            "framesUsed": 0,
+            "framesRejected": 0,
+            "scaleFactor": 1.0,
+            "shifts": [],
+            "fallbackReason": "empty_frames",
+        }
+
+    pil_frames = [_to_rgb_pil(f) for f in frames]
+    w, h = pil_frames[0].size
+
+    valid_items: list[dict[str, Any]] = []
+    dim_rejected = 0
+    for idx, img in enumerate(pil_frames):
+        if img.size != (w, h):
+            dim_rejected += 1
+            continue
+        m_in = metrics_list[idx] if (metrics_list is not None and idx < len(metrics_list)) else None
+        if isinstance(m_in, dict) and isinstance(m_in.get("sharpness"), (int, float)):
+            q_metrics = m_in
+        else:
+            q_metrics = measure_image_quality(img)
+        valid_items.append(
+            {
+                "frameIndex": idx,
+                "img": img,
+                "metrics": q_metrics,
+                "score": _burst_frame_score(q_metrics),
+            }
+        )
+
+    if len(valid_items) == 1:
+        ref_img = valid_items[0]["img"]
+        return {
+            "canvas": ref_img,
+            "image": ref_img,
+            "framesUsed": 1,
+            "framesRejected": dim_rejected,
+            "scaleFactor": 1.0,
+            "shifts": [
+                {
+                    "frameIndex": valid_items[0]["frameIndex"],
+                    "dx": 0.0,
+                    "dy": 0.0,
+                    "ncc": 1.0,
+                    "weight": 1.0,
+                    "accepted": True,
+                    "reason": "reference",
+                }
+            ],
+            "fallbackReason": "single_frame",
+        }
+
+    # 1. Pick top K frames by quality score (descending, deterministic index tie-break)
+    valid_items.sort(key=lambda it: (-it["score"], it["frameIndex"]))
+    k_lim = max(1, min(int(max_frames), len(valid_items)))
+    selected = valid_items[:k_lim]
+    ref_item = selected[0]
+    ref_img = ref_item["img"]
+    ref_score = max(float(ref_item["score"]), 1e-6)
+
+    search_pad = int(max_shift_px) + 1
+    max_patch_w = w - 2 * search_pad
+    max_patch_h = h - 2 * search_pad
+    if max_patch_w < 16 or max_patch_h < 16:
+        return {
+            "canvas": ref_img,
+            "image": ref_img,
+            "framesUsed": 1,
+            "framesRejected": dim_rejected,
+            "scaleFactor": 1.0,
+            "shifts": [
+                {
+                    "frameIndex": ref_item["frameIndex"],
+                    "dx": 0.0,
+                    "dy": 0.0,
+                    "ncc": 1.0,
+                    "weight": 1.0,
+                    "accepted": True,
+                    "reason": "reference",
+                }
+            ],
+            "fallbackReason": "image_too_small",
+        }
+
+    patch_side = min(128, min(w, h) // 2)
+    patch_w = max(16, min(patch_side, max_patch_w))
+    patch_h = max(16, min(patch_side, max_patch_h))
+    px0 = (w - patch_w) // 2
+    py0 = (h - patch_h) // 2
+
+    ref_rgb = np.asarray(ref_img, dtype=np.float32)
+    ref_luma = (0.299 * ref_rgb[:, :, 0] + 0.587 * ref_rgb[:, :, 1] + 0.114 * ref_rgb[:, :, 2]).astype(np.float64)
+    ref_patch = ref_luma[py0 : py0 + patch_h, px0 : px0 + patch_w]
+    ref_zm = ref_patch - float(ref_patch.mean())
+    ref_norm = math.sqrt(float(np.einsum("ij,ij->", ref_zm, ref_zm)))
+    ref_patch_c = ref_patch[::2, ::2]
+    ref_zm_c = ref_patch_c - float(ref_patch_c.mean())
+    ref_norm_c = math.sqrt(float(np.einsum("ij,ij->", ref_zm_c, ref_zm_c)))
+
+    if ref_norm < 1e-3 or ref_norm_c < 1e-3:
+        return {
+            "canvas": ref_img,
+            "image": ref_img,
+            "framesUsed": 1,
+            "framesRejected": dim_rejected + (len(selected) - 1),
+            "scaleFactor": 1.0,
+            "shifts": [
+                {
+                    "frameIndex": ref_item["frameIndex"],
+                    "dx": 0.0,
+                    "dy": 0.0,
+                    "ncc": 1.0,
+                    "weight": 1.0,
+                    "accepted": True,
+                    "reason": "reference",
+                }
+            ],
+            "fallbackReason": "low_texture_reference",
+        }
+
+    # 2. Align each supporting frame against the sharpest reference
+    shifts: list[dict[str, Any]] = [
+        {
+            "frameIndex": ref_item["frameIndex"],
+            "dx": 0.0,
+            "dy": 0.0,
+            "ncc": 1.0,
+            "weight": 1.0,
+            "accepted": True,
+            "reason": "reference",
+        }
+    ]
+    accepted_sup: list[tuple[np.ndarray, float, float, float]] = []
+    frames_rejected = dim_rejected
+
+    for item in selected[1:]:
+        sup_rgb = np.asarray(item["img"], dtype=np.float32)
+        sup_luma = (0.299 * sup_rgb[:, :, 0] + 0.587 * sup_rgb[:, :, 1] + 0.114 * sup_rgb[:, :, 2]).astype(np.float64)
+        dx, dy, ncc, within = _align_translation_ncc(
+            ref_zm, ref_norm, ref_zm_c, ref_norm_c, sup_luma, px0, py0, patch_w, patch_h, int(max_shift_px), search_pad
+        )
+        if not within:
+            frames_rejected += 1
+            shifts.append(
+                {
+                    "frameIndex": item["frameIndex"],
+                    "dx": round(dx, 3),
+                    "dy": round(dy, 3),
+                    "ncc": round(ncc, 4),
+                    "weight": 0.0,
+                    "accepted": False,
+                    "reason": "shift_exceeds_max",
+                }
+            )
+            continue
+        if ncc < float(min_ncc):
+            frames_rejected += 1
+            shifts.append(
+                {
+                    "frameIndex": item["frameIndex"],
+                    "dx": round(dx, 3),
+                    "dy": round(dy, 3),
+                    "ncc": round(ncc, 4),
+                    "weight": 0.0,
+                    "accepted": False,
+                    "reason": "low_correlation",
+                }
+            )
+            continue
+
+        w_frame = max(0.35, min(1.0, float(item["score"]) / ref_score))
+        accepted_sup.append((sup_rgb, dx, dy, w_frame))
+        shifts.append(
+            {
+                "frameIndex": item["frameIndex"],
+                "dx": round(dx, 3),
+                "dy": round(dy, 3),
+                "ncc": round(ncc, 4),
+                "weight": round(w_frame, 4),
+                "accepted": True,
+                "reason": "aligned",
+            }
+        )
+
+    if not accepted_sup:
+        return {
+            "canvas": ref_img,
+            "image": ref_img,
+            "framesUsed": 1,
+            "framesRejected": frames_rejected,
+            "scaleFactor": 1.0,
+            "shifts": shifts,
+            "fallbackReason": "no_aligned_supporting_frames",
+        }
+
+    # 3. Bilinearly warp & accumulate onto 2x super-resolution grid with glare/outlier rejection
+    scale = min(2.0, float(max_out_w) / float(w), float(max_out_long) / float(max(w, h)))
+    out_w = max(1, int(round(w * scale)))
+    out_h = max(1, int(round(h * scale)))
+    scale_factor = round(out_w / float(w), 4)
+
+    ox = np.arange(out_w, dtype=np.float32)
+    oy = np.arange(out_h, dtype=np.float32)
+    sx_1d = (ox + 0.5) * (float(w) / float(out_w)) - 0.5
+    sy_1d = (oy + 0.5) * (float(h) / float(out_h)) - 0.5
+
+    ref_up, _ = _bilinear_sample_rgb_separable(ref_rgb, sx_1d, sy_1d)
+    ref_min_ch = ref_up.min(axis=2)
+    glare_span = max(1.0, 255.0 - float(glare_thresh))
+    w_glare_ref = np.where(
+        ref_min_ch <= glare_thresh,
+        1.0,
+        np.maximum(0.08, 1.0 - 0.92 * ((ref_min_ch - glare_thresh) / glare_span)),
+    ).astype(np.float32)
+    ref_is_glare = ref_min_ch > glare_thresh
+
+    acc_rgb = ref_up * w_glare_ref[..., None]
+    acc_w = w_glare_ref.copy()
+
+    # Stride-2 native sampling grid for fast, exact MAD estimation per supporting frame
+    nat_x = np.arange(0, w, 2, dtype=np.float32)
+    nat_y = np.arange(0, h, 2, dtype=np.float32)
+    ref_nat_sub = ref_rgb[0:h:2, 0:w:2]
+
+    for sup_rgb, dx, dy, w_frame in accepted_sup:
+        # Estimate median absolute difference on stride-2 native overlap (matches JS histogram median)
+        sup_nat, nat_valid = _bilinear_sample_rgb_separable(sup_rgb, nat_x + dx, nat_y + dy)
+        if np.any(nat_valid):
+            nat_diff = np.mean(np.abs(sup_nat - ref_nat_sub), axis=2)[nat_valid]
+            nat_diff_u8 = np.clip(np.floor(nat_diff), 0, 255).astype(np.uint8)
+            mad_val, _ = _hist_percentile_u8(nat_diff_u8, 50.0, 50.0)
+        else:
+            mad_val = 4.0
+        thr = float(outlier_mad_mult) * max(4.0, float(mad_val))
+
+        sup_up, valid = _bilinear_sample_rgb_separable(sup_rgb, sx_1d + dx, sy_1d + dy)
+        diff = np.mean(np.abs(sup_up - ref_up), axis=2)
+
+        sup_min_ch = sup_up.min(axis=2)
+        sup_is_glare = sup_min_ch > glare_thresh
+        w_glare = np.where(
+            sup_min_ch <= glare_thresh,
+            1.0,
+            np.maximum(0.08, 1.0 - 0.92 * ((sup_min_ch - glare_thresh) / glare_span)),
+        ).astype(np.float32)
+
+        # Smooth quadratic outlier rolloff (clean pixel rescues glare-clipped reference pixel!)
+        safe_diff = np.maximum(diff, 1e-4)
+        w_out = np.where(
+            (ref_is_glare & (~sup_is_glare)) | (diff <= thr),
+            1.0,
+            (thr / safe_diff) ** 2,
+        ).astype(np.float32)
+
+        w_tot = np.where(valid, float(w_frame) * w_glare * w_out, 0.0).astype(np.float32)
+        acc_rgb += sup_up * w_tot[..., None]
+        acc_w += w_tot
+
+    fused = acc_rgb / np.maximum(acc_w[..., None], 1e-6)
+
+    # 4. Gentle deterministic tent-filter deconvolution finish (only when upscaled with >=2 frames)
+    if float(deconv_amount) > 0.0 and scale_factor > 1.05:
+        amt = float(deconv_amount)
+        for c in range(3):
+            ch = fused[:, :, c]
+            blurred = _box_blur3_f32(ch)
+            fused[:, :, c] = ch + amt * (ch - blurred)
+
+    out_u8 = np.clip(np.rint(fused), 0, 255).astype(np.uint8)
+    out_pil = Image.fromarray(out_u8, mode="RGB")
+
+    return {
+        "canvas": out_pil,
+        "image": out_pil,
+        "framesUsed": 1 + len(accepted_sup),
+        "framesRejected": frames_rejected,
+        "scaleFactor": scale_factor,
+        "shifts": shifts,
+        "fallbackReason": None,
+    }

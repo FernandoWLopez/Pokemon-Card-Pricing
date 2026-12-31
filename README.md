@@ -1,52 +1,51 @@
-# PokéVault V2 — Free Mobile Pokémon Card Scanner & Portfolio PWA
+# PokéVault V3 — Free Mobile Pokémon Card Scanner & Portfolio PWA
 
-Zero-cost, zero-build Progressive Web App (PWA) for scanning ungraded English Pokémon cards on your phone (including blurry, low-res, and bad-webcam photos), verifying exact print/serial matches (e.g., `Zekrom-EX 51/99` vs `52/113` vs `BW38`), pricing with clear **USD / EUR** free live feeds, visually grading condition (`NM`–`DMG`), and estimating shop cash / store-credit payouts.
+Zero-cost, zero-build Progressive Web App (PWA) for scanning ungraded English Pokémon cards on your phone (including blurry, low-res, glared, angled, and bad-webcam photos), verifying exact print/serial matches (e.g., `Zekrom-EX 51/99` vs `52/113` vs `BW38`), pricing with clear **USD / EUR** free live feeds, visually grading condition (`NM`–`DMG`), and estimating shop cash / store-credit payouts.
 
 - **Live Mobile App (GitHub Pages):** https://fernandowlopez.github.io/Pokemon-Card-Pricing/
-- **No API costs, no `node_modules`, no server required** — runs directly in your phone browser via HTTPS. Add it to your Home Screen for a native-feeling scanner.
+- **Collaborating (Claude Opus + Gemini):** Read [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md), and [CONTRACTS.md](CONTRACTS.md) first!
+- **No API costs, no `node_modules`, no server required** — runs directly in your phone browser via HTTPS.
 
-## What's New in V2 (Huge Blur & Bad-Camera Breakthrough)
+## What's New in Heavyweight V3 (Round 10 Shipped — `v5.0.0`)
 
-1. **Multi-Domain 22,127-Card Index (`docs/data/`, `17.79 MB` total):**
-   - Sharp `CLS` embeddings (`5.38 MB`) + folded **Multi-Blur + PatchMean Prototype** (`5.38 MB`, zero extra browser inference passes) + **366-D Blur-Immune Z-Normalized Spatial Color Layout** (`4.82 MB`, bit-exact Python/JS box-averaging).
-   - **Zero-Leakage Contrastive Residual ML Adapter** (`adapter-weights.bin.gz`, `188.3 KB`): pure-NumPy rank-128 dual-head bottleneck adapter trained on 2,000 non-held-out physical cards (8,000 paired webcam/blur/glare/crop-shift views; **0 overlap** with all 394 held-out test IDs).
-2. **Blurry Quad Detector, Image Quality & Restoration (`ml/enhance.py` + `docs/js/image-enhance.js`):**
-   - Denoised Laplacian+Tenengrad sharpness scorer (`0/75` false blur flags on sharp real photos, `75/75` detection even under sensor noise).
-   - `160px` coarse-pyramid blur segmentation + **Green-Ring Trust Mode** (`20/20` zero-slice recovery on blurry 10%-padded ring shots).
-   - Gentle glare soft-knee clamping and dim-light percentile restoration (non-destructive on crisp cards).
-3. **8-Frame Lucky-Imaging Burst Camera & Zero-Garbage OCR (`docs/js/camera.js`, `docs/js/ocr-parser.js`):**
-   - Requests continuous autofocus / exposure / white balance when supported, snaps an 8-frame burst over ~500ms and picks the single sharpest frame, with live focus/blur coaching.
-   - Tesseract word-confidence gating (`>= 60`), `2%..98%` percentile stretch, and automatic OCR skip on blurry frames so gibberish can never hijack visual matching.
-   - Queues scans while `DINOv2` WASM loads (no silent `pHash-only` guesses), plus optional **free Gemini 2.5 Flash Vision Rescue** using your own `localStorage`-only Google AI Studio key.
-4. **Crystal-Clear USD / EUR Currency Transparency (`docs/js/pricing.js`, `docs/js/portfolio.js`):**
-   - Defaults to **100% pure US TCGplayer Market USD** (Cardmarket EUR→USD remains opt-in and fetched for buyout-spread alerts).
-   - Explicit **`$13.27 USD`** / **`€10.69 EUR`** formatting and per-card **Price Source & Currency Strip** (`TCGplayer Market (USD)` / `TCGCSV Fallback (USD)` / `EU ref`).
-   - Static daily-refreshed **TCGCSV fallback** (`1.15 MB`, `29,987` entries resolving promos like `bwp-BW38`) updated automatically via `.github/workflows/refresh-data.yml`.
-5. **Interactive Condition Lab (`NM`–`DMG`) & Portfolio Valuation Engine:**
-   - Custom Front & Back SVG defect specimen cards with **30 tappable hotspot pins**, **3× circular macro loupes**, side-by-side user photo comparator (`1×–4×` zoom + pan), 26-item checklist wizard, and comparison matrix.
-   - Editable `NM`–`DMG` multipliers and payout presets: **LGS Cash** (`60%`), **LGS Store Credit** (`75%`), **Online Net** (`87% - $1.25`), and **Tiered Wholesaler**.
+1. **Master Hardware Camera & Deterministic Sub-Pixel Burst Stacking (`docs/js/camera.js`, `docs/js/image-enhance.js`):**
+   - **4K → 1080p → fallback** stream cascade + hardware zoom slider hook (`#cameraZoomWrap`).
+   - Full-sensor **`ImageCapture.takePhoto()`** still capture (Android Chrome) + 1-tap **`HD Photo`** button (`capture="environment"` for full 12–48 MP native stills on iOS Safari & Android).
+   - Automatic **8-frame Lucky-Imaging burst → top-4 deterministic sub-pixel stacking** (`fuseBurstFrames`: `+2.19 dB` PSNR, `-71%` transient glare cancellation, zero digit hallucination, `115 ms` in Chrome).
+2. **Crisp `490×684` (`2×`) Previews, Quad Surgery & Orientation Rescue (`ml/quad_detector.py`, `docs/js/quad-detector.js`):**
+   - Perpendicular inner-box containment promotion, improved slab aspect/bevel handling, tight-scan precision, and selective `90°/270°` orientation rescue (keeping canonical `245×342` math intact while outputting sharp `490×684` Review Queue thumbnails & OCR strips).
+3. **CardCorpus-Inspired Glare-Masked Top-5 Verifier (`ml/verifier.py`, `docs/js/card-verifier.js`):**
+   - Adapted from `cardcorpus/pokemon-card-scanner`'s Apache 2.0 verifier spec (`sigma_d=2.5`, `tau=0.3`, `border=0.05`, `glare=0.96`, `art_box=[0.07,0.09,0.93,0.54]`) — **27/27 (100% #1)** across Zekrom/Charizard/Pikachu twin/reprint regimes, **+7** Round-7 real-wild Top-5 flips, **0/40** regressions, strict offline no-op, live Chromium parity `max_abs_diff = 1.0e-6`.
+4. **Full-Catalog Rank-256 Contrastive ML Adapter (`docs/data/adapter-weights.bin.gz`, `368.1 KB`):**
+   - Trained in pure NumPy on **10,000 eligible physical English cards × 6 realistic degraded views = 60,000 examples** (plus 500 disjoint unseen val cards), streamed in RAM with **0.0% overlap** against all **394** IDs in `benchmarks/held_out_ids.json`.
+   - Total `docs/data/` footprint: **`17.98 MB`** (`<= 19.5 MB`).
+5. **Sharpness-Gated Domain Weighting, Zero-Garbage OCR & Explicit USD/EUR Clarity:**
+   - Smooth crisp-to-blur domain ramp + anchor-relative discordant-branch Huber outlier damping (no single-branch holo/glare outlier knocks down `#1` DINOv2 matches).
+   - Pure US **TCGplayer Market USD** default (`$13.27 USD`), explicit `€XX.XX EUR` Cardmarket ref + buyout-spread warnings, static daily-refreshed **TCGCSV fallback** (`1.15 MB`, `29,987` entries resolving promos like `bwp-BW38`), and interactive **`NM`–`DMG` Condition Lab** (30 hotspot pins, 3× macro loupes, photo comparator, 26-item checklist wizard).
 
-## Official Benchmark Progression (V1 → V2 Rounds 5–7)
+## Official Benchmark Progression (V1 → V2 → Heavyweight V3)
 
-Strict bucket separation with raw unfiltered denominators. `real_wild_all` expanded from `75` (V1) to **`256` single + `9` multi-card (`307` labeled instances)** genuine camera photos; `webcam_blur_gauntlet` adds **100 brutal bad-camera torture cases** on strictly held-out cards (`394` unique IDs in `benchmarks/held_out_ids.json`, **0.0% overlap** with adapter training). See [benchmarks/METHODOLOGY.md](benchmarks/METHODOLOGY.md) and [AUDIT_REPORT_V2.md](AUDIT_REPORT_V2.md).
+Strict bucket separation with raw unfiltered denominators. `real_wild_all` contains **256 single + 9 multi-card (`307` labeled instances)** genuine camera photos; `webcam_blur_gauntlet` contains **100** held-out bad-camera torture cases (`394` unique IDs in `benchmarks/held_out_ids.json`, **0.0% overlap** with training). Full history preserved in `docs/data/benchmark-summary.json`; see [benchmarks/METHODOLOGY.md](benchmarks/METHODOLOGY.md) and [AUDIT_REPORT_V3.md](AUDIT_REPORT_V3.md).
 
-| Bucket / Sub-Bucket | V1 Baseline (R4) | V2 R5 (Multi-Domain) | V2 R6 (+ ML Adapter) | **V2 R7 (Shipped — v4.1.0)** |
+| Bucket / Metric | V1 (R4) | V2 (R7) | V3 R9 (V3 Adapter) | **V3 R10 (Shipped — v5.0.0)** |
 | :--- | :---: | :---: | :---: | :---: |
-| **`webcam_blur_gauntlet` (`N=100`)** | **64/100 (64.0%)** | 88/100 (88.0%) | 94/100 (94.0%) | **95/100 (95.0%)** *(Top-3: 96.0%)* |
-| `  webcam_320p` (`N=25`) | 16/25 (64.0%) | 23/25 (92.0%) | 24/25 (96.0%) | **24/25 (96.0%)** |
-| `  defocus_r4` (`N=20`) | 11/20 (55.0%) | 19/20 (95.0%) | 20/20 (100.0%) | **20/20 (100.0%)** |
+| **`real_wild_all` Top-1 (`N=256`)** | *(V1 N=75: 90.7%)* | 218/256 (85.2%) | 230/256 (89.8%) | **232/256 (90.6%)** *(Top-3: **96.1%**, Top-5: **96.9%**)* |
+| `  real_wild_blurry_hard` (`N=175`) | — | 149/175 (85.1%) | 158/175 (90.3%) | **161/175 (92.0%)** |
+| `  real_wild_sharp` (`N=81`) | — | 69/81 (85.2%) | 72/81 (88.9%) | **71/81 (87.6%)** |
+| **`webcam_blur_gauntlet` Top-1 (`N=100`)** | 64/100 (64.0%) | 95/100 (95.0%) | 97/100 (97.0%) | **97/100 (97.0%)** |
+| `  webcam_320p` (`N=25`) | 16/25 (64.0%) | 24/25 (96.0%) | 25/25 (100.0%) | **25/25 (100.0%)** |
+| `  defocus_r4` (`N=20`) | 11/20 (55.0%) | 20/20 (100.0%) | 20/20 (100.0%) | **20/20 (100.0%)** |
 | `  defocus_r6` (`N=15`) | 8/15 (53.3%) | 15/15 (100.0%) | 15/15 (100.0%) | **15/15 (100.0%)** |
-| `  motion_blur` (`N=15`) | 10/15 (66.7%) | 13/15 (86.7%) | 14/15 (93.3%) | **14/15 (93.3%)** *(Top-3: 100.0%)* |
-| `  bad_framing_glare` (`N=10`) | 5/10 (50.0%) | 4/10 (40.0%) | 6/10 (60.0%) | **7/10 (70.0%)** |
-| `  look_alike_blur` (`N=15`) | 14/15 (93.3%) | 14/15 (93.3%) | 15/15 (100.0%) | **15/15 (100.0%)** |
+| `  motion_blur` (`N=15`) | 10/15 (66.7%) | 14/15 (93.3%) | 14/15 (93.3%) | **14/15 (93.3%)** *(Top-3: **100%**)* |
+| `  bad_framing_glare` (`N=10`) | 5/10 (50.0%) | 7/10 (70.0%) | 8/10 (80.0%) | **8/10 (80.0%)** |
+| `  look_alike_blur` (`N=15`) | 14/15 (93.3%) | 15/15 (100.0%) | 15/15 (100.0%) | **15/15 (100.0%)** |
 | `  ring_aligned=True` (`N=21`) | 17/21 (81.0%) | 21/21 (100.0%) | 21/21 (100.0%) | **21/21 (100.0%)** |
-| `  ring_aligned=False` (`N=79`) | 47/79 (59.5%) | 67/79 (84.8%) | 73/79 (92.4%) | **74/79 (93.7%)** |
-| **`look_alike_traps` (`N=37`)** | 34/37 (91.9%) | 34/37 (91.9%) | 37/37 (100.0%) | **36/37 (97.3%)** *(Top-3: 100.0%)* |
-| **`multi_card` — `real_wild` (`51` cards)** | *(4 imgs: 14/21 = 66.7%)* | 43/51 (84.3%) | 43/51 (84.3%) | **46/51 (90.2%)** |
-| **`multi_card` — `synthetic` (`30` cards)** | 28/30 (93.3%) | 30/30 (100.0%) | 29/30 (96.7%) | **30/30 (100.0%)** |
-| **`real_wild_all` (`N=256`)** | *(V1 N=75: 68/75 = 90.7%)* | 219/256 (85.5%) | 218/256 (85.2%) | **218/256 (85.2%)** *(Top-3: 91.4%, Top-5: 93.0%)* |
+| **`look_alike_traps` Top-1 (`N=37`)** | 34/37 (91.9%) | 36/37 (97.3%) | 36/37 (97.3%) | **37/37 (100.0%)** *(WarnRecall: **89.2%**)* |
+| **`synthetic_stress` V1 (`N=50`)** | 48/50 (96.0%) | 49/50 (98.0%) | 49/50 (98.0%) | **50/50 (100.0%)** |
+| **`multi_card` — `real_wild` (`51` cards)** | *(4 imgs: 66.7%)* | 46/51 (90.2%) | 44/51 (86.3%) | **47/51 (92.2%)** |
+| **`multi_card` — `synthetic` (`30` cards)** | 28/30 (93.3%) | 30/30 (100.0%) | 30/30 (100.0%) | **30/30 (100.0%)** |
 
-*Note: Round 8 ablation was tested and reverted cleanly after dropping `multi_card real_wild` from 46/51 (90.2%) to 43/51 (84.3%). Full V1 Round 1–4 and V2 Round 5–7 history is preserved in `docs/data/benchmark-summary.json`.*
+*(For reference: the 647 MB 7-model PyTorch `cardcorpus/pokemon-card-scanner` reports **87.8%** on 139 phone photos and **87.1%** on 672 varied real-world photos.)*
 
 ## Local Development & Verification
 
@@ -58,22 +57,10 @@ python -m http.server -d docs 8000
 pip install -r requirements.txt
 python -m pytest tests/test_core.py tests/test_e2e_playwright.py -v
 
-# Re-fetch V1 + V2 wild photos, generate stress + webcam gauntlets & evaluate
-python benchmarks/fetch_wild_photos.py
-python benchmarks/fetch_wild_photos_v2.py
-python benchmarks/generate_stress_suite.py
-python benchmarks/generate_webcam_gauntlet.py
-python benchmarks/evaluate_v2.py --round 7 --bucket all
-
-# Refresh static TCGCSV fallback prices (Python stdlib only)
-python scripts/sync_fallback_prices.py
+# Run full V3 evaluation across all 4 held-out buckets
+python benchmarks/evaluate_v2.py --round 10 --bucket all
 ```
 
-## Repository Layout
+## Collaboration Rules (Claude Opus + Gemini)
 
-- `docs/` — GitHub Pages PWA (HTML, CSS, zero-build ES6 modules, `17.79 MB` multi-domain index + adapter + fallback prices)
-- `ml/` — Python indexer, spatial layout, image restoration, blurry quad detector, OCR parser, contrastive adapter trainer, `fusion_config.json` v4.1.0
-- `benchmarks/` — V1+V2 wild photo fetchers, synthetic stress & webcam/blur gauntlet generators, zero-leakage `held_out_ids.json`, Round 1–8 reports
-- `scripts/` — Zero-dependency TCGCSV fallback sync script
-- `tests/` — Pytest unit/contract tests and mobile/desktop Playwright E2E tests
-- `.github/workflows/` — Free CI (`ci.yml`) and daily TCGCSV fallback pricing refresh (`refresh-data.yml`)
+See [CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md): branch + PR only into protected `main` (`CI — Core Tests & Contract Checks` required), strict UI/ML lane ownership, preserved DOM hook IDs, and Python ↔ Browser JS dual-parity invariants.

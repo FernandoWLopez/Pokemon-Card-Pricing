@@ -30,6 +30,7 @@ from ml.enhance import measure_image_quality
 CANONICAL_W = 245
 CANONICAL_H = 342
 CARD_ASPECT = CANONICAL_W / CANONICAL_H  # 0.716374
+OCR_HI_RES_MIN_WIDTH = 260.0
 
 COARSE_WORK_MAX_SIDE = 160
 RING_TRUST_TRIM_FRAC = 0.08
@@ -556,7 +557,7 @@ def _maybe_extract_slab_inner_quad(
     if h_est < 40:
         return quad_orig, warped_crop, False
     aspect = w_est / h_est
-    if not (0.50 <= aspect <= 0.71):
+    if not (0.50 <= aspect <= 0.69):
         return quad_orig, warped_crop, False
 
     arr = np.asarray(warped_crop, dtype=np.float32)  # (342, 245, 3)
@@ -633,6 +634,23 @@ def _maybe_extract_slab_inner_quad(
         u0, u1 = 0.095 * W, 0.905 * W
         v0, v1 = 0.26 * H, 0.925 * H
 
+    # Aspect sanity: prevent outer slab acrylic bevel from inflating inner card width (>0.78 aspect)
+    inner_w_orig = (u1 - u0) * (w_est / W)
+    inner_h_orig = (v1 - v0) * (h_est / H)
+    if inner_h_orig > 1e-6 and (inner_w_orig / inner_h_orig) > 0.78:
+        left_in = gx[int(0.09 * W) : int(0.18 * W)]
+        right_in = gx[int(0.82 * W) : int(0.91 * W)]
+        u0_in = float(int(0.09 * W) + int(np.argmax(left_in))) if len(left_in) and float(left_in.max()) > 8 else 0.115 * W
+        u1_in = float(int(0.82 * W) + int(np.argmax(right_in))) if len(right_in) and float(right_in.max()) > 8 else 0.885 * W
+        if (u1_in - u0_in) >= 0.65 * W:
+            u0, u1 = u0_in, u1_in
+        inner_w_orig = (u1 - u0) * (w_est / W)
+        if (inner_w_orig / inner_h_orig) > 0.78:
+            target_u_span = (inner_h_orig * CARD_ASPECT) * (W / max(w_est, 1e-6))
+            u_mid = 0.5 * (u0 + u1)
+            u0 = max(0.05 * W, u_mid - 0.5 * target_u_span)
+            u1 = min(0.95 * W, u_mid + 0.5 * target_u_span)
+
     coeffs = _solve_perspective_coeffs(quad_orig, W, H)
     inner_quad = np.array(
         [
@@ -654,7 +672,8 @@ def _is_tight_card_scan(rgb: np.ndarray, grad: np.ndarray, orig_ratio: float, bo
     h, w, _ = rgb.shape
     top_med = np.median(rgb[:4, :, :].reshape(-1, 3).astype(np.float32), axis=0)
     bot_med = np.median(rgb[-4:, :, :].reshape(-1, 3).astype(np.float32), axis=0)
-    if float(np.linalg.norm(top_med - bot_med)) > 58.0:
+    tb_diff = float(np.linalg.norm(top_med - bot_med))
+    if tb_diff > 75.0:
         return False
 
     y_out0, y_out1 = max(2, int(0.07 * h)), min(h - 2, int(0.93 * h))
@@ -672,6 +691,8 @@ def _is_tight_card_scan(rgb: np.ndarray, grad: np.ndarray, orig_ratio: float, bo
     ring_grad_mean = float(ring_grad.mean())
     ring_rgb_std = float(ring_rgb.std(axis=0).mean())
 
+    if tb_diff > 58.0:
+        return (ring_grad_mean >= 18.0 and ring_cdist >= 65.0 and ring_rgb_std >= 38.0)
     return (ring_grad_mean >= 11.0 and ring_cdist >= 32.0 and ring_rgb_std >= 28.0)
 
 
@@ -854,15 +875,12 @@ def _segment_at_scale(
     masks.append(("local_luma_split", _erode3(loc_luma, 1)))
     masks.append(("local_binder", _erode3(loc_fg, 1)))
 
-    if is_coarse and assume_single_card:
-        min_area_frac = 0.045
-    else:
-        min_area_frac = 0.020 if assume_single_card else 0.018
+    min_area_frac = 0.045 if assume_single_card else 0.018
     min_area_px = max(70 if is_coarse else 200, int(work_area * min_area_frac))
     min_w = 10 if is_coarse else 16
     min_h = 14 if is_coarse else 22
 
-    candidates: list[tuple[float, np.ndarray, float]] = []
+    candidates: list[tuple[float, np.ndarray, float, bool]] = []
 
     for _, m in masks:
         frac_on = float(m.mean())
@@ -976,62 +994,94 @@ def _segment_at_scale(
                     continue
 
             if score >= 0.46:
-                candidates.append((score, ordered, area_frac))
+                candidates.append((score, ordered, area_frac, was_rotated))
 
     # NMS + nested-box filtering
     candidates.sort(key=lambda item: item[0], reverse=True)
-    kept: list[tuple[float, np.ndarray, float]] = []
-    for score, q, afrac in candidates:
+    kept: list[tuple[float, np.ndarray, float, bool]] = []
+    for score, q, afrac, wrot in candidates:
         if not assume_single_card:
             enclosed_count = sum(
-                1 for _, kq, ka in kept if _quad_center_inside(kq, q) and ka <= afrac * 0.65
+                1 for _, kq, ka, _ in kept if _quad_center_inside(kq, q) and ka <= afrac * 0.65
             )
             if enclosed_count >= 2:
                 continue
 
         duplicate = False
-        for k_idx, (ks, kq, ka) in enumerate(kept):
+        for k_idx, (ks, kq, ka, krot) in enumerate(kept):
             iou = _quad_bbox_iou(q, kq)
+            perp_outer_upgrade = (
+                assume_single_card
+                and not ring_aligned
+                and (wrot != krot)
+                and score >= 0.62
+                and (_polygon_area(q) / work_area) <= 0.78
+                and (_polygon_area(q) >= _polygon_area(kq) * 1.65)
+            )
             if iou > 0.40:
-                if afrac > ka * 1.55 and score >= ks - 0.12:
+                if (afrac > ka * 1.55 and score >= ks - 0.12) or perp_outer_upgrade:
                     other_overlaps = sum(
-                        1 for j, (_, oq, _) in enumerate(kept)
+                        1 for j, (_, oq, _, _) in enumerate(kept)
                         if j != k_idx and (_quad_bbox_iou(q, oq) > 0.18 or _quad_center_inside(oq, q))
                     )
                     if other_overlaps == 0:
-                        kept[k_idx] = (score, q, afrac)
+                        kept[k_idx] = (score, q, afrac, wrot)
                 duplicate = True
                 break
             if _quad_center_inside(q, kq) and afrac < ka * 0.65:
                 duplicate = True
                 break
-            if _quad_center_inside(kq, q) and ka < afrac * 0.65 and score >= ks - 0.12:
+            if _quad_center_inside(kq, q) and ((ka < afrac * 0.65 and score >= ks - 0.12) or perp_outer_upgrade):
                 other_overlaps = sum(
-                    1 for j, (_, oq, _) in enumerate(kept)
+                    1 for j, (_, oq, _, _) in enumerate(kept)
                     if j != k_idx and (_quad_bbox_iou(q, oq) > 0.18 or _quad_center_inside(oq, q))
                 )
                 if other_overlaps == 0:
-                    kept[k_idx] = (score, q, afrac)
+                    kept[k_idx] = (score, q, afrac, wrot)
                 duplicate = True
                 break
         if not duplicate:
-            kept.append((score, q, afrac))
+            kept.append((score, q, afrac, wrot))
+
+    # Single-card perpendicular inner-box containment promotion:
+    # A Pokémon card's artwork window / lower text box is perpendicular (LAND inside PORT or vice versa)
+    # and often outscores the enclosing full card due to razor-sharp borders & high chroma.
+    if assume_single_card and not ring_aligned and len(kept) >= 2:
+        s0, q0, af0, rot0 = kept[0]
+        paf0 = _polygon_area(q0) / work_area
+        best_outer_idx = -1
+        best_outer_score = -1.0
+        for idx_k in range(1, len(kept)):
+            sk, qk, afk, rotk = kept[idx_k]
+            pafk = _polygon_area(qk) / work_area
+            if (
+                rotk != rot0
+                and sk >= 0.62
+                and pafk >= paf0 * 1.65
+                and pafk <= 0.78
+                and _quad_center_inside(q0, qk)
+                and sk > best_outer_score
+            ):
+                best_outer_score = sk
+                best_outer_idx = idx_k
+        if best_outer_idx > 0:
+            kept.insert(0, kept.pop(best_outer_idx))
 
     # Split oversized merged multi-card blobs back into separate cards when present
     if not assume_single_card and len(kept) >= 3:
         med_area = float(np.median([item[2] for item in kept]))
-        split_replacements: dict[int, list[tuple[float, np.ndarray, float]]] = {}
-        for k_idx, (ks, kq, ka) in enumerate(kept):
+        split_replacements: dict[int, list[tuple[float, np.ndarray, float, bool]]] = {}
+        for k_idx, (ks, kq, ka, _) in enumerate(kept):
             if ka < med_area * 1.65:
                 continue
             sub_cands = []
-            for sc, cq, ca in candidates:
+            for sc, cq, ca, crot in candidates:
                 if ca < med_area * 0.55 or ca > med_area * 1.45:
                     continue
                 if not _quad_center_inside(cq, kq):
                     continue
-                if all(_quad_bbox_iou(cq, sq) < 0.25 for _, sq, _ in sub_cands):
-                    sub_cands.append((sc, cq, ca))
+                if all(_quad_bbox_iou(cq, sq) < 0.25 for _, sq, _, _ in sub_cands):
+                    sub_cands.append((sc, cq, ca, crot))
             if len(sub_cands) >= 2:
                 split_replacements[k_idx] = sub_cands
         if split_replacements:
@@ -1051,12 +1101,12 @@ def _segment_at_scale(
     sx = orig_w / float(work_w)
     sy = orig_h / float(work_h)
     src_tag = "quad-coarse" if is_coarse else "quad"
-    kept_orig: list[tuple[float, np.ndarray, float, str]] = []
-    for sc, qw, af in kept:
+    kept_orig: list[tuple[float, np.ndarray, float, str, bool]] = []
+    for sc, qw, af, wrot in kept:
         qo = np.stack([qw[:, 0] * sx, qw[:, 1] * sy], axis=1)
         qo[:, 0] = np.clip(qo[:, 0], 0.0, float(orig_w))
         qo[:, 1] = np.clip(qo[:, 1], 0.0, float(orig_h))
-        kept_orig.append((sc, qo, af, src_tag))
+        kept_orig.append((sc, qo, af, src_tag, wrot))
 
     return {
         "kept_work": kept,
@@ -1070,13 +1120,14 @@ def _segment_at_scale(
 
 
 def _select_multiscale_kept(
-    normal_kept: list[tuple[float, np.ndarray, float, str]],
-    coarse_kept: list[tuple[float, np.ndarray, float, str]],
+    normal_kept: list[tuple[float, np.ndarray, float, str, bool]],
+    coarse_kept: list[tuple[float, np.ndarray, float, str, bool]],
     orig_w: int,
     orig_h: int,
     assume_single_card: bool,
     quality: dict[str, Any],
-) -> list[tuple[float, np.ndarray, float, str]]:
+    ring_aligned: bool = False,
+) -> list[tuple[float, np.ndarray, float, str, bool]]:
     """Fuse normal-scale and coarse-160px detections without regressing strong normal detections."""
     if not normal_kept:
         return coarse_kept
@@ -1090,14 +1141,30 @@ def _select_multiscale_kept(
             return coarse_kept
         return normal_kept
 
-    n_sc, n_q, n_af, _ = normal_kept[0]
-    c_sc, c_q, c_af, _ = coarse_kept[0]
+    n_sc, n_q, n_af, _, n_rot = normal_kept[0]
+    c_sc, c_q, c_af, _, c_rot = coarse_kept[0]
 
     # 1. Normal pass was low-confidence (< 0.55) -> prefer coarse pyramid recovery
     if n_sc < 0.55 and c_sc >= 0.46:
         return coarse_kept
 
-    # 2. Blurry photo heuristics: rescue tiny specks, inner-art boxes, or merged blobs
+    # 2. Perpendicular inner-box rescue from coarse pyramid (e.g. normal only found inner artwork/text box)
+    if not ring_aligned:
+        orig_area = max(1.0, float(orig_w * orig_h))
+        n_paf = _polygon_area(n_q) / orig_area
+        for item in coarse_kept:
+            csc, cq, caf, ctag, crot = item
+            cpaf = _polygon_area(cq) / orig_area
+            if (
+                crot != n_rot
+                and csc >= 0.64
+                and cpaf >= n_paf * 1.70
+                and cpaf <= 0.78
+                and _quad_center_inside(n_q, cq)
+            ):
+                return [item]
+
+    # 3. Blurry photo heuristics: rescue tiny specks, inner-art boxes, or merged blobs
     if quality.get("isBlurry"):
         _, _, c_dist = _quad_metrics_orig(c_q, orig_w, orig_h)
         # Tiny normal noise box while coarse found a proper centered card
@@ -1114,6 +1181,10 @@ def _select_multiscale_kept(
             return coarse_kept
 
     return normal_kept
+
+
+def _quad_avg_width(quad: np.ndarray) -> float:
+    return 0.5 * float(np.linalg.norm(quad[1] - quad[0]) + np.linalg.norm(quad[2] - quad[3]))
 
 
 def detect_cards(
@@ -1172,7 +1243,7 @@ def detect_cards(
             dtype=np.float64,
         )
         crop = img.resize((CANONICAL_W, CANONICAL_H), Image.Resampling.BICUBIC)
-        if orig_w >= 320:
+        if orig_w >= OCR_HI_RES_MIN_WIDTH:
             crop.info["ocr_crop"] = img.resize((CANONICAL_W * 2, CANONICAL_H * 2), Image.Resampling.BICUBIC)
         return [
             {
@@ -1184,26 +1255,44 @@ def detect_cards(
             }
         ]
 
-    # Content-verified tight card scan guard (preserved verbatim on non-ring sharp scans!)
+    # Content-verified tight card scan guard (preserved on non-ring sharp scans, never overwrites high-conf portrait cards)
     if normal_pass["tight_scan"]:
         kept_w = normal_pass["kept_work"]
         ww, wh = normal_pass["work_w"], normal_pass["work_h"]
         if not kept_w or kept_w[0][2] > 0.76:
             return _make_full_frame(0.92)
-        q0, a0 = kept_w[0][1], kept_w[0][2]
-        w0 = float(q0[:, 0].max() - q0[:, 0].min()) / ww
-        h0 = float(q0[:, 1].max() - q0[:, 1].min()) / wh
+        sc0, q0, a0, rot0 = kept_w[0]
+        px_w0 = float(q0[:, 0].max() - q0[:, 0].min())
+        px_h0 = float(q0[:, 1].max() - q0[:, 1].min())
+        w0 = px_w0 / ww
+        h0 = px_h0 / wh
         cx0 = float(q0[:, 0].mean()) / ww
         cy0 = float(q0[:, 1].mean()) / wh
         if a0 < 0.55 and 0.34 <= cx0 <= 0.66 and cy0 <= 0.45 and w0 >= 0.64:
             return _make_full_frame(0.90)
-        if len(kept_w) == 1 and (a0 < 0.22 or (a0 < 0.45 and 0.34 <= cx0 <= 0.66 and 0.16 <= cy0 <= 0.58 and w0 > h0)):
+        is_strong_portrait_card = (
+            a0 >= 0.08
+            and sc0 >= 0.95
+            and (not rot0)
+            and (px_h0 > px_w0 * 1.15)
+            and (0.34 <= cx0 <= 0.66)
+        )
+        if (
+            len(kept_w) == 1
+            and not is_strong_portrait_card
+            and (a0 < 0.22 or (a0 < 0.45 and 0.34 <= cx0 <= 0.66 and 0.16 <= cy0 <= 0.58 and w0 > h0))
+        ):
             return _make_full_frame(0.88)
 
-    # Pass 2: Coarse Pyramid Pass (160px, relaxed edge_sup=0.18) ONLY when blurry OR normal weak/empty
+    # Pass 2: Coarse Pyramid Pass (160px, relaxed edge_sup=0.18) when blurry, weak/empty, or suspicious inner box
     normal_kept = normal_pass["kept_orig"]
     normal_top_conf = normal_kept[0][0] if normal_kept else 0.0
-    need_coarse = bool(quality["isBlurry"]) or (not normal_kept) or (normal_top_conf < 0.55)
+    suspicious_inner = False
+    if single_mode and not ring_aligned and normal_kept:
+        n_paf = _polygon_area(normal_kept[0][1]) / max(1.0, float(orig_w * orig_h))
+        n_rot = bool(normal_kept[0][4])
+        suspicious_inner = (n_paf < 0.22) or (n_rot and n_paf < 0.36)
+    need_coarse = bool(quality["isBlurry"]) or (not normal_kept) or (normal_top_conf < 0.55) or suspicious_inner
 
     if need_coarse:
         coarse_pass = _segment_at_scale(
@@ -1224,6 +1313,7 @@ def detect_cards(
             orig_h=orig_h,
             assume_single_card=single_mode,
             quality=quality,
+            ring_aligned=ring_aligned,
         )
     else:
         kept = normal_kept
@@ -1231,12 +1321,8 @@ def detect_cards(
     # Green-Ring Trust Mode: verify strict full-card ring gates or return clean 8%-trimmed ring crop
     if ring_aligned:
         ring_quad = _build_ring_trust_quad(orig_w, orig_h)
-        ring_crop = warp_card_quad(img, ring_quad, CANONICAL_W, CANONICAL_H)
-        if float(np.linalg.norm(ring_quad[1] - ring_quad[0])) >= 300.0:
-            ring_crop.info["ocr_crop"] = warp_card_quad(img, ring_quad, CANONICAL_W * 2, CANONICAL_H * 2)
-
         accepted = None
-        for score, q_orig, _, src_tag in kept:
+        for score, q_orig, _, src_tag, _ in kept:
             area_frac, aspect, dist_c = _quad_metrics_orig(q_orig, orig_w, orig_h)
             if (
                 score >= RING_TRUST_MIN_SCORE
@@ -1248,6 +1334,9 @@ def detect_cards(
                 break
 
         if accepted is None:
+            ring_crop = warp_card_quad(img, ring_quad, CANONICAL_W, CANONICAL_H)
+            if _quad_avg_width(ring_quad) >= OCR_HI_RES_MIN_WIDTH:
+                ring_crop.info["ocr_crop"] = warp_card_quad(img, ring_quad, CANONICAL_W * 2, CANONICAL_H * 2)
             return [
                 {
                     "quad": [[round(float(x), 1), round(float(y), 1)] for x, y in ring_quad],
@@ -1261,7 +1350,7 @@ def detect_cards(
         score, q_orig, src_tag = accepted
         crop = warp_card_quad(img, q_orig, CANONICAL_W, CANONICAL_H)
         q_final, crop_final, _ = _maybe_extract_slab_inner_quad(img, q_orig, crop)
-        if float(np.linalg.norm(q_final[1] - q_final[0])) >= 300.0:
+        if _quad_avg_width(q_final) >= OCR_HI_RES_MIN_WIDTH:
             crop_final.info["ocr_crop"] = warp_card_quad(img, q_final, CANONICAL_W * 2, CANONICAL_H * 2)
 
         conf_val = round(float(min(0.99, score)), 3)
@@ -1273,6 +1362,9 @@ def detect_cards(
             "source": src_tag,
         }
         if conf_val < RING_ALT_CROP_CONF_THRESHOLD:
+            ring_crop = warp_card_quad(img, ring_quad, CANONICAL_W, CANONICAL_H)
+            if _quad_avg_width(ring_quad) >= OCR_HI_RES_MIN_WIDTH:
+                ring_crop.info["ocr_crop"] = warp_card_quad(img, ring_quad, CANONICAL_W * 2, CANONICAL_H * 2)
             res_item["ring_crop"] = ring_crop
         return [res_item]
 
@@ -1287,12 +1379,11 @@ def detect_cards(
                 )
             )
         results = []
-        for score, q_orig, _, src_tag in kept:
+        for score, q_orig, _, src_tag, _ in kept:
             crop = warp_card_quad(img, q_orig, CANONICAL_W, CANONICAL_H)
             q_final, crop_final, _ = _maybe_extract_slab_inner_quad(img, q_orig, crop)
 
-            q_w = float(np.linalg.norm(q_final[1] - q_final[0]))
-            if q_w >= 300.0:
+            if _quad_avg_width(q_final) >= OCR_HI_RES_MIN_WIDTH:
                 crop_final.info["ocr_crop"] = warp_card_quad(img, q_final, CANONICAL_W * 2, CANONICAL_H * 2)
 
             results.append(
@@ -1309,7 +1400,7 @@ def detect_cards(
     # Fallback: saliency-centered aspect crop (honest fallback=True, conf=0.35!)
     fb_quad, fb_conf = _smart_fallback_quad(orig_w, orig_h, normal_pass["grad"], normal_pass["rgb"])
     fb_crop = warp_card_quad(img, fb_quad, CANONICAL_W, CANONICAL_H)
-    if float(np.linalg.norm(fb_quad[1] - fb_quad[0])) >= 300.0:
+    if _quad_avg_width(fb_quad) >= OCR_HI_RES_MIN_WIDTH:
         fb_crop.info["ocr_crop"] = warp_card_quad(img, fb_quad, CANONICAL_W * 2, CANONICAL_H * 2)
     return [
         {
