@@ -18,7 +18,12 @@
   var HIT = 1.74;          // seconds into the video when the orb reaches the glass
   var OPEN = 0.86;         // seconds for the burst to open onto the app
   var START_LIMIT = 2500;  // give up if the video has not started by then (ms)
+  var LEAVE_MS = 260;      // fallback cleanup delay matching the CSS GPU dissolve
+  var MAX_DPR = 1.5;       // cap backing store density to prevent fill-rate jank on 2x/3x screens
   var TAU = Math.PI * 2;
+  var RAY_COUNT = 16;
+  var STAR_COUNT = 26;
+  var STAR_PTS = 8;
 
   function wanted() {
     var force = new URLSearchParams(location.search).get('intro');
@@ -28,7 +33,12 @@
     if (navigator.connection && navigator.connection.saveData) return false;
     return true;
   }
-  if (!wanted()) return;
+  if (!wanted() || !document.body) return;
+
+  var canvas = document.createElement('canvas');
+  canvas.className = 'intro-burst';
+  var g = canvas.getContext('2d');
+  if (!g) return;
 
   var root = document.createElement('div');
   root.className = 'intro';
@@ -40,131 +50,299 @@
   video.setAttribute('muted', '');
   video.setAttribute('playsinline', '');
   video.preload = 'auto';
-  var canvas = document.createElement('canvas');
-  canvas.className = 'intro-burst';
   root.append(video, canvas);
   document.body.appendChild(root);
   document.documentElement.classList.add('intro-playing');
 
-  var g = canvas.getContext('2d');
+  function clamp(x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
+  function noise(i, k) {
+    var s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
+  // Pre-allocated typed arrays for zero-allocation burst rendering
+  var STAR_UNIT = new Float32Array(STAR_PTS * 2);
+  var rayUnit = new Float32Array(RAY_COUNT * 4);
+  var rayCoords = new Float32Array(RAY_COUNT * 4);
+  var starCos = new Float32Array(STAR_COUNT);
+  var starSin = new Float32Array(STAR_COUNT);
+  var starDistFrac = new Float32Array(STAR_COUNT);
+  var starRadFrac = new Float32Array(STAR_COUNT);
+  var starDistOff = new Float32Array(STAR_COUNT);
+  var starBaseRad = new Float32Array(STAR_COUNT);
+  var starPhaseCos = new Float32Array(STAR_COUNT);
+  var starPhaseSin = new Float32Array(STAR_COUNT);
+
+  (function initGeometry() {
+    var i, a, z, q, off;
+    for (i = 0; i < STAR_PTS; i++) {
+      a = i * TAU / STAR_PTS;
+      q = (i & 1) ? 0.18 : 1;
+      STAR_UNIT[i * 2] = Math.sin(a) * q;
+      STAR_UNIT[i * 2 + 1] = -Math.cos(a) * q;
+    }
+    for (i = 0; i < RAY_COUNT; i++) {
+      a = i * TAU / RAY_COUNT;
+      z = 0.05 + noise(i, 2) * 0.07;
+      off = i * 4;
+      rayUnit[off] = Math.cos(a - z);
+      rayUnit[off + 1] = Math.sin(a - z);
+      rayUnit[off + 2] = Math.cos(a + z);
+      rayUnit[off + 3] = Math.sin(a + z);
+    }
+    for (i = 0; i < STAR_COUNT; i++) {
+      a = noise(i, 7) * TAU;
+      starCos[i] = Math.cos(a);
+      starSin[i] = Math.sin(a);
+      starDistFrac[i] = 0.03 + 0.1 * noise(i, 8);
+      starRadFrac[i] = 0.008 + 0.018 * noise(i, 9);
+      starPhaseCos[i] = Math.cos(i);
+      starPhaseSin[i] = Math.sin(i);
+    }
+  })();
+
+  var w = 0;
+  var h = 0;
+  var cx = 0;
+  var cy = 0;
+  var m = 0;
+  var glowOuterW = 0;
+  var glowMidW = 0;
+  var rimW = 0;
+  var burstGradient = null;
+  var needsResize = true;
+
   var started = false;
   var done = false;
+  var tornDown = false;
+  var videoHidden = false;
   var burstAt = 0;
+  var rafId = 0;
+  var startTimer = 0;
+  var endTimer = 0;
+  var leaveTimer = 0;
+
+  function syncCanvasSize() {
+    needsResize = false;
+    if (!canvas || !g) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    var nextW = Math.max(1, Math.round(window.innerWidth * dpr));
+    var nextH = Math.max(1, Math.round(window.innerHeight * dpr));
+    if (nextW === w && nextH === h && burstGradient) return;
+    w = nextW;
+    h = nextH;
+    canvas.width = w;
+    canvas.height = h;
+    cx = w * 0.5;
+    cy = h * 0.5;
+    m = Math.hypot(w, h);
+    glowOuterW = m * 0.068;
+    glowMidW = m * 0.038;
+    rimW = m * 0.016;
+    burstGradient = g.createRadialGradient(cx, cy, 0, cx, cy, m * 0.62);
+    burstGradient.addColorStop(0, '#fffdf0');
+    burstGradient.addColorStop(0.35, '#ffe694');
+    burstGradient.addColorStop(1, '#f2a324');
+    var i;
+    for (i = 0; i < rayUnit.length; i++) {
+      rayCoords[i] = rayUnit[i] * m;
+    }
+    for (i = 0; i < STAR_COUNT; i++) {
+      starDistOff[i] = m * starDistFrac[i];
+      starBaseRad[i] = m * starRadFrac[i];
+    }
+  }
+
+  function detachListeners() {
+    if (video) {
+      video.removeEventListener('playing', begin);
+      video.removeEventListener('ended', begin);
+      video.removeEventListener('error', onVideoError);
+    }
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('pagehide', onPageHide);
+  }
+
+  function teardown() {
+    if (tornDown) return;
+    tornDown = true;
+    if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = 0; }
+    if (root) root.removeEventListener('transitionend', onLeaveEnd);
+    if (video) {
+      try { video.pause(); } catch (_) {}
+      video.removeAttribute('src');
+      if (video.srcObject) video.srcObject = null;
+      try { video.load(); } catch (_) {}
+    }
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    burstGradient = null;
+    g = null;
+    if (root && root.parentNode) root.parentNode.removeChild(root);
+    root = null;
+    video = null;
+    canvas = null;
+  }
+
+  function onLeaveEnd(ev) {
+    if (ev.target === root && ev.propertyName === 'opacity') teardown();
+  }
 
   function finish(fade) {
     if (done) return;
     done = true;
-    clearTimeout(startTimer);
-    clearTimeout(endTimer);
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (startTimer) { clearTimeout(startTimer); startTimer = 0; }
+    if (endTimer) { clearTimeout(endTimer); endTimer = 0; }
+    detachListeners();
     document.documentElement.classList.remove('intro-playing');
-    if (fade) root.classList.add('is-leaving');
-    setTimeout(function () {
-      video.removeAttribute('src');
-      video.load();
-      root.remove();
-    }, fade ? 260 : 0);
-  }
-
-  var startTimer = setTimeout(function () {
-    if (started) return;
-    // The app booting can hold up the 'playing' event, so check the video itself before giving up
-    if (video.currentTime > 0) begin(); else finish(true);
-  }, START_LIMIT);
-  var endTimer = setTimeout(function () { finish(true); }, START_LIMIT + 6000);
-
-  function clamp(x) { return Math.min(1, Math.max(0, x)); }
-  function noise(i, k) { var s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); }
-
-  function star(x, y, r) {
-    g.beginPath();
-    for (var k = 0; k < 8; k++) {
-      var a = k * TAU / 8;
-      var q = k % 2 ? r * 0.18 : r;
-      g.lineTo(x + Math.sin(a) * q, y - Math.cos(a) * q);
+    if (video) {
+      try { video.pause(); } catch (_) {}
     }
-    g.fill();
+    if (fade && root) {
+      root.addEventListener('transitionend', onLeaveEnd);
+      root.classList.add('is-leaving');
+      leaveTimer = setTimeout(teardown, LEAVE_MS);
+    } else {
+      teardown();
+    }
   }
+
+  function onVideoError() { finish(true); }
+  function onResize() { needsResize = true; }
+  function onPageHide() { finish(false); }
 
   // s: seconds since the orb hit
   function burst(s) {
-    var w = canvas.width, h = canvas.height, m = Math.hypot(w, h), i, a;
+    if (needsResize) syncCanvasSize();
+    if (!g || !burstGradient) return;
+
+    var fadeIn = clamp((s + 0.035) / 0.045);
+    if (fadeIn <= 0) return;
+
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = 'source-over';
     g.clearRect(0, 0, w, h);
-    g.globalAlpha = clamp((s + 0.035) / 0.045);
-    var fill = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, m * 0.62);
-    fill.addColorStop(0, '#fffdf0');
-    fill.addColorStop(0.35, '#ffe694');
-    fill.addColorStop(1, '#f2a324');
-    g.fillStyle = fill;
+
+    // 1. Cached radial glow backdrop
+    g.globalAlpha = fadeIn;
+    g.fillStyle = burstGradient;
     g.fillRect(0, 0, w, h);
 
-    g.save();
-    g.translate(w / 2, h / 2);
-    g.rotate(0.9 + s * 0.5);
-    g.globalAlpha *= 0.5;
+    // 2. All 16 rotating sunburst rays in one batched path
+    var rot = 0.9 + s * 0.5;
+    var cosR = Math.cos(rot);
+    var sinR = Math.sin(rot);
+    g.setTransform(cosR, sinR, -sinR, cosR, cx, cy);
+    g.globalAlpha = fadeIn * 0.5;
     g.fillStyle = '#fffbe2';
-    for (i = 0; i < 16; i++) {
-      a = i * TAU / 16;
-      var z = 0.05 + noise(i, 2) * 0.07;
-      g.beginPath();
+    g.beginPath();
+    var i;
+    for (i = 0; i < RAY_COUNT * 4; i += 4) {
       g.moveTo(0, 0);
-      g.lineTo(Math.cos(a - z) * m, Math.sin(a - z) * m);
-      g.lineTo(Math.cos(a + z) * m, Math.sin(a + z) * m);
-      g.fill();
+      g.lineTo(rayCoords[i], rayCoords[i + 1]);
+      g.lineTo(rayCoords[i + 2], rayCoords[i + 3]);
     }
-    g.restore();
+    g.fill();
+    g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
 
     var e = clamp((s - 0.1) / (OPEN - 0.1));
     if (e <= 0) return;
     var ease = e < 0.5 ? 4 * e * e * e : 1 - Math.pow(2 - 2 * e, 3) / 2;
     var rad = ease * m * 0.6;
+
+    // 3. All 26 sparkle stars in one batched path (precomputed unit star + angle addition)
+    var tw = s * 9;
+    var sinTw = Math.sin(tw);
+    var cosTw = Math.cos(tw);
     g.fillStyle = '#ffffff';
-    for (i = 0; i < 26; i++) {
-      a = noise(i, 7) * TAU;
-      var d = rad + m * (0.03 + 0.1 * noise(i, 8));
-      star(w / 2 + Math.cos(a) * d, h / 2 + Math.sin(a) * d, m * (0.008 + 0.018 * noise(i, 9)) * Math.abs(Math.sin(s * 9 + i)));
-    }
     g.beginPath();
-    g.arc(w / 2, h / 2, rad, 0, TAU);
-    g.shadowColor = '#ffb52e';
-    g.shadowBlur = m * 0.04;
-    g.lineWidth = m * 0.016;
-    g.strokeStyle = '#fffbe8';
+    for (i = 0; i < STAR_COUNT; i++) {
+      var pulse = sinTw * starPhaseCos[i] + cosTw * starPhaseSin[i];
+      if (pulse < 0) pulse = -pulse;
+      var sr = starBaseRad[i] * pulse;
+      if (sr < 0.5) continue;
+      var dist = rad + starDistOff[i];
+      var sx = cx + starCos[i] * dist;
+      var sy = cy + starSin[i] * dist;
+      g.moveTo(sx + STAR_UNIT[0] * sr, sy + STAR_UNIT[1] * sr);
+      for (var k = 2; k < STAR_PTS * 2; k += 2) {
+        g.lineTo(sx + STAR_UNIT[k] * sr, sy + STAR_UNIT[k + 1] * sr);
+      }
+      g.closePath();
+    }
+    g.fill();
+
+    // 4. Expanding glowing ring + destination-out portal (layered vector strokes, no offscreen blur)
+    g.beginPath();
+    g.arc(cx, cy, rad, 0, TAU);
+    g.strokeStyle = 'rgba(255, 181, 46, 0.16)';
+    g.lineWidth = glowOuterW;
     g.stroke();
-    g.shadowBlur = 0;
+    g.strokeStyle = 'rgba(255, 194, 72, 0.34)';
+    g.lineWidth = glowMidW;
+    g.stroke();
+    g.strokeStyle = '#fffbe8';
+    g.lineWidth = rimW;
+    g.stroke();
     g.globalCompositeOperation = 'destination-out';
     g.fill();
   }
 
   function tick(now) {
-    if (done) return;
+    rafId = 0;
+    if (done || !video) return;
     if (!burstAt) {
       if (video.currentTime >= HIT - 0.035 || video.ended) burstAt = now + 35;
     }
     if (burstAt) {
       var s = (now - burstAt) / 1000;
-      if (s > 0.02) video.style.visibility = 'hidden';
+      if (s > 0.02 && !videoHidden) {
+        videoHidden = true;
+        video.style.visibility = 'hidden';
+        try { video.pause(); } catch (_) {}
+      }
       if (s >= OPEN) { finish(false); return; }
       burst(s);
     }
-    requestAnimationFrame(tick);
+    if (!done) rafId = requestAnimationFrame(tick);
   }
 
   function begin() {
     if (started || done) return;
     started = true;
-    clearTimeout(startTimer);
-    requestAnimationFrame(tick);
+    if (startTimer) { clearTimeout(startTimer); startTimer = 0; }
+    rafId = requestAnimationFrame(tick);
   }
-  video.addEventListener('playing', begin);
-  video.addEventListener('error', function () { finish(true); });
 
-  var dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(innerWidth * dpr);
-  canvas.height = Math.round(innerHeight * dpr);
-  video.src = innerWidth / innerHeight < 0.85 ? './assets/intro-tall.mp4?v=4' : './assets/intro-wide.mp4?v=4';
-  var p = video.play();
-  if (p && p.catch) p.catch(function () { finish(true); });
+  startTimer = setTimeout(function () {
+    startTimer = 0;
+    if (started || done) return;
+    // The app booting can hold up the 'playing' event, so check the video itself before giving up
+    if (video && video.currentTime > 0) begin(); else finish(true);
+  }, START_LIMIT);
+  endTimer = setTimeout(function () {
+    endTimer = 0;
+    finish(true);
+  }, START_LIMIT + 6000);
+
+  video.addEventListener('playing', begin);
+  video.addEventListener('ended', begin);
+  video.addEventListener('error', onVideoError);
+  window.addEventListener('resize', onResize, { passive: true });
+  window.addEventListener('pagehide', onPageHide, { passive: true });
+
+  syncCanvasSize();
+  video.src = (window.innerWidth / (window.innerHeight || 1)) < 0.85
+    ? './assets/intro-tall.mp4?v=4'
+    : './assets/intro-wide.mp4?v=4';
+  try {
+    var p = video.play();
+    if (p && p.catch) p.catch(onVideoError);
+  } catch (_) {
+    finish(true);
+  }
 })();

@@ -1,6 +1,51 @@
 /* Opening animation. Sits above the whole app and removes itself when done (see js/intro.js). */
-.intro { position: fixed; inset: 0; z-index: 100000; overflow: hidden; cursor: default; touch-action: none; }
-.intro-video, .intro-burst { position: absolute; inset: 0; width: 100%; height: 100%; }
-.intro-video { object-fit: cover; background: #f3c48f; }
-.intro.is-leaving { opacity: 0; transition: opacity 0.25s ease-out; pointer-events: none; }
-html.intro-playing, html.intro-playing body { overflow: hidden; }
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  overflow: hidden;
+  cursor: default;
+  touch-action: none;
+  contain: layout style paint;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: opacity, transform;
+  backface-visibility: hidden;
+}
+
+.intro-video,
+.intro-burst {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.intro-video {
+  object-fit: cover;
+  background: #f3c48f;
+}
+
+/* GPU-composited dissolve only (transform + opacity; zero paint thrash). */
+.intro.is-leaving {
+  opacity: 0;
+  transform: translate3d(0, 0, 0) scale(1.025);
+  transition: opacity 0.25s cubic-bezier(0.22, 1, 0.36, 1), transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro.is-leaving {
+    transform: translate3d(0, 0, 0);
+    transition: opacity 0.2s ease-out;
+  }
+}
+
+html.intro-playing,
+html.intro-playing body {
+  overflow: hidden;
+}

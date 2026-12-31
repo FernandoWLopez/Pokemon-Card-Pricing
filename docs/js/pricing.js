@@ -14,7 +14,13 @@
  * NEVER calls tcgcsv.com or pokemontcg.io from browser JS.
  */
 
-import { getCachedPrice, setCachedPrice, getJustTcgApiKey } from './storage.js';
+import {
+  getCachedPrice,
+  setCachedPrice,
+  getCachedPricesBatch,
+  setCachedPricesBatch,
+  getJustTcgApiKey,
+} from './storage.js';
 import { formatUsd, formatEur, DEFAULT_SETTINGS } from './portfolio.js';
 
 const TCGDEX_CARD_URL = 'https://api.tcgdex.net/v2/en/cards/';
@@ -22,6 +28,10 @@ const FX_URL = 'https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD';
 const FALLBACK_GZ_URL = './data/tcgcsv-fallback.json.gz';
 const FX_CACHE_KEY = 'pokescanner_eur_usd_fx_v1';
 const FX_TTL_MS = 12 * 60 * 60 * 1000;
+const FX_FALLBACK_BACKOFF_MS = 60 * 1000;
+const FX_TIMEOUT_MS = 4000;
+const FETCH_TIMEOUT_MS = 8000;
+const FALLBACK_FETCH_TIMEOUT_MS = 15000;
 const FALLBACK_EUR_USD = 1.08;
 
 export const PRICING_BUNDLE_VERSION = 2;
@@ -55,6 +65,28 @@ export const FINISH_PRIORITY = [
 ];
 
 const KNOWN_FINISH_KEYS = new Set(FINISH_PRIORITY);
+
+const FINISH_PRIORITY_RANK = Object.assign(
+  Object.create(null),
+  Object.fromEntries(FINISH_PRIORITY.map((key, idx) => [key, idx]))
+);
+
+const FALLBACK_STAR_RE = /[☆★]/g;
+const FALLBACK_PRISM_RE = /◇/g;
+const FALLBACK_MALE_RE = /♂/g;
+const FALLBACK_FEMALE_RE = /♀/g;
+const FALLBACK_DELTA_RE = /δ/g;
+const COMBINING_MARKS_RE = /[\u0300-\u036f]/g;
+const NON_ALNUM_RE = /[^a-z0-9]/g;
+const STRIP_NUM_ZEROS_RE = /^([a-z]*)0+(\d+)$/;
+const SET_ERA_PREFIX_RE = /^(?:sv|swsh|sm|xy|bw|hgss|dp|pl|me|sve|mee)\s*\d*(?:\.\d+)?[a-z]?\s*[:\-–]\s*/i;
+const SET_EX_PREFIX_RE = /^ex\s+/i;
+const SET_POKEMON_WORD_RE = /\bpokemon\b/g;
+const SET_AMP_RE = /&/g;
+const SET_MCDONALDS_RE = /mcdonald'?s\s+(?:collection|promos?)\s+(\d{4})/;
+const TRAINER_KIT_TAIL_RE = /.*train(?:er|ing)kit\d*/;
+const FINISH_SPACE_UNDERSCORE_RE = /[\s_]+/g;
+const DASH_RE = /-/g;
 
 const FINISH_KEY_ALIASES = {
   normal: 'normal',
@@ -116,7 +148,48 @@ const SET_CANONICAL_ALIASES = {
 };
 
 let cachedFxRate = null;
+let cachedFxRateTs = 0;
+let cachedFxRateIsFallback = false;
+let fxRatePromise = null;
 let fallbackIndexPromise = null;
+let fallbackIndexMap = null;
+const inFlightPricing = new Map();
+const cardWriteGen = new Map();
+
+function nextCardWriteGen(cardId) {
+  const next = (cardWriteGen.get(cardId) || 0) + 1;
+  cardWriteGen.set(cardId, next);
+  return next;
+}
+
+async function fetchWithTimeout(url, opts = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+  const ms = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+    ? Number(timeoutMs)
+    : FETCH_TIMEOUT_MS;
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, opts);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  const externalSignal = opts?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      controller.abort();
+    } else if (typeof externalSignal.addEventListener === 'function') {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  try {
+    return await fetch(url, { ...opts, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
 
 // ── FX Rate (EUR -> USD) ────────────────────────────────────────────────────
 
@@ -126,108 +199,178 @@ function sanitizeFxRate(rate) {
 }
 
 export async function getEurToUsdRate() {
-  if (cachedFxRate && cachedFxRate > 0) return cachedFxRate;
+  const now = Date.now();
+  if (cachedFxRate && cachedFxRate > 0) {
+    const ttl = cachedFxRateIsFallback ? FX_FALLBACK_BACKOFF_MS : FX_TTL_MS;
+    if (now - cachedFxRateTs < ttl) {
+      return cachedFxRate;
+    }
+  }
+  if (fxRatePromise) return fxRatePromise;
 
+  const prevValidInMem =
+    cachedFxRate && !cachedFxRateIsFallback && cachedFxRate > 0.5 && cachedFxRate < 3.0
+      ? cachedFxRate
+      : null;
+
+  let staleStoredRate = null;
   try {
     const raw = localStorage.getItem(FX_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed?.rate > 0.5 && parsed.rate < 3.0 && Date.now() - parsed.ts < FX_TTL_MS) {
-        cachedFxRate = Number(parsed.rate);
-        return cachedFxRate;
+      const parsedRate = Number(parsed?.rate);
+      const parsedTs = Number(parsed?.ts);
+      if (Number.isFinite(parsedRate) && parsedRate > 0.5 && parsedRate < 3.0) {
+        staleStoredRate = parsedRate;
+        if (Number.isFinite(parsedTs) && now - parsedTs < FX_TTL_MS) {
+          cachedFxRate = parsedRate;
+          cachedFxRateTs = parsedTs;
+          cachedFxRateIsFallback = false;
+          return cachedFxRate;
+        }
       }
     }
   } catch {
     // ignore
   }
 
-  try {
-    const resp = await fetch(FX_URL, { mode: 'cors' });
-    if (resp.ok) {
-      const data = await resp.json();
-      const rate = Number(data?.rates?.USD);
-      if (Number.isFinite(rate) && rate > 0.5 && rate < 3.0) {
-        cachedFxRate = rate;
-        try {
-          localStorage.setItem(FX_CACHE_KEY, JSON.stringify({ rate, ts: Date.now() }));
-        } catch {
-          // ignore
+  fxRatePromise = (async () => {
+    try {
+      const resp = await fetchWithTimeout(FX_URL, { mode: 'cors' }, FX_TIMEOUT_MS);
+      if (resp.ok) {
+        const data = await resp.json();
+        const rate = Number(data?.rates?.USD);
+        if (Number.isFinite(rate) && rate > 0.5 && rate < 3.0) {
+          const fetchedAt = Date.now();
+          cachedFxRate = rate;
+          cachedFxRateTs = fetchedAt;
+          cachedFxRateIsFallback = false;
+          try {
+            localStorage.setItem(FX_CACHE_KEY, JSON.stringify({ rate, ts: fetchedAt }));
+          } catch {
+            // ignore
+          }
+          return rate;
         }
-        return rate;
       }
+    } catch {
+      // offline or transient failure -> fallback
     }
-  } catch {
-    // offline or transient failure -> fallback
-  }
 
-  cachedFxRate = FALLBACK_EUR_USD;
-  return cachedFxRate;
+    // Prefer stale localStorage rate over hardcoded fallback, with short 60s retry backoff
+    cachedFxRate = staleStoredRate ?? prevValidInMem ?? FALLBACK_EUR_USD;
+    cachedFxRateTs = Date.now();
+    cachedFxRateIsFallback = true;
+    return cachedFxRate;
+  })().finally(() => {
+    fxRatePromise = null;
+  });
+
+  return fxRatePromise;
 }
 
 // ── Lazy Gzipped TCGCSV Static Fallback ─────────────────────────────────────
 
+function buildFallbackMap(parsed) {
+  const map = new Map();
+  if (parsed && typeof parsed === 'object') {
+    for (const key in parsed) {
+      if (Object.prototype.hasOwnProperty.call(parsed, key)) {
+        map.set(key, parsed[key]);
+      }
+    }
+  }
+  fallbackIndexMap = map;
+  return map;
+}
+
+async function decodeMaybeGzipResponse(resp) {
+  if (typeof resp.arrayBuffer === 'function') {
+    const buf = await resp.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+    if (isGzip) {
+      if (typeof DecompressionStream === 'undefined') {
+        throw new Error('DecompressionStream unavailable for gzipped fallback index');
+      }
+      const bodyStream =
+        typeof Blob !== 'undefined' && typeof Blob.prototype.stream === 'function'
+          ? new Blob([bytes]).stream()
+          : new Response(bytes).body;
+      const decompressedStream = bodyStream.pipeThrough(new DecompressionStream('gzip'));
+      return await new Response(decompressedStream).text();
+    }
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+  return await resp.text();
+}
+
 export async function loadFallbackIndex() {
+  if (fallbackIndexMap && fallbackIndexMap.size > 0) return fallbackIndexMap;
   if (fallbackIndexPromise) return fallbackIndexPromise;
-  fallbackIndexPromise = (async () => {
+  const p = (async () => {
     try {
-      const resp = await fetch(FALLBACK_GZ_URL);
+      const resp = await fetchWithTimeout(FALLBACK_GZ_URL, {}, FALLBACK_FETCH_TIMEOUT_MS);
       if (!resp.ok) {
         console.warn('[pricing] Fallback index not available:', resp.status);
-        return {};
+        if (fallbackIndexPromise === p) fallbackIndexPromise = null;
+        return new Map();
       }
-      if (typeof DecompressionStream !== 'undefined' && resp.body) {
-        const decompressedStream = resp.body.pipeThrough(new DecompressionStream('gzip'));
-        const text = await new Response(decompressedStream).text();
-        return JSON.parse(text);
+      const text = await decodeMaybeGzipResponse(resp);
+      const map = buildFallbackMap(JSON.parse(text));
+      if (map.size === 0 && fallbackIndexPromise === p) {
+        fallbackIndexPromise = null;
       }
-      // If server auto-decompressed gzip via Content-Encoding
-      const text = await resp.text();
-      return JSON.parse(text);
+      return map;
     } catch (err) {
       console.warn('[pricing] Failed to load fallback index:', err);
-      return {};
+      if (fallbackIndexPromise === p) fallbackIndexPromise = null;
+      return new Map();
     }
   })();
-  return fallbackIndexPromise;
+  fallbackIndexPromise = p;
+  return p;
 }
 
 export function normalizeFallbackName(name) {
   return String(name || '')
-    .replace(/[☆★]/g, ' star ')
-    .replace(/◇/g, ' prism star ')
-    .replace(/♂/g, ' m ')
-    .replace(/♀/g, ' f ')
-    .replace(/δ/g, '')
+    .replace(FALLBACK_STAR_RE, ' star ')
+    .replace(FALLBACK_PRISM_RE, ' prism star ')
+    .replace(FALLBACK_MALE_RE, ' m ')
+    .replace(FALLBACK_FEMALE_RE, ' f ')
+    .replace(FALLBACK_DELTA_RE, '')
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(COMBINING_MARKS_RE, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
+    .replace(NON_ALNUM_RE, '');
 }
 
 export function normalizeFallbackLocalId(localId) {
-  const base = String(localId || '').trim().split('/')[0].trim();
-  const alnum = base.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const raw = String(localId || '').trim();
+  const slashIdx = raw.indexOf('/');
+  const base = slashIdx === -1 ? raw : raw.slice(0, slashIdx).trim();
+  const alnum = base.toLowerCase().replace(NON_ALNUM_RE, '');
   if (!alnum) return '';
-  return alnum.replace(/^([a-z]*)0+(\d+)$/, '$1$2');
+  return alnum.replace(STRIP_NUM_ZEROS_RE, '$1$2');
 }
 
 export function normalizeFallbackSet(setName) {
   let s = String(setName || '')
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(COMBINING_MARKS_RE, '')
     .toLowerCase()
     .trim();
   if (!s) return '';
   // Strip era/code prefixes like 'SV03:', 'SWSH09:', 'SM -', 'XY -', 'ME01:', 'ME:', 'SV:', 'SVE:', 'MEE:', 'EX '
-  s = s.replace(/^(?:sv|swsh|sm|xy|bw|hgss|dp|pl|me|sve|mee)\s*\d*(?:\.\d+)?[a-z]?\s*[:\-–]\s*/i, '');
-  s = s.replace(/^ex\s+/i, '');
-  s = s.replace(/\bpokemon\b/g, '');
-  s = s.replace(/&/g, 'and');
-  const mcMatch = s.match(/mcdonald'?s\s+(?:collection|promos?)\s+(\d{4})/);
+  s = s.replace(SET_ERA_PREFIX_RE, '');
+  s = s.replace(SET_EX_PREFIX_RE, '');
+  s = s.replace(SET_POKEMON_WORD_RE, '');
+  s = s.replace(SET_AMP_RE, 'and');
+  const mcMatch = s.match(SET_MCDONALDS_RE);
   if (mcMatch) {
     return `mcdonalds${mcMatch[1]}`;
   }
-  const slug = s.replace(/[^a-z0-9]/g, '');
+  const slug = s.replace(NON_ALNUM_RE, '');
   return SET_CANONICAL_ALIASES[slug] || slug;
 }
 
@@ -241,22 +384,23 @@ function isConsistentFallbackSet(requestedNormSet, entrySetName) {
     (requestedNormSet.includes('trainerkit') || requestedNormSet.includes('trainingkit')) &&
     (entryNormSet.includes('trainerkit') || entryNormSet.includes('trainingkit'))
   ) {
-    const reqTail = requestedNormSet.replace(/.*train(?:er|ing)kit\d*/, '');
+    const reqTail = requestedNormSet.replace(TRAINER_KIT_TAIL_RE, '');
     if (reqTail && entryNormSet.includes(reqTail)) return true;
   }
   return false;
 }
 
 export async function lookupFallbackPrice({ name, localId, setName }) {
-  const index = await loadFallbackIndex();
-  if (!index || typeof index !== 'object') return null;
+  const indexMap = await loadFallbackIndex();
+  if (!(indexMap instanceof Map) || indexMap.size === 0) return null;
 
   const normName = normalizeFallbackName(name);
   const normNum = normalizeFallbackLocalId(localId);
-  const rawAlnumNum = String(localId || '')
-    .split('/')[0]
+  const rawLocal = String(localId || '');
+  const slashIdx = rawLocal.indexOf('/');
+  const rawAlnumNum = (slashIdx === -1 ? rawLocal : rawLocal.slice(0, slashIdx))
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
+    .replace(NON_ALNUM_RE, '');
   const normSet = normalizeFallbackSet(setName);
 
   if (!normName || !normNum) return null;
@@ -277,21 +421,24 @@ export async function lookupFallbackPrice({ name, localId, setName }) {
 
   // Pass 1: exact set-disambiguated keys (zero cross-set contamination)
   if (normSet) {
-    for (const nm of nameVariants) {
-      for (const num of numVariants) {
-        const key = `${nm}|${num}|${normSet}`;
-        if (index[key]) {
-          return { key, entry: index[key], setMatched: true };
+    for (let i = 0; i < nameVariants.length; i++) {
+      const nm = nameVariants[i];
+      for (let j = 0; j < numVariants.length; j++) {
+        const key = `${nm}|${numVariants[j]}|${normSet}`;
+        const entry = indexMap.get(key);
+        if (entry) {
+          return { key, entry, setMatched: true };
         }
       }
     }
   }
 
   // Pass 2: primary key with strict set-consistency guard whenever setName is known
-  for (const nm of nameVariants) {
-    for (const num of numVariants) {
-      const key = `${nm}|${num}`;
-      const entry = index[key];
+  for (let i = 0; i < nameVariants.length; i++) {
+    const nm = nameVariants[i];
+    for (let j = 0; j < numVariants.length; j++) {
+      const key = `${nm}|${numVariants[j]}`;
+      const entry = indexMap.get(key);
       if (!entry) continue;
       if (isConsistentFallbackSet(normSet, entry.setName)) {
         return { key, entry, setMatched: Boolean(normSet) };
@@ -310,12 +457,16 @@ async function fetchJustTcgConditions(tcgplayerProductId) {
 
   try {
     const url = `https://api.justtcg.com/v1/cards?tcgplayerId=${encodeURIComponent(tcgplayerProductId)}`;
-    const resp = await fetch(url, {
-      headers: {
-        'X-API-Key': apiKey,
-        Accept: 'application/json',
+    const resp = await fetchWithTimeout(
+      url,
+      {
+        headers: {
+          'X-API-Key': apiKey,
+          Accept: 'application/json',
+        },
       },
-    });
+      FETCH_TIMEOUT_MS
+    );
     if (!resp.ok) {
       return { status: 'error', byFinish: null };
     }
@@ -358,9 +509,11 @@ async function fetchJustTcgConditions(tcgplayerProductId) {
 // ── Normalization, Outlier Guard & Finish Mapping ───────────────────────────
 
 function toPosNum(val) {
-  if (val == null || val === '') return null;
+  if (val == null || val === '' || typeof val === 'boolean') return null;
   const n = Number(val);
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const rounded = Math.round(n * 100) / 100;
+  return rounded > 0 ? rounded : null;
 }
 
 function round2(val) {
@@ -370,9 +523,11 @@ function round2(val) {
 export function normalizeFinishKey(rawKey) {
   const s = String(rawKey || '').trim();
   if (!s) return null;
-  const dashed = s.toLowerCase().replace(/[\s_]+/g, '-');
+  const lower = s.toLowerCase();
+  if (KNOWN_FINISH_KEYS.has(lower)) return lower;
+  const dashed = lower.replace(FINISH_SPACE_UNDERSCORE_RE, '-');
   if (KNOWN_FINISH_KEYS.has(dashed)) return dashed;
-  const compact = s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const compact = lower.replace(NON_ALNUM_RE, '');
   return FINISH_KEY_ALIASES[compact] || null;
 }
 
@@ -570,11 +725,9 @@ function deriveAvailableFinishes(variants, tcgMap, cardmarket, { variantsDetaile
     finishes.add('holofoil');
   }
 
-  const ordered = Array.from(finishes).sort((a, b) => {
-    const ia = FINISH_PRIORITY.indexOf(a);
-    const ib = FINISH_PRIORITY.indexOf(b);
-    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-  });
+  const ordered = Array.from(finishes).sort(
+    (a, b) => (FINISH_PRIORITY_RANK[a] ?? 99) - (FINISH_PRIORITY_RANK[b] ?? 99)
+  );
 
   // Prefer the first finish (in Standard/Unlimited-first priority order) that actually has TCGplayer pricing
   const defaultFinish = ordered.find((f) => Boolean(tcgMap[f])) || ordered[0];
@@ -715,24 +868,14 @@ function buildFinishRecord(
 
 // ── Public Main Entrypoint ──────────────────────────────────────────────────
 
-export async function fetchCardPricing(card, { forceRefresh = false } = {}) {
-  const cardId = card?.id || card?.cardId;
-  if (!cardId) {
-    throw new Error('fetchCardPricing requires a card with id/cardId');
-  }
-
-  if (!forceRefresh) {
-    const cached = await getCachedPrice(cardId);
-    if (cached && Number(cached.pricingVersion) >= PRICING_BUNDLE_VERSION) {
-      return cached;
-    }
-  }
-
-  const [rawEurToUsd, tcgdexData] = await Promise.all([
+async function fetchCardPricingUncached(card, cardId, { writeCache = true, gen = null } = {}) {
+  const [rawEurToUsd, tcgdexRes] = await Promise.all([
     getEurToUsdRate(),
     fetchTcgdexCard(cardId),
   ]);
   const eurToUsd = sanitizeFxRate(rawEurToUsd);
+  const tcgdexData = tcgdexRes?.data ?? null;
+  const transientError = Boolean(tcgdexRes?.transientError);
 
   const variants = tcgdexData?.variants || null;
   const variantsDetailed = tcgdexData?.variants_detailed || null;
@@ -876,24 +1019,205 @@ export async function fetchCardPricing(card, { forceRefresh = false } = {}) {
     updatedAt: new Date().toISOString(),
   };
 
-  await setCachedPrice(cardId, bundle);
-  return bundle;
+  const liveFailed = !tcgdexData;
+  const hasAnyPrice =
+    tcgplayerSource !== 'none' || cardmarketSource !== 'none' || justTcgRes.byFinish != null;
+  const shouldCache = !transientError && !(liveFailed && !hasAnyPrice);
+
+  if (writeCache && shouldCache && (gen == null || cardWriteGen.get(cardId) === gen)) {
+    try {
+      await setCachedPrice(cardId, bundle);
+    } catch {
+      // ignore IDB cache write failure
+    }
+  }
+  return { bundle, shouldCache };
+}
+
+export async function fetchCardPricing(card, { forceRefresh = false } = {}) {
+  const cardId = card?.id || card?.cardId;
+  if (!cardId) {
+    throw new Error('fetchCardPricing requires a card with id/cardId');
+  }
+
+  const forceKey = `${cardId}:1`;
+  const normalKey = `${cardId}:0`;
+
+  // In-flight request deduplication: share concurrent fetches for the same card
+  if (inFlightPricing.has(forceKey)) {
+    return inFlightPricing.get(forceKey);
+  }
+  if (!forceRefresh && inFlightPricing.has(normalKey)) {
+    return inFlightPricing.get(normalKey);
+  }
+
+  const key = forceRefresh ? forceKey : normalKey;
+  if (forceRefresh) {
+    inFlightPricing.delete(normalKey);
+  }
+  const gen = nextCardWriteGen(cardId);
+  const promise = (async () => {
+    if (!forceRefresh) {
+      try {
+        const cached = await getCachedPrice(cardId);
+        if (cached && Number(cached.pricingVersion) >= PRICING_BUNDLE_VERSION) {
+          return cached;
+        }
+      } catch {
+        // ignore IDB cache read error and proceed with live fetch
+      }
+    }
+    const res = await fetchCardPricingUncached(card, cardId, { writeCache: true, gen });
+    return res.bundle;
+  })().finally(() => {
+    if (inFlightPricing.get(key) === promise) {
+      inFlightPricing.delete(key);
+    }
+  });
+
+  inFlightPricing.set(key, promise);
+  return promise;
+}
+
+/**
+ * Batch pricing loader using single-transaction IndexedDB cache reads/writes
+ * and bounded concurrent deduplicated live fetches for cache misses.
+ * @param {Array<object>} cards
+ * @param {{ forceRefresh?: boolean, concurrency?: number }} [opts]
+ * @returns {Promise<Map<string, object>>} Map of cardId -> pricingBundle
+ */
+export async function fetchCardPricingBatch(
+  cards,
+  { forceRefresh = false, concurrency = 4 } = {}
+) {
+  const results = new Map();
+  if (!Array.isArray(cards) || cards.length === 0) return results;
+
+  const uniqueCards = [];
+  const seenIds = new Set();
+  for (let i = 0; i < cards.length; i++) {
+    const card = cards[i];
+    const cardId = card?.id || card?.cardId;
+    if (!cardId || seenIds.has(cardId)) continue;
+    seenIds.add(cardId);
+    uniqueCards.push({ card, cardId });
+  }
+  if (uniqueCards.length === 0) return results;
+
+  let cachedMap = null;
+  if (!forceRefresh && typeof getCachedPricesBatch === 'function') {
+    try {
+      cachedMap = await getCachedPricesBatch(uniqueCards.map((c) => c.cardId));
+    } catch {
+      cachedMap = null;
+    }
+  }
+
+  const misses = [];
+  for (let i = 0; i < uniqueCards.length; i++) {
+    const entry = uniqueCards[i];
+    const hit = cachedMap ? cachedMap.get(entry.cardId) : null;
+    if (hit && Number(hit.pricingVersion) >= PRICING_BUNDLE_VERSION) {
+      results.set(entry.cardId, hit);
+    } else {
+      misses.push(entry);
+    }
+  }
+
+  if (misses.length === 0) return results;
+
+  const freshToCache = [];
+  const rawConcurrency = Number(concurrency);
+  const clampedConcurrency = Number.isFinite(rawConcurrency)
+    ? Math.max(1, Math.min(6, Math.trunc(rawConcurrency)))
+    : 4;
+  const workerCount = Math.max(1, Math.min(clampedConcurrency, misses.length));
+  let cursor = 0;
+
+  const runWorker = async () => {
+    while (cursor < misses.length) {
+      const idx = cursor++;
+      const { card, cardId } = misses[idx];
+      const forceKey = `${cardId}:1`;
+      const normalKey = `${cardId}:0`;
+      const existing = inFlightPricing.get(forceKey) || (!forceRefresh ? inFlightPricing.get(normalKey) : null);
+      if (existing) {
+        try {
+          const bundle = await existing;
+          if (bundle) results.set(cardId, bundle);
+        } catch {
+          // ignore individual failure in batch
+        }
+        continue;
+      }
+
+      const key = forceRefresh ? forceKey : normalKey;
+      if (forceRefresh) {
+        inFlightPricing.delete(normalKey);
+      }
+      const gen = nextCardWriteGen(cardId);
+      let cacheEligible = false;
+      const promise = fetchCardPricingUncached(card, cardId, { writeCache: false, gen })
+        .then((res) => {
+          cacheEligible = Boolean(res?.shouldCache);
+          return res?.bundle || null;
+        })
+        .finally(() => {
+          if (inFlightPricing.get(key) === promise) {
+            inFlightPricing.delete(key);
+          }
+        });
+      inFlightPricing.set(key, promise);
+
+      try {
+        const bundle = await promise;
+        if (bundle) {
+          results.set(cardId, bundle);
+          if (cacheEligible && cardWriteGen.get(cardId) === gen) {
+            freshToCache.push({ cardId, bundle, gen });
+          }
+        }
+      } catch {
+        // ignore individual failure in batch
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, runWorker));
+
+  const toWrite = freshToCache.filter((entry) => cardWriteGen.get(entry.cardId) === entry.gen);
+  if (toWrite.length > 0 && typeof setCachedPricesBatch === 'function') {
+    try {
+      await setCachedPricesBatch(toWrite);
+    } catch {
+      // ignore IDB cache write failure
+    }
+  }
+  return results;
 }
 
 async function fetchTcgdexCard(cardId) {
   try {
-    const resp = await fetch(`${TCGDEX_CARD_URL}${encodeURIComponent(cardId)}`, { mode: 'cors' });
-    if (!resp.ok) return null;
-    return await resp.json();
+    const resp = await fetchWithTimeout(
+      `${TCGDEX_CARD_URL}${encodeURIComponent(cardId)}`,
+      { mode: 'cors' },
+      FETCH_TIMEOUT_MS
+    );
+    if (!resp.ok) {
+      const transientError = resp.status === 429 || resp.status >= 500;
+      return { data: null, transientError };
+    }
+    const data = await resp.json();
+    return { data, transientError: false };
   } catch {
-    return null;
+    return { data: null, transientError: true };
   }
 }
 
 export function formatFinishLabel(finish) {
   const norm = normalizeFinishKey(finish);
   if (norm && FINISH_LABELS[norm]) return FINISH_LABELS[norm];
-  return FINISH_LABELS[finish] || String(finish || 'Standard').replace(/-/g, ' ');
+  return FINISH_LABELS[finish] || String(finish || 'Standard').replace(DASH_RE, ' ');
 }
 
 function resolveStripFinishRecord(pricingBundle, finish) {
@@ -964,8 +1288,13 @@ export function formatPriceSourceStrip(
   const hasTcgMid = Number.isFinite(fm.tcgplayerMid) && fm.tcgplayerMid > 0;
   const anyTcgPrice = hasTcgMkt || hasTcgLow || hasTcgMid;
 
-  const hasCmEur = Number.isFinite(fm.cardmarketTrendEur) && fm.cardmarketTrendEur > 0;
-  const hasCmUsd = Number.isFinite(fm.cardmarketTrendUsd) && fm.cardmarketTrendUsd > 0;
+  const hasCmTrendEur = Number.isFinite(fm.cardmarketTrendEur) && fm.cardmarketTrendEur > 0;
+  const hasCmTrendUsd = Number.isFinite(fm.cardmarketTrendUsd) && fm.cardmarketTrendUsd > 0;
+  const hasCmAvg30Eur = Number.isFinite(fm.cardmarketAvg30Eur) && fm.cardmarketAvg30Eur > 0;
+  const hasCmAvg30Usd = Number.isFinite(fm.cardmarketAvg30Usd) && fm.cardmarketAvg30Usd > 0;
+  const hasCmEur = hasCmTrendEur || hasCmAvg30Eur;
+  const hasCmUsd = hasCmTrendUsd || hasCmAvg30Usd;
+  const useAvg30Fallback = !hasCmTrendEur && !hasCmTrendUsd && (hasCmAvg30Eur || hasCmAvg30Usd);
   const hasBlendedCmEur = Number.isFinite(fm.cardmarketBlendedEur) && fm.cardmarketBlendedEur > 0;
 
   const tcgActive = Boolean(active.tcgplayerMarket || active.tcgplayerLow || active.tcgplayerMid);
@@ -1003,7 +1332,8 @@ export function formatPriceSourceStrip(
   } else if (hasCmEur || hasCmUsd) {
     const fbTag = tcgActive && !anyTcgPrice ? ' Fallback' : '';
     const scopeTag = fm.cardmarketScope === 'reverse' ? ' Reverse' : '';
-    parts.push(`Source: Cardmarket${scopeTag} Trend${fbTag} (EUR→USD)`);
+    const metricLabel = useAvg30Fallback ? '30d Avg' : 'Trend';
+    parts.push(`Source: Cardmarket${scopeTag} ${metricLabel}${fbTag} (EUR→USD)`);
   } else if (anyTcgPrice) {
     const tcgVal = hasTcgMkt
       ? `${formatUsd(fm.tcgplayerMarket)}${hasTcgLow ? ` (Low ${formatUsd(fm.tcgplayerLow)})` : ''}`
@@ -1027,10 +1357,20 @@ export function formatPriceSourceStrip(
     parts.push('⚠ Buyout alert: active TCGplayer listings spiked above Market');
   }
 
-  if (hasCmEur) {
-    const cmUsdVal = hasCmUsd ? fm.cardmarketTrendUsd : round2(fm.cardmarketTrendEur * fx);
+  if (hasCmTrendEur) {
+    const cmUsdVal = hasCmTrendUsd ? fm.cardmarketTrendUsd : round2(fm.cardmarketTrendEur * fx);
     const euLabel = fm.cardmarketScope === 'reverse' ? 'EU Reverse ref' : 'EU ref';
     parts.push(`${euLabel}: ${formatEur(fm.cardmarketTrendEur)} (≈ ${formatUsd(cmUsdVal)} @ ${fx.toFixed(2)})`);
+  } else if (hasCmAvg30Eur) {
+    const cmUsdVal = hasCmAvg30Usd ? fm.cardmarketAvg30Usd : round2(fm.cardmarketAvg30Eur * fx);
+    const euLabel = fm.cardmarketScope === 'reverse' ? 'EU Reverse 30d ref' : 'EU 30d ref';
+    parts.push(`${euLabel}: ${formatEur(fm.cardmarketAvg30Eur)} (≈ ${formatUsd(cmUsdVal)} @ ${fx.toFixed(2)})`);
+  } else if (hasCmAvg30Usd) {
+    const euLabel = fm.cardmarketScope === 'reverse' ? 'EU Reverse 30d ref' : 'EU 30d ref';
+    parts.push(`${euLabel}: ${formatUsd(fm.cardmarketAvg30Usd)}`);
+  } else if (hasCmTrendUsd) {
+    const euLabel = fm.cardmarketScope === 'reverse' ? 'EU Reverse ref' : 'EU ref';
+    parts.push(`${euLabel}: ${formatUsd(fm.cardmarketTrendUsd)}`);
   } else if (hasBlendedCmEur) {
     const blendedUsd =
       Number.isFinite(fm.cardmarketBlendedUsd) && fm.cardmarketBlendedUsd > 0

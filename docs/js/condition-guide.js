@@ -1,13 +1,86 @@
 /**
- * Condition Lab: inspect worn card specimens, compare your own photo, and grade a card from a checklist.
+ * Condition Lab: inspect worn real-card specimens, compare your own photo, and grade from a checklist.
  * Exports CONDITIONS, getConditionByCode(code), renderConditionLab(containerEl, opts), openConditionComparator(opts).
- * The card drawings live in specimen.js, and card-look.js matches them to a real card's colours and foil. Sizes quoted on the pins match the sizes drawn there.
  */
 
-import { specimenSvg } from './specimen.js';
-import { cardLook, loadCardEdges, SAMPLE_LOOK } from './card-look.js';
+import { specimenSvg, rulerMarkup, tierWearSvg, cardOutlinePath } from './specimen.js';
+import { cardLook, loadCardEdges } from './card-look.js';
 
 let instanceCounter = 0;
+
+/** Four real Pokémon TCG reference presets (CORS: * high-res WebP from TCGdex, zero repo bloat). */
+const REFERENCE_CARDS = [
+  {
+    id: 'base1-4',
+    name: 'Charizard',
+    shortName: 'Charizard',
+    tag: 'Yellow Holo',
+    swatch: 'linear-gradient(135deg, #f6cf45, #ea580c)',
+    serial: '#4/102',
+    setId: 'base1',
+    setName: 'Base Set',
+    finish: 'holofoil',
+    family: 'yellow',
+    image: 'https://assets.tcgdex.net/en/base/base1/4/high.webp',
+  },
+  {
+    id: 'sv03-223',
+    name: 'Charizard ex',
+    shortName: 'Charizard ex',
+    tag: 'Silver SIR',
+    swatch: 'linear-gradient(135deg, #e2e8f0, #475569)',
+    serial: '#223/197',
+    setId: 'sv03',
+    setName: 'Obsidian Flames',
+    finish: 'holofoil',
+    family: 'full',
+    image: 'https://assets.tcgdex.net/en/sv/sv03/223/high.webp',
+  },
+  {
+    id: 'sv02-203',
+    name: 'Magikarp',
+    shortName: 'Magikarp IR',
+    tag: 'Full-Art IR',
+    swatch: 'linear-gradient(135deg, #38bdf8, #f97316)',
+    serial: '#203/193',
+    setId: 'sv02',
+    setName: 'Paldea Evolved',
+    finish: 'holofoil',
+    family: 'full',
+    image: 'https://assets.tcgdex.net/en/sv/sv02/203/high.webp',
+  },
+  {
+    id: 'base1-58',
+    name: 'Pikachu',
+    shortName: 'Pikachu',
+    tag: 'Non-Holo',
+    swatch: 'linear-gradient(135deg, #fde047, #eab308)',
+    serial: '#58/102',
+    setId: 'base1',
+    setName: 'Base Set',
+    finish: 'normal',
+    family: 'yellow',
+    image: 'https://assets.tcgdex.net/en/base/base1/58/high.webp',
+  },
+];
+
+const REFERENCE_BY_ID = new Map(REFERENCE_CARDS.map((c) => [c.id, c]));
+const MAX_IMAGE_URL_CACHE = 200;
+const MAX_PHOTO_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_PHOTO_UPLOAD_DIM = 1800;
+const loadedImageUrls = new Set();
+const failedImageUrls = new Set();
+let cachedEdgeFinder = null;
+let presetsPreloaded = false;
+
+function addBoundedUrl(set, url) {
+  if (!url || set.has(url)) return;
+  if (set.size >= MAX_IMAGE_URL_CACHE) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+  }
+  set.add(url);
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -27,7 +100,38 @@ function fmtMult(m) {
   return `${Math.round(m * 100)}%`;
 }
 
-/** The five ungraded condition tiers, in the order CONTRACTS.md defines. */
+function isOnline() {
+  return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
+
+function preloadPresetImages() {
+  if (presetsPreloaded || typeof Image === 'undefined' || !isOnline()) return;
+  presetsPreloaded = true;
+  const run = () => {
+    for (const card of REFERENCE_CARDS) {
+      if (!card.image || loadedImageUrls.has(card.image) || failedImageUrls.has(card.image)) continue;
+      const img = new Image();
+      img.onload = () => addBoundedUrl(loadedImageUrls, card.image);
+      img.onerror = () => addBoundedUrl(failedImageUrls, card.image);
+      img.src = card.image;
+    }
+  };
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(run, { timeout: 1200 });
+  } else {
+    setTimeout(run, 550);
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => {
+    failedImageUrls.clear();
+    presetsPreloaded = false;
+    preloadPresetImages();
+  });
+}
+
+/** The five ungraded condition tiers, in CONTRACTS.md order. */
 export const CONDITIONS = [
   {
     code: 'NM',
@@ -35,23 +139,23 @@ export const CONDITIONS = [
     shortLabel: 'Near Mint',
     defaultMultiplier: 1.00,
     color: '#10b981',
-    summary: 'Looks pack fresh. At most a couple of tiny marks you have to hunt for.',
-    passes: ['Sharp corners and clean colour right to the edge', 'One or two pinpoint white ticks', 'Faint factory print lines', 'Lies completely flat'],
-    disqualifies: ['Three or more ticks, or a cluster of them', 'Scratches you can see face-on', 'Any bend, crease or stain'],
+    summary: 'Pack fresh. At most 1–2 pinpoint marks.',
+    passes: ['Sharp corners, clean ink', '1–2 pinpoint back ticks', 'Faint factory print lines', 'Lies flat'],
+    disqualifies: ['3+ ticks or tick cluster', 'Face-on scratches', 'Any bend, crease, or stain'],
     defects: ['Factory print line', 'Tiny edge glint', 'One white tick', 'Corner speck'],
     hotspots: [
-      { id: 'nm-f1', num: 1, side: 'front', x: 30, y: 24.3, title: 'Factory print line', severity: 'Minimal', size: 'Not wear',
-        boundary: 'Dead straight lines come from the printing press, so they do not lower the grade. A line that wanders or crosses others is a scratch.',
-        description: 'A hair-thin, perfectly straight line across the foil. Tilt the card to find it.' },
-      { id: 'nm-f2', num: 2, side: 'front', x: 97.5, y: 40, title: 'Tiny edge glint', severity: 'Minimal', size: '6 mm',
-        boundary: 'Up to 20 mm of edge wear is still NM.',
-        description: 'The blade left a sliver of bare paper at the cut. You only see it up close.' },
-      { id: 'nm-b1', num: 3, side: 'back', x: 97, y: 10.2, title: 'One white tick', severity: 'Minimal', size: '1 mm',
-        boundary: 'One or two ticks are NM. Three or more, or a cluster, is LP.',
-        description: 'A speck of white paper showing through the dark border. Common straight from the pack.' },
-      { id: 'nm-b2', num: 4, side: 'back', x: 3, y: 97.4, title: 'Corner speck', severity: 'Minimal', size: '2 mm',
-        boundary: 'A pinpoint is NM. White you notice at arm’s length is LP.',
-        description: 'A tiny fleck on the corner. The corner itself is still sharp.' },
+      { id: 'nm-f1', num: 1, side: 'front', x: 30, y: 24.3, px: 20, py: 19.5, title: 'Factory print line', severity: 'Minimal', size: 'Not wear',
+        boundary: 'Straight press lines stay NM; wandering lines are scratches.',
+        description: 'Hair-thin press line across foil; visible when tilted.' },
+      { id: 'nm-f2', num: 2, side: 'front', x: 97.5, y: 40, px: 90, py: 40, title: 'Tiny edge glint', severity: 'Minimal', size: '6 mm',
+        boundary: '≤20 mm total edge wear stays NM.',
+        description: 'Micro sliver of bare paper along the cut edge.' },
+      { id: 'nm-b1', num: 3, side: 'back', x: 97, y: 10.2, px: 89.5, py: 12, title: 'One white tick', severity: 'Minimal', size: '1 mm',
+        boundary: '1–2 ticks = NM; 3+ or a cluster = LP.',
+        description: 'Pinpoint white speck on the dark blue border.' },
+      { id: 'nm-b2', num: 4, side: 'back', x: 3, y: 97.4, px: 11, py: 91.5, title: 'Corner speck', severity: 'Minimal', size: '2 mm',
+        boundary: 'Pinpoint = NM; visible at arm’s length = LP.',
+        description: 'Tiny corner fleck; tip stays razor sharp.' },
     ],
   },
   {
@@ -60,29 +164,29 @@ export const CONDITIONS = [
     shortLabel: 'Light Play',
     defaultMultiplier: 0.85,
     color: '#84cc16',
-    summary: 'Light sleeve or binder wear. Still looks clean at arm’s length.',
-    passes: ['Up to 80 mm of light edge wear in total', 'A few faint scratches', 'A light rub on up to half of one side', 'A shallow bend under 10 mm with no crease'],
-    disqualifies: ['A continuous white strip along a side', 'Scratches that dull the foil', 'Any crease, stain or ink'],
+    summary: 'Light sleeve wear. Clean at arm’s length.',
+    passes: ['≤80 mm light edge wear', 'Few faint foil hairlines', 'Light rub ≤50% of one side', 'Shallow bend ≤10 mm (no crease)'],
+    disqualifies: ['Continuous white edge strip', 'Dulling foil scratches', 'Any crease, stain, or ink'],
     defects: ['Faint foil scratches', 'Light edge wear', 'Fingerprint', 'Cluster of white ticks', 'Corner whitening', 'Light rub'],
     hotspots: [
-      { id: 'lp-f1', num: 1, side: 'front', x: 31, y: 30, title: 'Faint foil scratches', severity: 'Minor', size: '18 mm longest',
-        boundary: 'Up to 40 mm is LP. Longer than that is MP.',
-        description: 'A few fine hairlines from sliding in and out of a sleeve. Easiest to see under the angled lamp.' },
-      { id: 'lp-f2', num: 2, side: 'front', x: 2.5, y: 35, title: 'Light edge wear', severity: 'Minor', size: '26 mm',
-        boundary: 'Up to 80 mm is LP. Up to 160 mm is MP.',
-        description: 'The outer rim has started to lose ink and shows thin white paper.' },
-      { id: 'lp-f3', num: 3, side: 'front', x: 68.5, y: 69, title: 'Fingerprint', severity: 'Minor', size: '11 × 13 mm',
-        boundary: 'If it wipes off with a dry microfibre cloth, it does not count. If it stays, treat it as dirt.',
-        description: 'Skin oil sitting on the gloss. Never use water or cleaner on a card.' },
-      { id: 'lp-b1', num: 4, side: 'back', x: 97, y: 30, title: 'Cluster of white ticks', severity: 'Minor', size: '5 ticks over 14 mm',
-        boundary: 'One or two ticks are NM. A cluster like this is LP. Joined into a strip, it is MP.',
-        description: 'Each chip is tiny, but together they stand out against the dark border.' },
-      { id: 'lp-b2', num: 5, side: 'back', x: 3.5, y: 97, title: 'Corner whitening', severity: 'Minor', size: '7 mm',
-        boundary: 'Thin white on a sharp corner is LP. A rounded corner is MP.',
-        description: 'Ink worn off the tip. The corner still has its shape.' },
-      { id: 'lp-b3', num: 6, side: 'back', x: 65, y: 62, title: 'Light rub', severity: 'Minor', size: '410 mm²',
-        boundary: 'Up to 315 mm² can still be NM. Up to half of one side is LP.',
-        description: 'Dulled gloss from sliding face to back in a stack.' },
+      { id: 'lp-f1', num: 1, side: 'front', x: 31, y: 30, px: 22, py: 23, title: 'Faint foil scratches', severity: 'Minor', size: '18 mm max',
+        boundary: '≤40 mm faint hairlines = LP; longer = MP.',
+        description: 'Fine sleeve hairlines caught under angled light.' },
+      { id: 'lp-f2', num: 2, side: 'front', x: 2.5, y: 35, px: 10.5, py: 35, title: 'Light edge wear', severity: 'Minor', size: '26 mm',
+        boundary: '≤80 mm total = LP; ≤160 mm = MP.',
+        description: 'Thin line of ink loss exposing white rim.' },
+      { id: 'lp-f3', num: 3, side: 'front', x: 68.5, y: 69, px: 80, py: 67, title: 'Fingerprint', severity: 'Minor', size: '11 × 13 mm',
+        boundary: 'Dry-wipeable oil doesn’t count; permanent smudge = dirt.',
+        description: 'Surface skin oil on gloss; never use liquid cleaner.' },
+      { id: 'lp-b1', num: 4, side: 'back', x: 97, y: 30, px: 89, py: 30, title: 'Cluster of white ticks', severity: 'Minor', size: '5 ticks / 14 mm',
+        boundary: '1–2 ticks = NM; cluster = LP; solid strip = MP.',
+        description: 'Grouped pinpoint chips along the dark border.' },
+      { id: 'lp-b2', num: 5, side: 'back', x: 3.5, y: 97, px: 11.5, py: 91, title: 'Corner whitening', severity: 'Minor', size: '7 mm',
+        boundary: 'Thin white on sharp tip = LP; rounded tip = MP.',
+        description: 'Light tip whitening; corner keeps its crisp shape.' },
+      { id: 'lp-b3', num: 6, side: 'back', x: 65, y: 62, px: 80, py: 50, title: 'Light rub', severity: 'Minor', size: '410 mm²',
+        boundary: '≤315 mm² = NM; up to half one side = LP.',
+        description: 'Softly dulled gloss from sliding unsleeved.' },
     ],
   },
   {
@@ -91,32 +195,32 @@ export const CONDITIONS = [
     shortLabel: 'Mod Play',
     defaultMultiplier: 0.68,
     color: '#f59e0b',
-    summary: 'Clearly used. You see the wear without looking for it, but the card is solid.',
-    passes: ['Up to 160 mm of edge wear in total', 'Scratches you can see in normal light', 'A dent up to 25 mm²', 'One short crease, up to 20 mm'],
-    disqualifies: ['White edges most of the way round', 'A long crease, or one through the art', 'Tears, holes, ink or water damage'],
+    summary: 'Visible play wear, structurally solid.',
+    passes: ['≤160 mm edge wear', 'Visible surface scratches', 'Dent ≤25 mm²', 'One crease ≤20 mm'],
+    disqualifies: ['Full-perimeter whitening', 'Crease >20 mm or through art', 'Tears, holes, ink, or water'],
     defects: ['Crossing scratches', 'Fingernail dent', 'Edge nick', 'Corner crease', 'White edge strip', 'Rounded corner', 'Binder ring dent'],
     hotspots: [
-      { id: 'mp-f1', num: 1, side: 'front', x: 45, y: 29, title: 'Crossing scratches', severity: 'Moderate', size: '48 mm longest',
-        boundary: 'Anything over 40 mm is MP. If the shine is gone, it is HP.',
-        description: 'Scratches in several directions that catch the light at any angle.' },
-      { id: 'mp-f2', num: 2, side: 'front', x: 78, y: 66, title: 'Fingernail dent', severity: 'Moderate', size: '16 mm²',
-        boundary: 'Up to 25 mm² is MP. Bigger, or showing through the back, is HP.',
-        description: 'A small pressed-in mark. Invisible face-on in flat light, obvious from the side.' },
-      { id: 'mp-f3', num: 3, side: 'front', x: 96.5, y: 46.6, title: 'Edge nick', severity: 'Moderate', size: '5 mm wide',
-        boundary: 'A dinged edge is MP. A missing or torn piece is Damaged.',
-        description: 'The edge took a knock and lost a small bite of colour.' },
-      { id: 'mp-f4', num: 4, side: 'front', x: 9, y: 93, title: 'Corner crease', severity: 'Moderate', size: '15 mm',
-        boundary: 'Up to 20 mm is MP. Longer is HP.',
-        description: 'A short bend that broke the ink. Any crease rules out LP.' },
-      { id: 'mp-b1', num: 5, side: 'back', x: 3, y: 41, title: 'White edge strip', severity: 'Moderate', size: '42 mm',
-        boundary: 'All edge wear together can reach 160 mm at MP.',
-        description: 'The ticks have joined into one line of bare paper.' },
-      { id: 'mp-b2', num: 6, side: 'back', x: 96.5, y: 97, title: 'Rounded corner', severity: 'Moderate', size: '12 mm',
-        boundary: 'Slightly soft is MP. Fuzzy, with layers showing, is HP.',
-        description: 'The corner has lost its point as well as its ink.' },
-      { id: 'mp-b3', num: 7, side: 'back', x: 38, y: 68, title: 'Binder ring dent', severity: 'Moderate', size: '22 mm²',
-        boundary: 'Up to 25 mm² is MP. Bigger is HP.',
-        description: 'A binder ring pressed through the page and left an oval.' },
+      { id: 'mp-f1', num: 1, side: 'front', x: 45, y: 29, px: 34, py: 21, title: 'Crossing scratches', severity: 'Moderate', size: '48 mm max',
+        boundary: '>40 mm = MP; frosted/dull foil = HP.',
+        description: 'Multi-angle scratches visible face-on.' },
+      { id: 'mp-f2', num: 2, side: 'front', x: 78, y: 66, px: 87, py: 63, title: 'Fingernail dent', severity: 'Moderate', size: '16 mm²',
+        boundary: '≤25 mm² = MP; larger or through-back = HP.',
+        description: 'Shallow indent popped out by angled light.' },
+      { id: 'mp-f3', num: 3, side: 'front', x: 96.5, y: 46.6, px: 88.5, py: 46.6, title: 'Edge nick', severity: 'Moderate', size: '5 mm wide',
+        boundary: 'Dinged rim = MP; torn or missing chunk = DMG.',
+        description: 'Localized border knock removing a sliver of ink.' },
+      { id: 'mp-f4', num: 4, side: 'front', x: 9, y: 93, px: 19, py: 88, title: 'Corner crease', severity: 'Moderate', size: '15 mm',
+        boundary: '≤20 mm = MP; longer = HP. Any crease rules out LP.',
+        description: 'Short stress bend cracking the corner ink.' },
+      { id: 'mp-b1', num: 5, side: 'back', x: 3, y: 41, px: 11, py: 41, title: 'White edge strip', severity: 'Moderate', size: '42 mm',
+        boundary: 'Up to 160 mm combined edge wear stays MP.',
+        description: 'Ticks merged into a continuous white paper strip.' },
+      { id: 'mp-b2', num: 6, side: 'back', x: 96.5, y: 97, px: 88, py: 90.5, title: 'Rounded corner', severity: 'Moderate', size: '12 mm',
+        boundary: 'Slightly soft = MP; fuzzy swollen layers = HP.',
+        description: 'Blunted tip missing both ink and sharpness.' },
+      { id: 'mp-b3', num: 7, side: 'back', x: 38, y: 68, px: 49, py: 70, title: 'Binder ring dent', severity: 'Moderate', size: '22 mm²',
+        boundary: '≤25 mm² = MP; larger = HP.',
+        description: 'Oval pressure mark from a 3-ring binder.' },
     ],
   },
   {
@@ -125,32 +229,32 @@ export const CONDITIONS = [
     shortLabel: 'Heavy Play',
     defaultMultiplier: 0.48,
     color: '#f97316',
-    summary: 'Worn all over, but in one piece and safe to play in a sleeve.',
-    passes: ['White edges most of the way round', 'Scuffing on both sides', 'A long crease, if the card still lies flat', 'Several dents or worn-in dirt'],
-    disqualifies: ['Any tear, hole or missing piece', 'A fold that makes the card hinge', 'Water damage, ink or layers peeling apart'],
+    summary: 'Heavy all-over wear, still sleeve-playable.',
+    passes: ['Heavy perimeter whitening', 'Both-side scuffing', 'Long flat crease (>20 mm)', 'Multiple dents or dirt'],
+    disqualifies: ['Any tear, hole, or missing piece', 'Hinged fold', 'Water, ink, or peeling layers'],
     defects: ['Long crease', 'Heavy scuffing', 'Flaking edge', 'Heavy edge chipping', 'Frayed corner', 'Crease showing through', 'Worn patch'],
     hotspots: [
-      { id: 'hp-f1', num: 1, side: 'front', x: 27, y: 7.8, title: 'Long crease', severity: 'Major', size: '35 mm',
-        boundary: 'Over 20 mm is HP. If the card hinges or splits there, it is Damaged.',
-        description: 'The paper fibres have snapped, leaving a raised white line.' },
-      { id: 'hp-f2', num: 2, side: 'front', x: 52, y: 33, title: 'Heavy scuffing', severity: 'Major', size: '46 × 26 mm',
-        boundary: 'Scuffing on both sides is HP. Scraped down to bare paper is Damaged.',
-        description: 'The foil has gone cloudy and the picture has lost its shine.' },
-      { id: 'hp-f3', num: 3, side: 'front', x: 97, y: 54, title: 'Flaking edge', severity: 'Major', size: '70 mm this side',
-        boundary: 'Over 160 mm in total is HP.',
-        description: 'Ink is coming away in flakes, well into the border.' },
-      { id: 'hp-b1', num: 4, side: 'back', x: 3, y: 52, title: 'Heavy edge chipping', severity: 'Major', size: '78 mm this side',
-        boundary: 'Over 160 mm in total is HP. Missing chunks make it Damaged.',
-        description: 'Years of shuffling without sleeves. The dark back shows it best.' },
-      { id: 'hp-b2', num: 5, side: 'back', x: 95.5, y: 96.5, title: 'Frayed corner', severity: 'Major', size: '15 mm',
-        boundary: 'Soft and fuzzy is HP. A flap you can lift is Damaged.',
-        description: 'The corner is blunt and the paper layers have swollen.' },
-      { id: 'hp-b3', num: 6, side: 'back', x: 77, y: 14, title: 'Crease showing through', severity: 'Major', size: '35 mm',
-        boundary: 'A crease that shows on both sides is HP at best.',
-        description: 'The same crease as the front, mirrored. Always check both sides.' },
-      { id: 'hp-b4', num: 7, side: 'back', x: 65, y: 71.5, title: 'Worn patch', severity: 'Major', size: '40 × 26 mm',
-        boundary: 'Scuffing on both sides is HP.',
-        description: 'Rubbed on bare tables until the colour faded.' },
+      { id: 'hp-f1', num: 1, side: 'front', x: 27, y: 7.8, px: 34, py: 13.5, title: 'Long crease', severity: 'Major', size: '35 mm',
+        boundary: '>20 mm = HP; hinged or split fold = DMG.',
+        description: 'Snapped paper fibers leaving a raised white ridge.' },
+      { id: 'hp-f2', num: 2, side: 'front', x: 52, y: 33, px: 64, py: 25, title: 'Heavy scuffing', severity: 'Major', size: '46 × 26 mm',
+        boundary: 'Both-side scuffing = HP; raw scraped paper = DMG.',
+        description: 'Cloudy abrasion dulling foil shine across art.' },
+      { id: 'hp-f3', num: 3, side: 'front', x: 97, y: 54, px: 89, py: 54, title: 'Flaking edge', severity: 'Major', size: '70 mm side',
+        boundary: '>160 mm total edge wear = HP.',
+        description: 'Deep jagged ink flaking well into border.' },
+      { id: 'hp-b1', num: 4, side: 'back', x: 3, y: 52, px: 11.5, py: 52, title: 'Heavy edge chipping', severity: 'Major', size: '78 mm side',
+        boundary: '>160 mm total = HP; missing chunks = DMG.',
+        description: 'Heavy unsleeved shuffle wear along dark back.' },
+      { id: 'hp-b2', num: 5, side: 'back', x: 95.5, y: 96.5, px: 86.5, py: 90, title: 'Frayed corner', severity: 'Major', size: '15 mm',
+        boundary: 'Soft/fuzzy = HP; liftable flap = DMG.',
+        description: 'Blunt corner with swollen cardstock layers.' },
+      { id: 'hp-b3', num: 6, side: 'back', x: 77, y: 14, px: 67.5, py: 18, title: 'Crease showing through', severity: 'Major', size: '35 mm',
+        boundary: 'Through-card crease caps grade at HP.',
+        description: 'Mirrored front crease visible on reverse.' },
+      { id: 'hp-b4', num: 7, side: 'back', x: 65, y: 71.5, px: 77, py: 75, title: 'Worn patch', severity: 'Major', size: '40 × 26 mm',
+        boundary: 'Scuffing on both sides = HP.',
+        description: 'Faded matte zone from bare-table play.' },
     ],
   },
   {
@@ -159,35 +263,35 @@ export const CONDITIONS = [
     shortLabel: 'Damaged',
     defaultMultiplier: 0.28,
     color: '#ef4444',
-    summary: 'Torn, soaked, folded, holed or written on. One of these is enough.',
-    passes: ['Still the real card, sold as damaged', 'Photograph and describe every problem'],
-    disqualifies: ['Missing large pieces: many shops will not take it at all'],
+    summary: 'Torn, folded, soaked, holed, or inked.',
+    passes: ['Authentic card sold as DMG', 'Disclose every flaw'],
+    disqualifies: ['Large missing pieces (often unbuyable)'],
     defects: ['Fold right across', 'Peeling layer', 'Water damage', 'Pinhole', 'Pen mark', 'Torn edge', 'Fold from behind', 'Water line'],
     hotspots: [
-      { id: 'dmg-f1', num: 1, side: 'front', x: 42, y: 50.3, title: 'Fold right across', severity: 'Severe', size: '63 mm',
-        boundary: 'A fold that lets the card hinge is Damaged, whatever else it looks like.',
-        description: 'Bent double at some point. The card no longer lies flat.' },
-      { id: 'dmg-f2', num: 2, side: 'front', x: 88, y: 8, title: 'Peeling layer', severity: 'Severe', size: '17 mm',
-        boundary: 'Once the layers split and show the core, it is Damaged.',
-        description: 'The printed layer has lifted and curled away from the card.' },
-      { id: 'dmg-f3', num: 3, side: 'front', x: 20, y: 80, title: 'Water damage', severity: 'Severe', size: 'Whole width',
-        boundary: 'Any water stain or rippling is Damaged, even on a clean card.',
-        description: 'The paper swelled and dried wavy, leaving a brown tide line.' },
-      { id: 'dmg-f4', num: 4, side: 'front', x: 16.5, y: 56.8, title: 'Pinhole', severity: 'Severe', size: '1.5 mm hole',
-        boundary: 'Any hole through the card is Damaged.',
-        description: 'Pinned to a wall once. Hold it up to a light and it shines through.' },
-      { id: 'dmg-f5', num: 5, side: 'front', x: 73, y: 76.5, title: 'Pen mark', severity: 'Severe', size: '15 mm',
-        boundary: 'Any writing is Damaged. So is colouring in white edges to hide them.',
-        description: 'A previous owner’s initials, soaked into the paper.' },
-      { id: 'dmg-b1', num: 6, side: 'back', x: 8, y: 35, title: 'Torn edge', severity: 'Severe', size: '9 mm deep',
-        boundary: 'Any tear is Damaged, even a short one.',
-        description: 'Ripped right through every layer, so it shows on both sides.' },
-      { id: 'dmg-b2', num: 7, side: 'back', x: 58, y: 50.3, title: 'Fold from behind', severity: 'Severe', size: '63 mm',
-        boundary: 'A fold that lets the card hinge is Damaged.',
-        description: 'The ink split along the whole fold.' },
-      { id: 'dmg-b3', num: 8, side: 'back', x: 62, y: 84, title: 'Water line', severity: 'Severe', size: 'Whole width',
-        boundary: 'Any water stain or rippling is Damaged.',
-        description: 'The stain and the ripples go through to the back.' },
+      { id: 'dmg-f1', num: 1, side: 'front', x: 42, y: 50.3, px: 43, py: 42.5, title: 'Fold right across', severity: 'Severe', size: '63 mm',
+        boundary: 'Any hinged fold is DMG regardless of edges.',
+        description: 'Full-width bend; card no longer lies flat.' },
+      { id: 'dmg-f2', num: 2, side: 'front', x: 88, y: 8, px: 74, py: 17, title: 'Peeling layer', severity: 'Severe', size: '17 mm',
+        boundary: 'Layer separation exposing inner core = DMG.',
+        description: 'Lifted top print layer curling off the core.' },
+      { id: 'dmg-f3', num: 3, side: 'front', x: 20, y: 80, px: 22, py: 86, title: 'Water damage', severity: 'Severe', size: 'Full width',
+        boundary: 'Any moisture stain or warping = DMG.',
+        description: 'Swollen wavy paper with brown tide line.' },
+      { id: 'dmg-f4', num: 4, side: 'front', x: 16.5, y: 56.8, px: 25.5, py: 57, title: 'Pinhole', severity: 'Severe', size: '1.5 mm hole',
+        boundary: 'Any puncture through cardstock = DMG.',
+        description: 'Through-hole that lets light pass cleanly.' },
+      { id: 'dmg-f5', num: 5, side: 'front', x: 73, y: 76.5, px: 86, py: 74, title: 'Pen mark', severity: 'Severe', size: '15 mm',
+        boundary: 'Any writing or edge-inking = DMG.',
+        description: 'Permanent ink absorbed into card face.' },
+      { id: 'dmg-b1', num: 6, side: 'back', x: 8, y: 35, px: 18, py: 35, title: 'Torn edge', severity: 'Severe', size: '9 mm deep',
+        boundary: 'Any tear through border = DMG.',
+        description: 'Jagged rip through all cardstock layers.' },
+      { id: 'dmg-b2', num: 7, side: 'back', x: 58, y: 50.3, px: 57, py: 42.5, title: 'Fold from behind', severity: 'Severe', size: '63 mm',
+        boundary: 'Any hinged fold is DMG.',
+        description: 'Split ink along full-width fold line.' },
+      { id: 'dmg-b3', num: 8, side: 'back', x: 62, y: 84, px: 64, py: 73, title: 'Water line', severity: 'Severe', size: 'Full width',
+        boundary: 'Any moisture stain or ripple = DMG.',
+        description: 'Tide stain and waves bled through to back.' },
     ],
   },
 ];
@@ -201,60 +305,58 @@ export function getConditionByCode(code) {
   return CONDITIONS.find((c) => c.code === norm) || null;
 }
 
-/**
- * Defect Checklist Wizard categories & grading rules.
- */
+/** Defect Checklist Wizard categories & conservative grading caps. */
 const WIZARD_CATEGORIES = [
   {
     id: 'edges',
     title: 'Edges & Corners',
     items: [
-      { id: 'w-ticks-1-2', label: '1–2 tiny white ticks on the back edge', hint: 'Only visible when looking closely', cap: 'NM' },
-      { id: 'w-ticks-3-plus', label: '3+ white ticks or small whitening cluster', hint: 'Scattered specks on the back border', cap: 'LP' },
-      { id: 'w-edge-silver-lt', label: 'Light border silvering (scratch edges)', hint: 'Thin metallic glint along 1–2 front edges', cap: 'LP' },
-      { id: 'w-corner-pin', label: 'Pinpoint corner whitening (1–2 corners)', hint: 'Tiny white dot, corners still sharp', cap: 'LP' },
-      { id: 'w-edge-strip', label: 'Short white edge strips / chipping', hint: 'Continuous whitening on part of an edge', cap: 'MP' },
-      { id: 'w-corner-round', label: 'Light corner rounding or edge ding', hint: 'Slightly blunted or bumped tip', cap: 'MP' },
-      { id: 'w-edge-heavy', label: 'Heavy continuous edge chipping', hint: 'Long jagged white flaking along 1+ full sides', cap: 'HP' },
-      { id: 'w-corner-fray', label: 'Frayed / blunted / fuzzy corners', hint: 'Swollen rounded paper layers on tips', cap: 'HP' }
-    ]
+      { id: 'w-ticks-1-2', label: '1–2 pinpoint back ticks', hint: 'Visible up close only', cap: 'NM' },
+      { id: 'w-ticks-3-plus', label: '3+ ticks or whitening cluster', hint: 'Scattered back-edge specks', cap: 'LP' },
+      { id: 'w-edge-silver-lt', label: 'Light border silvering', hint: 'Thin glint on 1–2 front edges', cap: 'LP' },
+      { id: 'w-corner-pin', label: 'Pinpoint corner whitening', hint: 'Tiny tip dot, still sharp', cap: 'LP' },
+      { id: 'w-edge-strip', label: 'White edge strips / chips', hint: 'Continuous partial whitening', cap: 'MP' },
+      { id: 'w-corner-round', label: 'Light corner rounding / ding', hint: 'Slightly blunted tip', cap: 'MP' },
+      { id: 'w-edge-heavy', label: 'Heavy continuous chipping', hint: 'Long white flaking on 1+ sides', cap: 'HP' },
+      { id: 'w-corner-fray', label: 'Frayed / swollen corners', hint: 'Fuzzy separated paper tips', cap: 'HP' },
+    ],
   },
   {
     id: 'surface',
     title: 'Surface & Holo',
     items: [
-      { id: 'w-print-line', label: 'Faint factory roller print line', hint: 'Razor-straight line from manufacturing', cap: 'NM' },
-      { id: 'w-holo-faint', label: 'Faint holo hairline scratches (1–3)', hint: 'Only seen when tilted in bright light', cap: 'LP' },
-      { id: 'w-smudge-lt', label: 'Light fingerprint or faint smudge', hint: 'Minor oil sheen, no permanent staining', cap: 'LP' },
-      { id: 'w-rub-lt', label: 'Light surface rub / sleeve dulling', hint: 'Subtle back or text-box micro-scuff', cap: 'LP' },
-      { id: 'w-holo-mod', label: 'Moderate crisscrossing holo scratches', hint: 'Noticeable straight-on in normal lighting', cap: 'MP' },
-      { id: 'w-grime-mod', label: 'Noticeable grime / cloudy smudge patch', hint: 'Dulls glossy laminate noticeably', cap: 'MP' },
-      { id: 'w-holo-heavy', label: 'Heavy frosted holo scuffing / flaking', hint: 'Dense opaque scratching hides holo shine', cap: 'HP' }
-    ]
+      { id: 'w-print-line', label: 'Factory roller print line', hint: 'Straight press line', cap: 'NM' },
+      { id: 'w-holo-faint', label: '1–3 faint holo hairlines', hint: 'Visible under angled light', cap: 'LP' },
+      { id: 'w-smudge-lt', label: 'Light fingerprint / smudge', hint: 'Minor surface oil sheen', cap: 'LP' },
+      { id: 'w-rub-lt', label: 'Light sleeve rub', hint: 'Subtle gloss dulling', cap: 'LP' },
+      { id: 'w-holo-mod', label: 'Crossing holo scratches', hint: 'Visible face-on in room light', cap: 'MP' },
+      { id: 'w-grime-mod', label: 'Cloudy smudge / grime', hint: 'Noticeable matte patch', cap: 'MP' },
+      { id: 'w-holo-heavy', label: 'Heavy frosted holo scuff', hint: 'Dense scratching hides shine', cap: 'HP' },
+    ],
   },
   {
     id: 'structure',
     title: 'Structure & Creases',
     items: [
-      { id: 'w-edge-nick', label: 'Small edge nick / tiny rim bite', hint: 'Minor pressed ding without paper tear', cap: 'MP' },
-      { id: 'w-dent-1', label: 'Binder dent / fingernail indent (shallow)', hint: '1 curved dimple seen under raking light', cap: 'MP' },
-      { id: 'w-micro-crease', label: 'Tiny hairline corner micro-crease', hint: 'Short (<1 cm) stress bend, no wide crack', cap: 'MP' },
-      { id: 'w-dent-multi', label: 'Multiple or deep pressure dents', hint: 'Deep binder ring marks or pinched spots', cap: 'HP' },
-      { id: 'w-crease-vis', label: 'Visible crease breaking ink / fibers', hint: 'Clear white stress vein across card', cap: 'HP' },
-      { id: 'w-fold-heavy', label: 'Deep fold / hinged bend across card', hint: 'Card won’t lie flat or folds like a hinge', cap: 'DMG' }
-    ]
+      { id: 'w-edge-nick', label: 'Small edge nick', hint: 'Pressed rim knock, no tear', cap: 'MP' },
+      { id: 'w-dent-1', label: 'Shallow binder / nail dent', hint: 'Single dimple in angled light', cap: 'MP' },
+      { id: 'w-micro-crease', label: 'Corner micro-crease (≤10 mm)', hint: 'Short stress bend', cap: 'MP' },
+      { id: 'w-dent-multi', label: 'Multiple / deep dents', hint: 'Deep binder ring or pinch marks', cap: 'HP' },
+      { id: 'w-crease-vis', label: 'Visible fiber-breaking crease', hint: 'White stress vein across card', cap: 'HP' },
+      { id: 'w-fold-heavy', label: 'Deep hinged fold', hint: 'Card hinges / won’t lie flat', cap: 'DMG' },
+    ],
   },
   {
     id: 'severe',
     title: 'Severe Damage',
     items: [
-      { id: 'w-peeling', label: 'Peeling or corner delamination', hint: 'Top foil layer separating from inner core', cap: 'DMG' },
-      { id: 'w-pinhole', label: 'Pinhole / thumbtack / staple puncture', hint: 'Light passes cleanly through a tiny hole', cap: 'DMG' },
-      { id: 'w-ink', label: 'Ink / pen / marker / writing / inked edge', hint: 'Foreign ink absorbed into cardstock', cap: 'DMG' },
-      { id: 'w-water', label: 'Water damage / wavy warping / tide stain', hint: 'Rippled fibers or brown moisture ring', cap: 'DMG' },
-      { id: 'w-tear', label: 'Rip / tear / missing paper chunk', hint: 'Jagged split penetrating border or core', cap: 'DMG' }
-    ]
-  }
+      { id: 'w-peeling', label: 'Peeling / delamination', hint: 'Print layer lifting from core', cap: 'DMG' },
+      { id: 'w-pinhole', label: 'Pinhole / staple puncture', hint: 'Light passes through hole', cap: 'DMG' },
+      { id: 'w-ink', label: 'Pen / marker / inked edge', hint: 'Foreign ink in cardstock', cap: 'DMG' },
+      { id: 'w-water', label: 'Water stain / warping', hint: 'Wavy fibers or tide ring', cap: 'DMG' },
+      { id: 'w-tear', label: 'Rip / tear / missing piece', hint: 'Split through border or core', cap: 'DMG' },
+    ],
+  },
 ];
 
 const WIZARD_ITEM_MAP = new Map();
@@ -265,11 +367,9 @@ for (const cat of WIZARD_CATEGORIES) {
 }
 
 /**
- * Pure conservative grading recommendation engine.
- * Rules:
- *  - Highest severity checked defect sets the floor (NM -> DMG).
- *  - Stacking rule: 3+ distinct LP-level defects nudge conservatively to MP.
- *  - Stacking rule: 3+ distinct MP-level defects nudge conservatively to HP.
+ * Conservative grading engine:
+ * - Highest checked defect sets the ceiling (NM -> DMG).
+ * - 3+ distinct LP defects stack down to MP; 3+ distinct MP defects stack down to HP.
  */
 function evaluateChecklist(checkedIds) {
   const checked = Array.from(checkedIds)
@@ -277,11 +377,7 @@ function evaluateChecklist(checkedIds) {
     .filter(Boolean);
 
   if (checked.length === 0) {
-    return {
-      tier: 'NM',
-      reason: 'Nothing ticked yet. A crisp, flat card with clean edges is Near Mint.',
-      cappedBy: []
-    };
+    return { tier: 'NM', reason: 'No flaws checked — defaults to Near Mint.', cappedBy: [] };
   }
 
   let worstRank = 0;
@@ -295,59 +391,51 @@ function evaluateChecklist(checkedIds) {
   let stackNote = '';
   if (worstRank === 1 && byTier.LP.length >= 3) {
     worstRank = 2;
-    stackNote = ` ${byTier.LP.length} separate LP flaws together bring it down to MP.`;
+    stackNote = ` ${byTier.LP.length} LP flaws stack down to MP.`;
   } else if (worstRank === 2 && byTier.MP.length >= 3) {
     worstRank = 3;
-    stackNote = ` ${byTier.MP.length} separate MP flaws together bring it down to HP.`;
+    stackNote = ` ${byTier.MP.length} MP flaws stack down to HP.`;
   }
 
   const tier = TIER_ORDER[worstRank];
-  const baseWorstTier = TIER_ORDER[
-    checked.reduce((mx, i) => Math.max(mx, TIER_RANK[i.cap]), 0)
-  ];
+  const baseWorstTier = TIER_ORDER[checked.reduce((mx, i) => Math.max(mx, TIER_RANK[i.cap]), 0)];
   const drivers = byTier[baseWorstTier];
-  const driverText = drivers.map((d) => `"${d.label}"`).join(', ');
+  const driverText = drivers.map((d) => d.label).join(', ');
 
-  let reason;
-  if (tier === 'NM') {
-    reason = `Only factory-fresh marks ticked (${driverText}), so it is still Near Mint.`;
-  } else if (stackNote) {
-    reason = `You ticked ${driverText}.${stackNote}`;
-  } else {
-    reason = `${tier} is the best it can be, because you ticked ${driverText}.`;
-  }
+  const reason = tier === 'NM'
+    ? `Factory-only marks (${driverText}) — stays NM.`
+    : stackNote
+      ? `Checked ${driverText}.${stackNote}`
+      : `Capped at ${tier} by ${driverText}.`;
 
   return { tier, reason, cappedBy: drivers };
 }
 
-/**
- * Close-up extras per pin. line: the ruler, in drawing units (10 = 1 mm). span: how wide the close-up is, in mm.
- * gauge: a value against the most NM, LP and MP allow. HP covers everything above that, short of damage.
- */
+/** Close-up geometry per pin (10 drawing units = 1 mm). */
 const EDGE_STOPS = [20, 80, 160];
 const DENT_STOPS = [0.5, 4, 25];
 const CREASE_STOPS = [0, 10, 20];
 const CLOSEUPS = {
-  'nm-f2': { line: [612, 320, 612, 380], span: 16, gauge: ['Edge wear on this side', 6, EDGE_STOPS, 'mm'] },
+  'nm-f2': { line: [612, 320, 612, 380], span: 16, gauge: ['Edge wear (side)', 6, EDGE_STOPS, 'mm'] },
   'nm-b1': { line: [604, 84, 604, 96], span: 10 },
-  'nm-b2': { span: 10, gauge: ['Edge wear on this side', 3, EDGE_STOPS, 'mm'] },
+  'nm-b2': { span: 10, gauge: ['Edge wear (side)', 3, EDGE_STOPS, 'mm'] },
   'lp-f1': { line: [108, 232, 262, 328], span: 26 },
-  'lp-f2': { line: [24, 180, 24, 440], span: 34, gauge: ['Edge wear on this side', 35, EDGE_STOPS, 'mm'] },
+  'lp-f2': { line: [24, 180, 24, 440], span: 34, gauge: ['Edge wear (side)', 35, EDGE_STOPS, 'mm'] },
   'lp-f3': { line: [376, 690, 484, 690], span: 24 },
-  'lp-b1': { line: [600, 192, 600, 342], span: 22, gauge: ['Edge wear on this side', 21, EDGE_STOPS, 'mm'] },
+  'lp-b1': { line: [600, 192, 600, 342], span: 22, gauge: ['Edge wear (side)', 21, EDGE_STOPS, 'mm'] },
   'lp-b2': { span: 14 },
   'lp-b3': { line: [292, 474, 508, 620], span: 36, gauge: ['Scuffed area', 410, [315, 2772, 5544], 'mm²'] },
   'mp-f1': { line: [40, 148, 478, 345], span: 52 },
   'mp-f2': { line: [467, 612, 513, 612], span: 14, gauge: ['Dent area', 16, DENT_STOPS, 'mm²'] },
   'mp-f3': { line: [596, 385, 596, 435], span: 14 },
   'mp-f4': { line: [22, 768, 120, 862], span: 24, gauge: ['Crease length', 15, CREASE_STOPS, 'mm'] },
-  'mp-b1': { line: [32, 150, 32, 570], span: 48, gauge: ['Edge wear on this side', 113, EDGE_STOPS, 'mm'] },
-  'mp-b2': { span: 18, gauge: ['Edge wear on this side', 113, EDGE_STOPS, 'mm'] },
+  'mp-b1': { line: [32, 150, 32, 570], span: 48, gauge: ['Edge wear (side)', 113, EDGE_STOPS, 'mm'] },
+  'mp-b2': { span: 18, gauge: ['Edge wear (side)', 113, EDGE_STOPS, 'mm'] },
   'mp-b3': { line: [208, 636, 272, 616], span: 16, gauge: ['Dent area', 22, DENT_STOPS, 'mm²'] },
   'hp-f1': { line: [258, 12, 16, 268], span: 42, gauge: ['Crease length', 35, CREASE_STOPS, 'mm'] },
   'hp-f2': { line: [120, 200, 540, 376], span: 52 },
-  'hp-f3': { span: 40, gauge: ['Edge wear on this side', 284, EDGE_STOPS, 'mm'] },
-  'hp-b1': { span: 40, gauge: ['Edge wear on this side', 306, EDGE_STOPS, 'mm'] },
+  'hp-f3': { span: 40, gauge: ['Edge wear (side)', 284, EDGE_STOPS, 'mm'] },
+  'hp-b1': { span: 40, gauge: ['Edge wear (side)', 306, EDGE_STOPS, 'mm'] },
   'hp-b2': { span: 20 },
   'hp-b3': { line: [372, 12, 614, 268], span: 42, gauge: ['Crease length', 35, CREASE_STOPS, 'mm'] },
   'hp-b4': { span: 46 },
@@ -361,21 +449,27 @@ const CLOSEUPS = {
   'dmg-b3': { span: 40 },
 };
 
-/**
- * Measured limits from TCGplayer's Card Conditioning Standards (March 2025) and its card imperfections guide.
- * Each cell is the most a card can have and still make that grade.
- */
 const LIMITS_SOURCE = 'https://help.tcgplayer.com/hc/en-us/articles/26141121045143-Understanding-Card-Condition-Imperfections-A-Comprehensive-Guide';
 const MATRIX_ROWS = [
-  { category: 'Edge and corner wear', hint: 'total length', NM: '20 mm', LP: '80 mm', MP: '160 mm', HP: 'Over 160 mm', DMG: 'Any' },
-  { category: 'Scratches', hint: 'longest', NM: '40 mm, faint', LP: '40 mm', MP: 'Over 40 mm', HP: 'Any', DMG: 'Any' },
-  { category: 'Scuffing', hint: 'area', NM: '315 mm²', LP: 'Half of one side', MP: 'One whole side', HP: 'Both sides', DMG: 'Any' },
-  { category: 'Dents', hint: 'area', NM: 'One pinpoint', LP: '4 mm²', MP: '25 mm²', HP: 'Over 25 mm²', DMG: 'Any' },
-  { category: 'Bends and creases', hint: 'length', NM: 'None', LP: '10 mm bend, no crease', MP: '20 mm, crease allowed', HP: 'Over 20 mm', DMG: 'Card hinges' },
-  { category: 'Dirt', hint: 'area', NM: 'None', LP: '2.5 mm²', MP: '27.5 mm²', HP: 'Over 27.5 mm²', DMG: 'Any' },
-  { category: 'Layers peeling', hint: 'area', NM: 'None', LP: 'None', MP: '2.5 mm²', HP: '10 mm²', DMG: 'Over 10 mm²' },
-  { category: 'Tears, holes, ink, water', hint: '', NM: 'None', LP: 'None', MP: 'None', HP: 'None', DMG: 'Any' },
+  { category: 'Edge & corners', hint: 'total length', NM: '≤20 mm', LP: '≤80 mm', MP: '≤160 mm', HP: '>160 mm', DMG: 'Any' },
+  { category: 'Scratches', hint: 'longest', NM: '≤40 mm faint', LP: '≤40 mm', MP: '>40 mm', HP: 'Any', DMG: 'Any' },
+  { category: 'Scuffing', hint: 'area', NM: '≤315 mm²', LP: '≤½ side', MP: '1 side', HP: 'Both sides', DMG: 'Any' },
+  { category: 'Dents', hint: 'area', NM: '1 pinpoint', LP: '≤4 mm²', MP: '≤25 mm²', HP: '>25 mm²', DMG: 'Any' },
+  { category: 'Bends & creases', hint: 'length', NM: 'None', LP: '≤10 mm bend', MP: '≤20 mm crease', HP: '>20 mm', DMG: 'Hinges' },
+  { category: 'Dirt', hint: 'area', NM: 'None', LP: '≤2.5 mm²', MP: '≤27.5 mm²', HP: '>27.5 mm²', DMG: 'Any' },
+  { category: 'Peeling layers', hint: 'area', NM: 'None', LP: 'None', MP: '≤2.5 mm²', HP: '≤10 mm²', DMG: '>10 mm²' },
+  { category: 'Tear / hole / ink / water', hint: '', NM: 'None', LP: 'None', MP: 'None', HP: 'None', DMG: 'Any' },
 ];
+
+function parseSvgNode(svgMarkup) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = svgMarkup.trim();
+  return tpl.content.firstElementChild;
+}
+
+function lookSignature(look) {
+  return `${look.family}|${look.edge}|${look.body}|${look.foil?.area || ''}|${look.foil?.pattern || ''}`;
+}
 
 export function renderConditionLab(containerEl, opts = {}) {
   if (!containerEl) return null;
@@ -384,10 +478,12 @@ export function renderConditionLab(containerEl, opts = {}) {
   const initialTierObj = getConditionByCode(opts.initialTier) || CONDITIONS[0];
   const isModalMode = Boolean(opts.inModal);
   const defaultView = (typeof window !== 'undefined' && window.innerWidth > 720) ? 'both' : 'front';
+  const initialCard = opts.card || REFERENCE_CARDS[0];
+  const initialRow = cachedEdgeFinder?.(initialCard.id) || null;
 
   const state = {
     tierCode: initialTierObj.code,
-    viewSide: opts.initialSide || defaultView, // 'front' | 'back' | 'both'
+    viewSide: opts.initialSide || defaultView,
     activeHotspotId: initialTierObj.hotspots[0]?.id || null,
     userPhotoDataUrl: opts.userPhotoDataUrl || null,
     photoZoom: 1,
@@ -397,10 +493,10 @@ export function renderConditionLab(containerEl, opts = {}) {
     lamp: 'room',
     lens: false,
     scope: 1,
-    card: null, // { id, name, serial, setId, setName, finish, image }
-    look: SAMPLE_LOOK,
-    picture: null, // the card's real picture, once loaded
-    checkedDefects: new Set()
+    card: initialCard,
+    look: cardLook(initialCard, initialRow),
+    picture: (initialCard.image && loadedImageUrls.has(initialCard.image)) ? initialCard.image : null,
+    checkedDefects: new Set(),
   };
 
   function getTier() {
@@ -411,31 +507,6 @@ export function renderConditionLab(containerEl, opts = {}) {
     if (typeof opts.onTierChange === 'function') {
       opts.onTierChange(state.tierCode);
     }
-  }
-
-  function applyTier(code, { notifyParent = false } = {}) {
-    const target = getConditionByCode(code);
-    if (!target) return;
-    state.tierCode = target.code;
-    state.activeHotspotId = target.hotspots[0]?.id || null;
-    updateTierView();
-    emitTierChange();
-    if (notifyParent && typeof opts.onApplyTier === 'function') {
-      opts.onApplyTier(target.code);
-    }
-  }
-
-  function selectHotspot(hotspotId, { autoSwitchSide = true } = {}) {
-    const tier = getTier();
-    const hs = tier.hotspots.find((h) => h.id === hotspotId);
-    if (!hs) return;
-    state.activeHotspotId = hs.id;
-    state.scope = 1;
-    if (autoSwitchSide && state.viewSide !== 'both' && state.viewSide !== hs.side) {
-      state.viewSide = hs.side;
-      updateSideToggleUi();
-    }
-    updateHotspotUi();
   }
 
   // Shell DOM
@@ -452,19 +523,20 @@ export function renderConditionLab(containerEl, opts = {}) {
       <header class="cl-header">
         <div>
           <h2 class="cl-title">Condition Lab</h2>
-          <p class="cl-subtitle">Pick a condition, then inspect each flaw up close.</p>
+          <p class="cl-subtitle">Inspect real-card wear · NM → DMG</p>
         </div>
         <div>
           <input id="${fileInputId}" class="cl-file-input" type="file" accept="image/*" aria-label="Upload your card photo to compare" />
-          <label for="${fileInputId}" class="cl-btn cl-btn-accent" data-role="upload-label">Compare your photo</label>
+          <label for="${fileInputId}" class="cl-btn cl-btn-accent" data-role="upload-label">Compare photo</label>
         </div>
       </header>
+      <p class="cl-upload-error" data-role="upload-error" role="alert" hidden></p>
     `}
 
-    <!-- Condition picker: test tubes filled to the share of Near Mint value -->
+    <!-- Condition tier rack -->
     <div class="cl-rack" role="tablist" aria-label="Card condition tiers">
       ${CONDITIONS.map((c) => `
-        <button type="button" class="cl-tube-btn" role="tab" data-tier-btn="${c.code}" style="--tier:${c.color};--fill:${c.defaultMultiplier}" aria-selected="false">
+        <button type="button" class="cl-tube-btn" role="tab" data-tier-btn="${c.code}" style="--tier:${c.color};--fill:${c.defaultMultiplier}" aria-selected="false" tabindex="-1">
           <span class="cl-tube" aria-hidden="true"><span class="cl-liquid"><i></i><i></i><i></i></span></span>
           <span class="cl-tube-text"><strong>${c.code}</strong><span>${c.shortLabel}</span><span class="cl-tube-value">${fmtMult(c.defaultMultiplier)}</span></span>
         </button>
@@ -472,12 +544,12 @@ export function renderConditionLab(containerEl, opts = {}) {
     </div>
 
     <div class="cl-bench" data-role="compare-layout">
-      <!-- Your photo (shown when one is given) -->
+      <!-- User photo panel (shown when provided) -->
       <section class="cl-panel cl-photo-card" data-role="photo-card" hidden>
         <div class="cl-row">
           <h3 class="cl-h3">Your card</h3>
           <div class="cl-row">
-            <button type="button" class="cl-btn cl-btn-sm" data-role="toggle-reticle" aria-pressed="false">Guide ring</button>
+            <button type="button" class="cl-btn cl-btn-sm" data-role="toggle-reticle" aria-pressed="false">Reticle</button>
             <button type="button" class="cl-btn cl-btn-sm" data-role="reset-photo">Reset</button>
             ${isModalMode ? '' : '<button type="button" class="cl-btn cl-btn-sm" data-role="remove-photo">Remove</button>'}
           </div>
@@ -485,12 +557,12 @@ export function renderConditionLab(containerEl, opts = {}) {
         <div class="cl-photo-viewport" data-role="photo-viewport">
           <img class="cl-photo-img" data-role="photo-img" alt="Your card photo" draggable="false" />
           <div class="cl-photo-reticle" aria-hidden="true"></div>
-          <div class="cl-photo-hint" data-role="photo-hint">Double-tap to zoom, drag to move</div>
+          <div class="cl-photo-hint" data-role="photo-hint">Double-tap zoom · Drag to pan</div>
         </div>
         <div class="cl-row cl-zoom-row">
           <input type="range" class="cl-zoom-slider" data-role="zoom-slider" min="1" max="4" step="0.1" value="1" aria-label="Photo zoom level" />
           <span class="cl-zoom-readout" data-role="zoom-readout">1.0×</span>
-          <div class="cl-row cl-zoom-presets">${[1, 2, 3, 4].map((z) => `<button type="button" class="cl-btn cl-btn-sm" data-zoom-preset="${z}">${z}×</button>`).join('')}</div>
+          <div class="cl-row cl-zoom-presets">${[1, 2, 3, 4].map((z) => `<button type="button" class="cl-btn cl-btn-sm" data-zoom-preset="${z}" aria-label="Zoom photo to ${z}x" aria-pressed="${z === 1 ? 'true' : 'false'}">${z}×</button>`).join('')}</div>
         </div>
       </section>
 
@@ -503,17 +575,39 @@ export function renderConditionLab(containerEl, opts = {}) {
             <button type="button" class="cl-seg-btn" data-side-btn="both">Both</button>
           </div>
           <div class="cl-segmented" role="group" aria-label="Lamp">
-            <button type="button" class="cl-seg-btn" data-lamp="room" title="Room light"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.900V16h7v-2.100A6 6 0 0 0 12 3z"/></svg><span>Room</span></button>
-            <button type="button" class="cl-seg-btn" data-lamp="rake" title="Angled light: shows scratches and dents"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5l5 4M2 11h6M4 17l5-3"/><circle cx="15" cy="12" r="4.5"/></svg><span>Angled</span></button>
-            <button type="button" class="cl-seg-btn" data-lamp="map" title="Only the wear"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h3l2-6 4 13 2.5-7H20"/></svg><span>Wear</span></button>
+            <button type="button" class="cl-seg-btn" data-lamp="room" title="Room light"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></svg><span>Room</span></button>
+            <button type="button" class="cl-seg-btn" data-lamp="rake" title="Angled light: reveals scratches & dents"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5l5 4M2 11h6M4 17l5-3"/><circle cx="15" cy="12" r="4.5"/></svg><span>Angled</span></button>
+            <button type="button" class="cl-seg-btn" data-lamp="map" title="Isolate wear"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h3l2-6 4 13 2.5-7H20"/></svg><span>Wear</span></button>
           </div>
-          <button type="button" class="cl-btn cl-btn-sm" data-role="lens-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.7-4.7"/></svg>Magnifier</button>
+          <button type="button" class="cl-btn cl-btn-sm" data-role="lens-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.7-4.7"/></svg>Loupe</button>
+        </div>
+
+        <!-- 1-Tap Reference Card Preset Strip -->
+        <div class="cl-preset-strip" data-role="preset-strip" role="group" aria-label="Reference card presets">
+          ${REFERENCE_CARDS.map((p) => `
+            <button type="button" class="cl-preset-btn" data-preset-id="${p.id}" aria-pressed="false">
+              <span class="cl-preset-dot" style="background:${p.swatch}" aria-hidden="true"></span>
+              <span class="cl-preset-meta"><strong>${escapeHtml(p.shortName)}</strong><small>${escapeHtml(p.tag)}</small></span>
+            </button>
+          `).join('')}
         </div>
 
         <div class="cl-stage" data-role="stage" data-lamp="room">
           <div class="cl-specimens-grid" data-role="specimens-grid">
-            <figure class="cl-specimen-wrap" data-side="front"><div class="cl-card-stage" data-role="front-stage"></div><figcaption>Front <span data-role="front-pin-count"></span></figcaption></figure>
-            <figure class="cl-specimen-wrap" data-side="back"><div class="cl-card-stage" data-role="back-stage"></div><figcaption>Back <span data-role="back-pin-count"></span></figcaption></figure>
+            <figure class="cl-specimen-wrap" data-side="front">
+              <div class="cl-card-stage" data-role="front-stage">
+                <div class="cl-svg-host" data-role="front-svg"></div>
+                <div class="cl-pins-host" data-role="front-pins"></div>
+              </div>
+              <figcaption>Front · <span data-role="front-pin-count"></span></figcaption>
+            </figure>
+            <figure class="cl-specimen-wrap" data-side="back">
+              <div class="cl-card-stage" data-role="back-stage">
+                <div class="cl-svg-host" data-role="back-svg"></div>
+                <div class="cl-pins-host" data-role="back-pins"></div>
+              </div>
+              <figcaption>Back · <span data-role="back-pin-count"></span></figcaption>
+            </figure>
           </div>
         </div>
 
@@ -522,12 +616,16 @@ export function renderConditionLab(containerEl, opts = {}) {
           <span class="cl-step-label" data-role="step-label"></span>
           <button type="button" class="cl-btn cl-btn-sm" data-role="next-tier">Worse →</button>
         </div>
+
         <div class="cl-row cl-card-bar">
-          <div class="cl-card-id"><img data-role="card-thumb" alt="" hidden /><div><strong data-role="card-name">Sample card</strong><span data-role="card-look">Glimmerpuff, drawn for the lab</span></div></div>
-          <button type="button" class="cl-btn cl-btn-sm" data-role="swap-card" aria-expanded="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="9" height="13" rx="2"/><path d="M16 8l3 .8a1.5 1.5 0 0 1 1 1.9l-2.5 8.5a1.5 1.5 0 0 1-1.9 1l-3-.9"/></svg>Change card</button>
+          <div class="cl-card-id">
+            <img data-role="card-thumb" alt="" hidden />
+            <div><strong data-role="card-name"></strong><span data-role="card-look"></span></div>
+          </div>
+          <button type="button" class="cl-btn cl-btn-sm" data-role="swap-card" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="9" height="13" rx="2"/><path d="M16 8l3 .8a1.5 1.5 0 0 1 1 1.9l-2.5 8.5a1.5 1.5 0 0 1-1.9 1l-3-.9"/></svg>Pick card</button>
         </div>
         <div class="cl-picker" data-role="picker" hidden>
-          <input type="search" class="cl-search" data-role="picker-search" placeholder="Search any card, e.g. Absol 67" aria-label="Search any card" autocomplete="off" />
+          <input type="search" class="cl-search" data-role="picker-search" placeholder="Search catalog (e.g. Umbreon 215)" aria-label="Search any card" autocomplete="off" />
           <div class="cl-picker-list" data-role="picker-list"></div>
         </div>
       </section>
@@ -535,8 +633,8 @@ export function renderConditionLab(containerEl, opts = {}) {
       <!-- Readout -->
       <section class="cl-panel cl-readout" data-role="tier-summary">
         <div class="cl-row">
-          <div class="cl-row"><span class="cl-tier-badge" data-role="summary-code">NM</span><h3 class="cl-h3" data-role="summary-name">Near Mint</h3></div>
-          <span class="cl-worth"><strong data-role="summary-mult"></strong> of NM value</span>
+          <div class="cl-row cl-tier-head"><span class="cl-tier-badge" data-role="summary-code">NM</span><h3 class="cl-h3" data-role="summary-name">Near Mint</h3></div>
+          <span class="cl-worth"><strong data-role="summary-mult"></strong> NM</span>
         </div>
         <p class="cl-tier-desc" data-role="summary-desc"></p>
 
@@ -568,13 +666,13 @@ export function renderConditionLab(containerEl, opts = {}) {
 
     <section class="cl-notes">
       <div class="cl-panel is-pass"><h3 class="cl-h3" data-role="passes-title"></h3><ul data-role="passes-list"></ul></div>
-      <div class="cl-panel is-fail"><h3 class="cl-h3">Drops it lower</h3><ul data-role="disqualifies-list"></ul></div>
+      <div class="cl-panel is-fail"><h3 class="cl-h3">Drops tier</h3><ul data-role="disqualifies-list"></ul></div>
     </section>
 
     <!-- Checklist -->
     <section class="cl-panel" data-role="wizard-section">
       <div class="cl-row">
-        <div><h3 class="cl-h3">Grade your card</h3><p class="cl-subtitle">Tick everything you can see. It rounds down when unsure, so buyers get no surprises.</p></div>
+        <div><h3 class="cl-h3">Grade your card</h3><p class="cl-subtitle">Check visible flaws — rounds conservatively.</p></div>
         <button type="button" class="cl-btn cl-btn-sm" data-role="wizard-reset">Clear</button>
       </div>
       <div class="cl-wizard-cats">
@@ -588,20 +686,20 @@ export function renderConditionLab(containerEl, opts = {}) {
               </label>`).join('')}
           </fieldset>`).join('')}
       </div>
-      <div class="cl-wizard-result" data-role="wizard-result">
+      <div class="cl-wizard-result" data-role="wizard-result" role="status" aria-live="polite">
         <div class="cl-rec-badge" data-role="rec-badge"><span data-role="rec-code">NM</span><small data-role="rec-mult">100%</small></div>
         <div class="cl-rec-copy"><strong data-role="rec-title"></strong><p data-role="rec-reason"></p></div>
         <button type="button" class="cl-btn cl-btn-accent" data-role="apply-recommended">Show NM</button>
       </div>
     </section>
 
-    <!-- Limits -->
+    <!-- Condition limits table -->
     <section class="cl-panel">
-      <h3 class="cl-h3">The most each condition allows</h3>
-      <p class="cl-subtitle">Sizes from <a href="${LIMITS_SOURCE}" target="_blank" rel="noopener noreferrer">TCGplayer's grading guide</a>.</p>
+      <h3 class="cl-h3">Condition limits</h3>
+      <p class="cl-subtitle">Max per tier (<a href="${LIMITS_SOURCE}" target="_blank" rel="noopener noreferrer">TCGplayer standard</a>).</p>
       <div class="cl-matrix-scroll">
         <table class="cl-matrix">
-          <thead><tr><th scope="col">Flaw</th>${CONDITIONS.map((c) => `<th scope="col" data-matrix-col="${c.code}"><button type="button" class="cl-matrix-tier-btn" data-matrix-tier="${c.code}" style="--tier:${c.color}">${c.code}</button></th>`).join('')}</tr></thead>
+          <thead><tr><th scope="col">Flaw</th>${CONDITIONS.map((c) => `<th scope="col" data-matrix-col="${c.code}"><button type="button" class="cl-matrix-tier-btn" data-matrix-tier="${c.code}" style="--tier:${c.color}" aria-label="Select ${escapeHtml(c.label)} (${c.code})" aria-pressed="false">${c.code}</button></th>`).join('')}</tr></thead>
           <tbody>${MATRIX_ROWS.map((row) => `<tr><th scope="row">${escapeHtml(row.category)}${row.hint ? `<small>${row.hint}</small>` : ''}</th>${CONDITIONS.map((c) => `<td data-matrix-col="${c.code}">${escapeHtml(row[c.code])}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>
       </div>
@@ -610,7 +708,7 @@ export function renderConditionLab(containerEl, opts = {}) {
 
   containerEl.appendChild(root);
 
-  // Element references
+  // Cached element references (zero repeated root.querySelectorAll in hot paths)
   const q = (sel) => root.querySelector(sel);
   const qa = (sel) => Array.from(root.querySelectorAll(sel));
 
@@ -635,11 +733,17 @@ export function renderConditionLab(containerEl, opts = {}) {
     resetPhoto: q('[data-role="reset-photo"]'),
     removePhoto: q('[data-role="remove-photo"]'),
     fileInput: q(`#${fileInputId}`),
+    uploadError: q('[data-role="upload-error"]'),
     specimensGrid: q('[data-role="specimens-grid"]'),
     frontStage: q('[data-role="front-stage"]'),
     backStage: q('[data-role="back-stage"]'),
+    frontSvg: q('[data-role="front-svg"]'),
+    backSvg: q('[data-role="back-svg"]'),
+    frontPins: q('[data-role="front-pins"]'),
+    backPins: q('[data-role="back-pins"]'),
     frontPinCount: q('[data-role="front-pin-count"]'),
     backPinCount: q('[data-role="back-pin-count"]'),
+    presetStrip: q('[data-role="preset-strip"]'),
     defectStrip: q('[data-role="defect-strip"]'),
     loupeSvgSlot: q('[data-role="loupe-svg-slot"]'),
     calloutSide: q('[data-role="callout-side"]'),
@@ -649,6 +753,7 @@ export function renderConditionLab(containerEl, opts = {}) {
     calloutSize: q('[data-role="callout-size"]'),
     calloutGauge: q('[data-role="callout-gauge"]'),
     scaleLabel: q('[data-role="scale-label"]'),
+    scaleWrap: q('[data-role="scale-label"]')?.parentElement,
     scopeIn: q('[data-role="scope-in"]'),
     scopeOut: q('[data-role="scope-out"]'),
     stage: q('[data-role="stage"]'),
@@ -672,19 +777,201 @@ export function renderConditionLab(containerEl, opts = {}) {
     recMult: q('[data-role="rec-mult"]'),
     recTitle: q('[data-role="rec-title"]'),
     recReason: q('[data-role="rec-reason"]'),
-    applyRecommended: q('[data-role="apply-recommended"]')
+    applyRecommended: q('[data-role="apply-recommended"]'),
   };
+
+  const rackEl = q('.cl-rack');
+  const tierBtns = qa('[data-tier-btn]');
+  const sideBtns = qa('[data-side-btn]');
+  const lampBtns = qa('button[data-lamp]');
+  const presetBtns = qa('[data-preset-id]');
+  const zoomPresetBtns = qa('[data-zoom-preset]');
+  const matrixTierBtns = qa('[data-matrix-tier]');
+  const matrixEl = q('.cl-matrix');
+  const matrixColsByTier = new Map(TIER_ORDER.map((c) => [c, qa(`[data-matrix-col="${c}"]`)]));
+  const checkWraps = qa('[data-check-wrap]');
+  const checkInputs = qa('[data-check-input]');
+  let activeMatrixTier = null;
+
+  els.cardThumb.onerror = () => {
+    els.cardThumb.hidden = true;
+  };
+
+  // ── Persistent SVG instances (in-place wear-layer swaps: zero card-image / Poké Ball rebuilds!) ──
+  const stageSvgs = { front: null, back: null }; // { svg, clipPath, borderPath, layersHost, activeTier, idPrefix }
+  const loupeSvgs = { front: null, back: null }; // { svg, clipPath, borderPath, layersHost, ruler, activeTier, idPrefix }
+
+  let activePinEl = null;
+  let activeChipEl = null;
+  let pinMap = new Map();
+  let chipMap = new Map();
+  let pickerItems = [];
+
+  // Reusable per-side magnifier lens state
+  const lensMap = {
+    front: { el: null, handle: null, faceKey: '', rect: null, rafId: 0, pending: null },
+    back: { el: null, handle: null, faceKey: '', rect: null, rafId: 0, pending: null },
+  };
+
+  function isFrontShiny() {
+    const a = state.look.foil?.area;
+    return a === 'around' || a === 'all';
+  }
+
+  function makeSvgHandle(svg, idPrefix, tierCode) {
+    return {
+      svg,
+      idPrefix,
+      clipPath: svg.querySelector('.sp-clip-path'),
+      borderPath: svg.querySelector('.sp-border-path'),
+      layersHost: svg.querySelector('.sp-wear-layers'),
+      ruler: svg.querySelector('.sp-ruler'),
+      activeTier: tierCode,
+      mountedTiers: new Map([[tierCode, svg.querySelector(`.sp-tier-wear[data-wear-tier="${tierCode}"]`)]]),
+    };
+  }
+
+  function switchSvgTier(handle, side, tierCode, label = '') {
+    if (!handle) return;
+    if (label) handle.svg.setAttribute('aria-label', label);
+    if (handle.activeTier === tierCode) return;
+    const shape = cardOutlinePath(tierCode, side);
+    if (handle.clipPath) handle.clipPath.setAttribute('d', shape);
+    if (handle.borderPath) handle.borderPath.setAttribute('d', shape);
+
+    const prevLayer = handle.mountedTiers.get(handle.activeTier);
+    if (prevLayer) prevLayer.setAttribute('display', 'none');
+
+    let nextLayer = handle.mountedTiers.get(tierCode);
+    if (!nextLayer && handle.layersHost) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('class', 'sp-tier-wear');
+      g.setAttribute('data-wear-tier', tierCode);
+      g.innerHTML = tierWearSvg(tierCode, side, {
+        shiny: side === 'front' && isFrontShiny(),
+        idPrefix: handle.idPrefix,
+      });
+      handle.layersHost.appendChild(g);
+      handle.mountedTiers.set(tierCode, g);
+      nextLayer = g;
+    } else if (nextLayer) {
+      nextLayer.removeAttribute('display');
+    }
+    handle.activeTier = tierCode;
+  }
+
+  function invalidateFrontCaches() {
+    stageSvgs.front = null;
+    loupeSvgs.front = null;
+    lensMap.front.faceKey = '';
+  }
+
+  function ensureStageSvg(side, tier) {
+    let handle = stageSvgs[side];
+    const label = `${tier.label} card, ${side}`;
+    if (!handle) {
+      const idPrefix = `${uid}-${side[0]}s`;
+      const svg = parseSvgNode(specimenSvg({
+        tier: tier.code,
+        side,
+        look: state.look,
+        image: side === 'front' ? state.picture : null,
+        label,
+        idPrefix,
+      }));
+      handle = makeSvgHandle(svg, idPrefix, tier.code);
+      stageSvgs[side] = handle;
+      const host = side === 'front' ? els.frontSvg : els.backSvg;
+      host.replaceChildren(svg);
+    } else {
+      switchSvgTier(handle, side, tier.code, label);
+    }
+    return handle;
+  }
+
+  function ensureLoupeSvg(side, tier) {
+    let handle = loupeSvgs[side];
+    if (!handle) {
+      const idPrefix = `${uid}-${side[0]}l`;
+      const svg = parseSvgNode(specimenSvg({
+        tier: tier.code,
+        side,
+        look: state.look,
+        image: side === 'front' ? state.picture : null,
+        focus: { x: 315, y: 440, size: 240 },
+        label: `${tier.label} close-up`,
+        idPrefix,
+        withRulerSlot: true,
+      }));
+      handle = makeSvgHandle(svg, idPrefix, tier.code);
+      loupeSvgs[side] = handle;
+    } else {
+      switchSvgTier(handle, side, tier.code);
+    }
+    return handle;
+  }
+
+  function applyTier(code, { notifyParent = false } = {}) {
+    const target = getConditionByCode(code);
+    if (!target) return;
+    if (state.tierCode === target.code && !notifyParent) return;
+    state.tierCode = target.code;
+    state.activeHotspotId = target.hotspots[0]?.id || null;
+    state.scope = 1;
+    hideLens();
+    updateTierView();
+    emitTierChange();
+    if (notifyParent && typeof opts.onApplyTier === 'function') {
+      opts.onApplyTier(target.code);
+    }
+  }
+
+  function selectHotspot(hotspotId, { autoSwitchSide = true } = {}) {
+    const tier = getTier();
+    const hs = tier.hotspots.find((h) => h.id === hotspotId);
+    if (!hs) return;
+    state.activeHotspotId = hs.id;
+    state.scope = 1;
+    if (autoSwitchSide && state.viewSide !== 'both' && state.viewSide !== hs.side) {
+      state.viewSide = hs.side;
+      updateSideToggleUi();
+    }
+    updateHotspotUi();
+  }
 
   function updateSideToggleUi() {
     els.specimensGrid.classList.remove('view-front', 'view-back', 'view-both');
     els.specimensGrid.classList.add(`view-${state.viewSide}`);
-    for (const btn of qa('[data-side-btn]')) {
+    for (const btn of sideBtns) {
       const active = btn.dataset.sideBtn === state.viewSide;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    lensMap.front.rect = null;
+    lensMap.back.rect = null;
+  }
+
+  function updatePresetStripUi() {
+    const curId = state.card?.id || '';
+    for (const btn of presetBtns) {
+      const active = btn.dataset.presetId === curId;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
   }
 
+  function updateCardIdentityUi() {
+    const c = state.card;
+    els.cardName.textContent = c ? `${c.name} ${c.serial || ''}`.trim() : 'Reference card';
+    els.cardLookText.textContent = c ? [c.setName, state.look.label].filter(Boolean).join(' · ') : state.look.label;
+    els.cardThumb.hidden = !state.picture;
+    if (state.picture && els.cardThumb.src !== state.picture) {
+      els.cardThumb.src = state.picture;
+    }
+    updatePresetStripUi();
+  }
+
+  /** Fast O(1) pin highlight + zero-rebuild loupe viewBox update. */
   function updateHotspotUi() {
     const tier = getTier();
     const list = tier.hotspots;
@@ -696,16 +983,27 @@ export function renderConditionLab(containerEl, opts = {}) {
     const active = list[idx];
     if (!active) return;
 
-    for (const pin of qa('.cl-hotspot-pin')) {
-      const isAct = pin.dataset.hotspotId === active.id;
-      pin.classList.toggle('is-active', isAct);
-      pin.setAttribute('aria-pressed', String(isAct));
+    if (activePinEl) {
+      activePinEl.classList.remove('is-active');
+      activePinEl.setAttribute('aria-pressed', 'false');
     }
-    for (const chip of qa('.cl-defect-chip')) {
-      const isAct = chip.dataset.hotspotId === active.id;
-      chip.classList.toggle('is-active', isAct);
-      chip.setAttribute('aria-pressed', String(isAct));
+    const nextPin = pinMap.get(active.id) || null;
+    if (nextPin) {
+      nextPin.classList.add('is-active');
+      nextPin.setAttribute('aria-pressed', 'true');
     }
+    activePinEl = nextPin;
+
+    if (activeChipEl) {
+      activeChipEl.classList.remove('is-active');
+      activeChipEl.setAttribute('aria-pressed', 'false');
+    }
+    const nextChip = chipMap.get(active.id) || null;
+    if (nextChip) {
+      nextChip.classList.add('is-active');
+      nextChip.setAttribute('aria-pressed', 'true');
+    }
+    activeChipEl = nextChip;
 
     updateScope(active, tier);
     els.calloutSide.textContent = active.side === 'front' ? 'Front' : 'Back';
@@ -715,22 +1013,35 @@ export function renderConditionLab(containerEl, opts = {}) {
     els.calloutGauge.innerHTML = gaugeHtml(CLOSEUPS[active.id]?.gauge);
     els.calloutDesc.textContent = active.description;
     els.calloutBoundary.innerHTML = `<strong>Tier Boundary</strong> ${escapeHtml(active.boundary)}`;
-    els.calloutCounter.textContent = `${idx + 1} of ${list.length}`;
+    els.calloutCounter.textContent = `${idx + 1} / ${list.length}`;
   }
 
-  // The close-up is the same drawing as the card, cropped around the flaw, so it is a true magnification
+  /** Updates cached loupe SVG viewBox & 2-path ruler directly — zero SVG rebuild on pin click or zoom! */
   function updateScope(hs, tier) {
     const extra = CLOSEUPS[hs.id] || {};
     const span = Math.max(5, Math.min(63, (extra.span || 24) * state.scope));
+    const size = span * 10;
     const [x1, y1, x2, y2] = extra.line || [];
     const mid = extra.line ? [(x1 + x2) / 2, (y1 + y2) / 2] : [hs.x * 6.3, hs.y * 8.8];
-    // Lean towards the flaw itself, which can sit beside its ruler
     const x = extra.line ? mid[0] * 0.6 + hs.x * 6.3 * 0.4 : mid[0];
     const y = extra.line ? mid[1] * 0.6 + hs.y * 8.8 * 0.4 : mid[1];
-    els.loupeSvgSlot.innerHTML = specimenSvg({ tier: tier.code, side: hs.side, look: state.look, image: state.picture, focus: { x, y, size: span * 10 }, measure: extra.line, label: `${hs.title}, close up` });
+
+    const entry = ensureLoupeSvg(hs.side, tier);
+    if (els.loupeSvgSlot.firstElementChild !== entry.svg) {
+      els.loupeSvgSlot.replaceChildren(entry.svg);
+    }
+    const vx = Math.round((x - size / 2) * 10) / 10;
+    const vy = Math.round((y - size / 2) * 10) / 10;
+    const vs = Math.round(size * 10) / 10;
+    entry.svg.setAttribute('viewBox', `${vx} ${vy} ${vs} ${vs}`);
+    entry.svg.setAttribute('aria-label', `${hs.title}, close-up`);
+    if (entry.ruler) {
+      entry.ruler.innerHTML = extra.line ? rulerMarkup(extra.line, size) : '';
+    }
+
     const bar = [1, 2, 5, 10, 20].find((mm) => mm / span > 0.14) || 20;
     els.scaleLabel.textContent = `${bar} mm`;
-    els.scaleLabel.parentElement.style.setProperty('--bar', `${(bar / span) * 100}%`);
+    els.scaleWrap?.style.setProperty('--bar', `${(bar / span) * 100}%`);
     els.scopeIn.disabled = span <= 5;
     els.scopeOut.disabled = span >= 63;
   }
@@ -747,55 +1058,107 @@ export function renderConditionLab(containerEl, opts = {}) {
     return `<div class="cl-gauge" role="img" aria-label="${escapeHtml(label)}: ${value} ${unit}, in the ${codes[zone]} range"><span class="cl-gauge-label">${escapeHtml(label)}: <strong>${value} ${unit}</strong></span><div class="cl-gauge-bar">${codes.map((c, i) => `<span class="${i === zone ? 'is-on' : ''}" style="--tier:${getConditionByCode(c).color}">${c}</span>`).join('')}<i style="left:${at.toFixed(1)}%"></i></div><div class="cl-gauge-stops">${stops.map((s) => `<span>${s}</span>`).join('')}</div></div>`;
   }
 
-  // ── Which card is on the bench ────────────────────────────────────────────
-  async function setCard(card) {
-    state.card = card || null;
-    state.look = card ? cardLook(card, null) : SAMPLE_LOOK;
-    state.picture = null;
-    refreshCard();
-    if (!card) return;
-    // Show the matching drawn card first, and the real picture once it has arrived
-    if (card.image) {
-      const pic = new Image();
-      pic.onload = () => {
-        if (state.card !== card || !root.isConnected) return;
-        state.picture = card.image;
-        refreshCard();
-      };
-      pic.src = card.image;
+  // ── Active card loading (real TCGdex image + card-edges.bin.gz border look) ──
+  function refreshFrontStageAndLoupe() {
+    invalidateFrontCaches();
+    updateCardIdentityUi();
+    const tier = getTier();
+    ensureStageSvg('front', tier);
+    const active = tier.hotspots.find((h) => h.id === state.activeHotspotId) || tier.hotspots[0];
+    if (active && active.side === 'front') {
+      updateScope(active, tier);
     }
-    const find = await loadCardEdges();
-    if (state.card !== card || !root.isConnected) return;
-    const row = find?.(card.id);
-    if (!row) return;
-    state.look = cardLook(card, row);
-    refreshCard();
   }
 
-  function refreshCard() {
-    const c = state.card;
-    els.cardName.textContent = c ? `${c.name} ${c.serial || ''}`.trim() : 'Sample card';
-    els.cardLookText.textContent = c ? [c.setName, state.look.label].filter(Boolean).join(' · ') : 'Glimmerpuff, drawn for the lab';
-    els.cardThumb.hidden = !state.picture;
-    if (state.picture) els.cardThumb.src = state.picture;
-    const tier = getTier();
-    renderSpecimenStage(els.frontStage, 'front', tier);
-    renderSpecimenStage(els.backStage, 'back', tier);
-    updateHotspotUi();
+  function loadCardResources(target) {
+    // 1. Load real card image smoothly (with cached fast-path + graceful fallback on error)
+    if (target.image && !loadedImageUrls.has(target.image) && !failedImageUrls.has(target.image) && typeof Image !== 'undefined' && isOnline()) {
+      const pic = new Image();
+      pic.onload = () => {
+        addBoundedUrl(loadedImageUrls, target.image);
+        if (state.card !== target || !root.isConnected) return;
+        state.picture = target.image;
+        refreshFrontStageAndLoupe();
+      };
+      pic.onerror = () => {
+        addBoundedUrl(failedImageUrls, target.image);
+        // Stay gracefully on realistic card frame fallback
+      };
+      pic.src = target.image;
+    }
+
+    // 2. Resolve true border family & edge/body color from card-edges.bin.gz
+    if (cachedEdgeFinder) {
+      const row = cachedEdgeFinder(target.id);
+      if (row) {
+        const nextLook = cardLook(target, row);
+        if (lookSignature(nextLook) !== lookSignature(state.look)) {
+          state.look = nextLook;
+          refreshFrontStageAndLoupe();
+        }
+      }
+      return;
+    }
+
+    loadCardEdges().then((find) => {
+      if (!find) return;
+      cachedEdgeFinder = find;
+      if (state.card !== target || !root.isConnected) return;
+      const row = find(target.id);
+      if (!row) return;
+      const nextLook = cardLook(target, row);
+      if (lookSignature(nextLook) !== lookSignature(state.look) || nextLook.label !== state.look.label) {
+        state.look = nextLook;
+        refreshFrontStageAndLoupe();
+      }
+    }).catch(() => {});
+  }
+
+  async function setCard(card) {
+    const target = card || REFERENCE_CARDS[0];
+    const prevFrontKey = `${state.picture || ''}|${lookSignature(state.look)}`;
+    state.card = target;
+    const row = cachedEdgeFinder?.(target.id) || null;
+    state.look = cardLook(target, row);
+    state.picture = (target.image && loadedImageUrls.has(target.image)) ? target.image : null;
+
+    const nextFrontKey = `${state.picture || ''}|${lookSignature(state.look)}`;
+    if (nextFrontKey !== prevFrontKey) {
+      refreshFrontStageAndLoupe();
+    } else {
+      updateCardIdentityUi();
+    }
+    loadCardResources(target);
   }
 
   function renderPicker() {
     const query = els.pickerSearch.value.trim();
     const mine = (opts.getCards?.() || []).slice(0, 12);
     const found = query.length > 1 ? (opts.searchCards?.(query) || []).slice(0, 12) : [];
-    const list = query.length > 1 ? found : mine;
-    const button = (c, i) => `<button type="button" class="cl-pick" data-pick="${i}">${c.image ? `<img src="${escapeHtml(c.image)}" alt="" loading="lazy" onerror="this.className='cl-pick-blank';this.removeAttribute('src')" />` : '<span class="cl-pick-blank"></span>'}<span><strong>${escapeHtml(c.name)}</strong><small>${escapeHtml([c.serial, c.setName].filter(Boolean).join(' · '))}</small></span></button>`;
-    els.pickerList.innerHTML = `${query.length > 1 ? '' : '<button type="button" class="cl-pick" data-pick="sample"><span class="cl-pick-blank"></span><span><strong>Sample card</strong><small>Drawn for the lab</small></span></button>'}${list.map(button).join('')}${query.length > 1 && !list.length ? '<p class="cl-subtitle">No card found. Try the name and number, like Absol 67.</p>' : ''}`;
-    for (const btn of els.pickerList.querySelectorAll('[data-pick]')) {
-      btn.addEventListener('click', () => {
-        setCard(btn.dataset.pick === 'sample' ? null : list[Number(btn.dataset.pick)]);
-        togglePicker(false);
-      });
+    pickerItems = query.length > 1 ? found : [...REFERENCE_CARDS, ...mine.filter((c) => !REFERENCE_BY_ID.has(c.id))];
+
+    const online = isOnline();
+    const button = (c, i) => {
+      const showImg = Boolean(c.image && online && !failedImageUrls.has(c.image));
+      return `
+      <button type="button" class="cl-pick" data-pick="${i}">
+        ${showImg ? `<img src="${escapeHtml(c.image)}" alt="" loading="lazy" />` : '<span class="cl-pick-blank"></span>'}
+        <span><strong>${escapeHtml(c.name)}</strong><small>${escapeHtml([c.serial, c.setName].filter(Boolean).join(' · '))}</small></span>
+      </button>`;
+    };
+
+    els.pickerList.innerHTML = pickerItems.length
+      ? pickerItems.map(button).join('')
+      : '<p class="cl-subtitle">No match. Try name + number (e.g. Charizard 4).</p>';
+
+    for (const img of els.pickerList.querySelectorAll('img')) {
+      img.addEventListener('error', () => {
+        const failedSrc = img.getAttribute('src');
+        if (failedSrc) addBoundedUrl(failedImageUrls, failedSrc);
+        const blank = document.createElement('span');
+        blank.className = 'cl-pick-blank';
+        img.replaceWith(blank);
+      }, { once: true });
     }
   }
 
@@ -805,31 +1168,90 @@ export function renderConditionLab(containerEl, opts = {}) {
     if (open) renderPicker();
   }
 
-  // ── Magnifier that follows the pointer over a card ────────────────────────
-  const LENS = 3.2;
+  // ── 60 FPS GPU-composited Magnifier Lens (zero layout thrash) ─────────────
+  const LENS_ZOOM = 3.2;
+  const LENS_RADIUS = 84;
+  const LENS_SPAN = Math.round((630 / LENS_ZOOM) * 10) / 10;
+
+  function ensureLens(stageEl, side) {
+    const entry = lensMap[side];
+    const desiredFaceKey = side === 'front'
+      ? `${state.picture || ''}|${lookSignature(state.look)}`
+      : 'back';
+
+    if (!entry.el) {
+      const lensEl = document.createElement('div');
+      lensEl.className = 'cl-lens';
+      lensEl.hidden = true;
+      stageEl.appendChild(lensEl);
+      entry.el = lensEl;
+    }
+    if (!entry.handle || entry.faceKey !== desiredFaceKey) {
+      const idPrefix = `${uid}-ln-${side[0]}`;
+      const svg = parseSvgNode(specimenSvg({
+        tier: state.tierCode,
+        side,
+        look: state.look,
+        image: side === 'front' ? state.picture : null,
+        focus: { x: 315, y: 440, size: LENS_SPAN },
+        idPrefix,
+      }));
+      entry.el.replaceChildren(svg);
+      entry.handle = makeSvgHandle(svg, idPrefix, state.tierCode);
+      entry.faceKey = desiredFaceKey;
+    } else {
+      switchSvgTier(entry.handle, side, state.tierCode);
+    }
+    return entry;
+  }
+
+  function flushLens(stageEl, side) {
+    const entry = lensMap[side];
+    entry.rafId = 0;
+    const p = entry.pending;
+    if (!p || !state.lens) return;
+    const box = entry.rect || (entry.rect = stageEl.getBoundingClientRect());
+    const x = (p.clientX - box.left) / (box.width || 1);
+    const y = (p.clientY - box.top) / (box.height || 1);
+    if (x < 0 || y < 0 || x > 1 || y > 1) {
+      if (entry.el) entry.el.hidden = true;
+      return;
+    }
+    ensureLens(stageEl, side);
+    const lift = p.pointerType === 'touch' ? 92 : 0;
+    const tx = Math.round((x * box.width - LENS_RADIUS) * 10) / 10;
+    const ty = Math.round((y * box.height - LENS_RADIUS - lift) * 10) / 10;
+    const vx = Math.round((x * 630 - LENS_SPAN / 2) * 10) / 10;
+    const vy = Math.round((y * 880 - LENS_SPAN / 2) * 10) / 10;
+
+    entry.el.hidden = false;
+    entry.el.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+    entry.handle.svg.setAttribute('viewBox', `${vx} ${vy} ${LENS_SPAN} ${LENS_SPAN}`);
+  }
+
   function moveLens(stageEl, side, e) {
     if (!state.lens || e.target.closest('.cl-hotspot-pin')) return hideLens();
-    const box = stageEl.getBoundingClientRect();
-    const x = (e.clientX - box.left) / box.width;
-    const y = (e.clientY - box.top) / box.height;
-    if (x < 0 || y < 0 || x > 1 || y > 1) return hideLens();
-    let lens = stageEl.querySelector('.cl-lens');
-    if (!lens) {
-      lens = document.createElement('div');
-      lens.className = 'cl-lens';
-      lens.innerHTML = `<div>${specimenSvg({ tier: state.tierCode, side, look: state.look, image: state.picture })}</div>`;
-      stageEl.append(lens);
+    const entry = lensMap[side];
+    if (!entry.rect || e.type === 'pointerdown' || e.type === 'pointerenter') {
+      entry.rect = stageEl.getBoundingClientRect();
     }
-    const lift = e.pointerType === 'touch' ? 92 : 0; // keep the view clear of the finger
-    const r = lens.offsetWidth / 2 || 80;
-    lens.hidden = false;
-    lens.style.transform = `translate(${x * box.width - r}px, ${y * box.height - r - lift}px)`;
-    const inner = lens.firstElementChild;
-    inner.style.width = `${box.width * LENS}px`;
-    inner.style.transform = `translate(${r - x * box.width * LENS}px, ${r - y * box.height * LENS}px)`;
+    entry.pending = { clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType };
+    if (!entry.rafId) {
+      entry.rafId = requestAnimationFrame(() => flushLens(stageEl, side));
+    }
   }
+
   function hideLens() {
-    for (const lens of qa('.cl-lens')) lens.hidden = true;
+    for (const side of ['front', 'back']) {
+      const entry = lensMap[side];
+      if (entry.rafId) {
+        cancelAnimationFrame(entry.rafId);
+        entry.rafId = 0;
+      }
+      entry.pending = null;
+      entry.rect = null;
+      if (entry.el) entry.el.hidden = true;
+    }
   }
 
   function updatePhotoTransform() {
@@ -837,18 +1259,31 @@ export function renderConditionLab(containerEl, opts = {}) {
     state.photoPanX = Math.max(-maxPan, Math.min(maxPan, state.photoPanX));
     state.photoPanY = Math.max(-maxPan, Math.min(maxPan, state.photoPanY));
     els.photoImg.style.transform =
-      `translate(calc(-50% + ${state.photoPanX.toFixed(1)}px), calc(-50% + ${state.photoPanY.toFixed(1)}px)) scale(${state.photoZoom.toFixed(2)})`;
+      `translate3d(calc(-50% + ${state.photoPanX.toFixed(1)}px), calc(-50% + ${state.photoPanY.toFixed(1)}px), 0) scale(${state.photoZoom.toFixed(2)})`;
     els.zoomSlider.value = String(state.photoZoom);
     els.zoomReadout.textContent = `${state.photoZoom.toFixed(1)}×`;
     els.photoHint.hidden = state.photoZoom > 1.05;
+    for (const btn of zoomPresetBtns) {
+      const z = parseFloat(btn.dataset.zoomPreset) || 1;
+      const active = Math.abs(state.photoZoom - z) < 0.05;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
   }
 
   function updatePhotoVisibility() {
     const hasPhoto = Boolean(state.userPhotoDataUrl);
     els.compareLayout.classList.toggle('has-photo', hasPhoto);
     els.photoCard.hidden = !hasPhoto;
-    if (hasPhoto && els.photoImg.src !== state.userPhotoDataUrl) {
+    if (!hasPhoto) {
+      state.userPhotoDataUrl = null;
+      els.photoImg.onerror = null;
+      els.photoImg.removeAttribute('src');
+    } else if (els.photoImg.src !== state.userPhotoDataUrl) {
       els.photoImg.onerror = () => {
+        state.userPhotoDataUrl = null;
+        els.photoImg.onerror = null;
+        els.photoImg.removeAttribute('src');
         els.photoCard.hidden = true;
         els.compareLayout.classList.remove('has-photo');
       };
@@ -863,53 +1298,57 @@ export function renderConditionLab(containerEl, opts = {}) {
     els.wizardResult.style.setProperty('--rec-color', tierObj.color);
     els.recCode.textContent = tierObj.code;
     els.recMult.textContent = fmtMult(tierObj.defaultMultiplier);
-    els.recTitle.textContent = `Looks like ${tierObj.label}`;
+    els.recTitle.textContent = `${tierObj.label} (${tierObj.code})`;
     els.recReason.textContent = res.reason;
     els.applyRecommended.textContent = `${isModalMode ? 'Use' : 'Show'} ${tierObj.code}`;
     els.applyRecommended.dataset.targetTier = tierObj.code;
 
-    for (const wrap of qa('[data-check-wrap]')) {
-      const id = wrap.dataset.checkWrap;
-      wrap.classList.toggle('is-checked', state.checkedDefects.has(id));
+    for (const wrap of checkWraps) {
+      wrap.classList.toggle('is-checked', state.checkedDefects.has(wrap.dataset.checkWrap));
     }
   }
 
-  function renderSpecimenStage(stageEl, side, tier) {
-    const svg = specimenSvg({ tier: tier.code, side, look: state.look, image: state.picture, label: `${tier.label} card, ${side}` });
-    const pins = tier.hotspots
-      .filter((h) => h.side === side)
-      .map((h) => `
-        <button type="button"
-          class="cl-hotspot-pin"
-          style="left:${h.x}%;top:${h.y}%;--tier:${tier.color}"
-          data-hotspot-id="${h.id}"
-          aria-label="Inspect flaw ${h.num}: ${escapeHtml(h.title)}"
-          aria-pressed="false">${h.num}</button>
-      `).join('');
-    stageEl.innerHTML = svg + pins;
-
-    for (const pin of stageEl.querySelectorAll('.cl-hotspot-pin')) {
-      pin.addEventListener('click', () => selectHotspot(pin.dataset.hotspotId, { autoSwitchSide: false }));
+  function renderPins(pinsHost, side, tier) {
+    const list = tier.hotspots.filter((h) => h.side === side);
+    pinsHost.innerHTML = list.map((h) => `
+      <button type="button"
+        class="cl-hotspot-pin"
+        style="left:${h.px ?? h.x}%;top:${h.py ?? h.y}%;--tier:${tier.color}"
+        data-hotspot-id="${h.id}"
+        aria-label="Inspect flaw ${h.num}: ${escapeHtml(h.title)}"
+        aria-pressed="false">${h.num}</button>
+    `).join('');
+    for (const pin of pinsHost.children) {
+      pinMap.set(pin.dataset.hotspotId, pin);
     }
+    return list.length;
   }
 
   function updateTierView() {
     const tier = getTier();
     const idx = TIER_RANK[tier.code];
-    root.style.setProperty('--cl-tier-color', tier.color);
+    els.summaryCode.style.setProperty('--cl-tier-color', tier.color);
+    els.defectStrip.style.setProperty('--cl-tier-color', tier.color);
+    matrixEl?.style.setProperty('--cl-tier-color', tier.color);
 
-    // Tier selector pills
-    for (const btn of qa('[data-tier-btn]')) {
+    for (const btn of tierBtns) {
       const active = btn.dataset.tierBtn === tier.code;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', String(active));
+      btn.setAttribute('tabindex', active ? '0' : '-1');
     }
 
-    // Summary card
+    for (const btn of matrixTierBtns) {
+      const active = btn.dataset.matrixTier === tier.code;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+
+    // Summary readout
     els.summaryCode.textContent = tier.code;
     els.summaryName.textContent = tier.label;
     els.summaryMult.textContent = fmtMult(tier.defaultMultiplier);
-    els.passesTitle.textContent = `Fine for ${tier.code}`;
+    els.passesTitle.textContent = `Passes ${tier.code}`;
     els.summaryDesc.textContent = tier.summary;
     els.passesList.innerHTML = tier.passes.map((p) => `<li>${escapeHtml(p)}</li>`).join('');
     els.disqualifiesList.innerHTML = tier.disqualifies.map((d) => `<li>${escapeHtml(d)}</li>`).join('');
@@ -917,76 +1356,138 @@ export function renderConditionLab(containerEl, opts = {}) {
     // Step controls
     els.prevTier.disabled = idx <= 0;
     els.nextTier.disabled = idx >= TIER_ORDER.length - 1;
-    els.stepLabel.textContent = tier.label;
+    els.stepLabel.textContent = `${tier.code} · ${tier.label}`;
 
-    // Front + Back Specimens
-    renderSpecimenStage(els.frontStage, 'front', tier);
-    renderSpecimenStage(els.backStage, 'back', tier);
-    const frontCount = tier.hotspots.filter((h) => h.side === 'front').length;
-    const backCount = tier.hotspots.filter((h) => h.side === 'back').length;
+    // Front + Back persistent SVG specimens (in-place wear-layer switch, zero image re-decode!)
+    ensureStageSvg('front', tier);
+    ensureStageSvg('back', tier);
+
+    pinMap.clear();
+    activePinEl = null;
+    const frontCount = renderPins(els.frontPins, 'front', tier);
+    const backCount = renderPins(els.backPins, 'back', tier);
     els.frontPinCount.textContent = `${frontCount} flaw${frontCount === 1 ? '' : 's'}`;
     els.backPinCount.textContent = `${backCount} flaw${backCount === 1 ? '' : 's'}`;
 
-    // Defect quick-selector chips
+    // Quick-select defect chips
+    chipMap.clear();
+    activeChipEl = null;
     els.defectStrip.innerHTML = tier.hotspots.map((h) => `
       <button type="button" class="cl-defect-chip" data-hotspot-id="${h.id}" aria-pressed="false">
         <span class="cl-defect-chip-num">${h.num}</span>
         <span>${escapeHtml(h.title)}</span>
       </button>
     `).join('');
-    for (const chip of els.defectStrip.querySelectorAll('.cl-defect-chip')) {
-      chip.addEventListener('click', () => selectHotspot(chip.dataset.hotspotId, { autoSwitchSide: true }));
+    for (const chip of els.defectStrip.children) {
+      chipMap.set(chip.dataset.hotspotId, chip);
     }
 
-    // Matrix highlight
-    for (const cell of qa('[data-matrix-col]')) {
-      cell.classList.toggle('is-active-col', cell.dataset.matrixCol === tier.code);
+    // Matrix highlight (O(1) column toggle)
+    if (activeMatrixTier !== tier.code) {
+      if (activeMatrixTier) {
+        for (const cell of matrixColsByTier.get(activeMatrixTier) || []) cell.classList.remove('is-active-col');
+      }
+      for (const cell of matrixColsByTier.get(tier.code) || []) cell.classList.add('is-active-col');
+      activeMatrixTier = tier.code;
     }
 
     updateSideToggleUi();
     updateHotspotUi();
   }
 
-  // Event bindings
-  for (const btn of qa('[data-tier-btn]')) {
+  // ── Event bindings (delegated where dynamic) ──────────────────────────────
+  for (const btn of tierBtns) {
     btn.addEventListener('click', () => applyTier(btn.dataset.tierBtn));
   }
 
-  for (const btn of qa('[data-matrix-tier]')) {
+  if (rackEl) {
+    rackEl.addEventListener('keydown', (e) => {
+      const currentBtn = e.target.closest('[data-tier-btn]');
+      if (!currentBtn) return;
+      const curIdx = tierBtns.indexOf(currentBtn);
+      if (curIdx < 0) return;
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % tierBtns.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + tierBtns.length) % tierBtns.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tierBtns.length - 1;
+      if (nextIdx < 0) return;
+      e.preventDefault();
+      const targetBtn = tierBtns[nextIdx];
+      applyTier(targetBtn.dataset.tierBtn);
+      targetBtn.focus();
+    });
+  }
+
+  for (const btn of matrixTierBtns) {
     btn.addEventListener('click', () => applyTier(btn.dataset.matrixTier));
   }
 
-  for (const btn of qa('[data-side-btn]')) {
+  for (const btn of sideBtns) {
     btn.addEventListener('click', () => {
       state.viewSide = btn.dataset.sideBtn;
       updateSideToggleUi();
     });
   }
 
-  for (const btn of qa('[data-lamp]')) {
-    if (btn === els.stage) continue;
-    btn.addEventListener('click', () => {
-      state.lamp = btn.dataset.lamp;
-      updateLamp();
-    });
-  }
   function updateLamp() {
     root.dataset.lamp = state.lamp;
     els.stage.dataset.lamp = state.lamp;
-    for (const btn of qa('button[data-lamp]')) {
+    for (const btn of lampBtns) {
       const on = btn.dataset.lamp === state.lamp;
       btn.classList.toggle('is-active', on);
       btn.setAttribute('aria-pressed', String(on));
     }
   }
+  for (const btn of lampBtns) {
+    btn.addEventListener('click', () => {
+      state.lamp = btn.dataset.lamp;
+      updateLamp();
+    });
+  }
+
+  // Delegated pin clicks (front + back) & defect chips — never rebuilds stage SVG!
+  els.frontPins.addEventListener('click', (e) => {
+    const pin = e.target.closest('.cl-hotspot-pin');
+    if (pin) selectHotspot(pin.dataset.hotspotId, { autoSwitchSide: false });
+  });
+  els.backPins.addEventListener('click', (e) => {
+    const pin = e.target.closest('.cl-hotspot-pin');
+    if (pin) selectHotspot(pin.dataset.hotspotId, { autoSwitchSide: false });
+  });
+  els.defectStrip.addEventListener('click', (e) => {
+    const chip = e.target.closest('.cl-defect-chip');
+    if (chip) selectHotspot(chip.dataset.hotspotId, { autoSwitchSide: true });
+  });
+
+  // 1-Tap Reference Card Preset Strip
+  els.presetStrip.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-preset-id]');
+    if (!btn) return;
+    const preset = REFERENCE_BY_ID.get(btn.dataset.presetId);
+    if (preset) setCard(preset);
+  });
+
+  // Catalog/Portfolio picker delegation
+  els.pickerList.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pick]');
+    if (!btn) return;
+    const picked = pickerItems[Number(btn.dataset.pick)];
+    if (picked) setCard(picked);
+    togglePicker(false);
+  });
 
   els.scopeIn.addEventListener('click', () => {
     state.scope *= 0.62;
-    updateHotspotUi();
+    const tier = getTier();
+    const active = tier.hotspots.find((h) => h.id === state.activeHotspotId) || tier.hotspots[0];
+    if (active) updateScope(active, tier);
   });
   els.scopeOut.addEventListener('click', () => {
     state.scope /= 0.62;
-    updateHotspotUi();
+    const tier = getTier();
+    const active = tier.hotspots.find((h) => h.id === state.activeHotspotId) || tier.hotspots[0];
+    if (active) updateScope(active, tier);
   });
 
   els.lensToggle.addEventListener('click', () => {
@@ -994,9 +1495,11 @@ export function renderConditionLab(containerEl, opts = {}) {
     els.lensToggle.classList.toggle('is-active', state.lens);
     els.lensToggle.setAttribute('aria-pressed', String(state.lens));
     els.stage.classList.toggle('has-lens', state.lens);
-    hideLens();
+    if (!state.lens) hideLens();
   });
+
   for (const [stageEl, side] of [[els.frontStage, 'front'], [els.backStage, 'back']]) {
+    stageEl.addEventListener('pointerenter', (e) => moveLens(stageEl, side, e));
     stageEl.addEventListener('pointermove', (e) => moveLens(stageEl, side, e));
     stageEl.addEventListener('pointerdown', (e) => moveLens(stageEl, side, e));
     stageEl.addEventListener('pointerleave', hideLens);
@@ -1011,28 +1514,22 @@ export function renderConditionLab(containerEl, opts = {}) {
     const idx = TIER_RANK[state.tierCode];
     if (idx > 0) applyTier(TIER_ORDER[idx - 1]);
   });
-
   els.nextTier.addEventListener('click', () => {
     const idx = TIER_RANK[state.tierCode];
     if (idx < TIER_ORDER.length - 1) applyTier(TIER_ORDER[idx + 1]);
   });
 
   els.prevPin.addEventListener('click', () => {
-    const tier = getTier();
-    const list = tier.hotspots;
+    const list = getTier().hotspots;
     if (!list.length) return;
     const idx = list.findIndex((h) => h.id === state.activeHotspotId);
-    const prev = list[(idx - 1 + list.length) % list.length];
-    selectHotspot(prev.id, { autoSwitchSide: true });
+    selectHotspot(list[(idx - 1 + list.length) % list.length].id, { autoSwitchSide: true });
   });
-
   els.nextPin.addEventListener('click', () => {
-    const tier = getTier();
-    const list = tier.hotspots;
+    const list = getTier().hotspots;
     if (!list.length) return;
     const idx = list.findIndex((h) => h.id === state.activeHotspotId);
-    const next = list[(idx + 1) % list.length];
-    selectHotspot(next.id, { autoSwitchSide: true });
+    selectHotspot(list[(idx + 1) % list.length].id, { autoSwitchSide: true });
   });
 
   // Photo zoom + drag/touch pan
@@ -1045,7 +1542,7 @@ export function renderConditionLab(containerEl, opts = {}) {
     updatePhotoTransform();
   });
 
-  for (const btn of qa('[data-zoom-preset]')) {
+  for (const btn of zoomPresetBtns) {
     btn.addEventListener('click', () => {
       state.photoZoom = parseFloat(btn.dataset.zoomPreset) || 1;
       if (state.photoZoom <= 1.02) {
@@ -1069,8 +1566,25 @@ export function renderConditionLab(containerEl, opts = {}) {
     updatePhotoTransform();
   });
 
+  function setUploadError(msg) {
+    if (!els.uploadError) return;
+    els.uploadError.textContent = msg || '';
+    els.uploadError.hidden = !msg;
+  }
+
+  function applyLoadedPhoto(dataUrl) {
+    if (!root.isConnected) return;
+    setUploadError('');
+    state.userPhotoDataUrl = dataUrl;
+    state.photoZoom = 1;
+    state.photoPanX = 0;
+    state.photoPanY = 0;
+    updatePhotoVisibility();
+  }
+
   if (els.removePhoto) {
     els.removePhoto.addEventListener('click', () => {
+      setUploadError('');
       state.userPhotoDataUrl = null;
       state.photoZoom = 1;
       state.photoPanX = 0;
@@ -1083,16 +1597,59 @@ export function renderConditionLab(containerEl, opts = {}) {
   if (els.fileInput) {
     els.fileInput.addEventListener('change', () => {
       const file = els.fileInput.files && els.fileInput.files[0];
+      els.fileInput.value = '';
       if (!file) return;
+      if (file.type && !file.type.startsWith('image/')) {
+        setUploadError('Please choose an image file (JPEG, PNG, or WebP).');
+        return;
+      }
+      if (file.size > MAX_PHOTO_UPLOAD_BYTES) {
+        setUploadError('Photo exceeds 25 MB limit. Please choose a smaller image.');
+        return;
+      }
+      setUploadError('');
       const reader = new FileReader();
+      reader.onerror = () => {
+        if (!root.isConnected) return;
+        setUploadError('Could not read that photo. Please try another image.');
+      };
       reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          state.userPhotoDataUrl = reader.result;
-          state.photoZoom = 1;
-          state.photoPanX = 0;
-          state.photoPanY = 0;
-          updatePhotoVisibility();
+        if (!root.isConnected) return;
+        if (typeof reader.result !== 'string') {
+          setUploadError('Could not read that photo. Please try another image.');
+          return;
         }
+        const rawUrl = reader.result;
+        if (typeof Image === 'undefined' || typeof document === 'undefined') {
+          applyLoadedPhoto(rawUrl);
+          return;
+        }
+        const probe = new Image();
+        probe.onload = () => {
+          if (!root.isConnected) return;
+          const nw = probe.naturalWidth || 0;
+          const nh = probe.naturalHeight || 0;
+          if (nw > MAX_PHOTO_UPLOAD_DIM || nh > MAX_PHOTO_UPLOAD_DIM) {
+            try {
+              const scale = MAX_PHOTO_UPLOAD_DIM / Math.max(nw, nh);
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.round(nw * scale));
+              canvas.height = Math.max(1, Math.round(nh * scale));
+              const ctx = canvas.getContext('2d');
+              if (ctx) {
+                ctx.drawImage(probe, 0, 0, canvas.width, canvas.height);
+                applyLoadedPhoto(canvas.toDataURL('image/jpeg', 0.9));
+                return;
+              }
+            } catch (_) { /* fall back to original data URL */ }
+          }
+          applyLoadedPhoto(rawUrl);
+        };
+        probe.onerror = () => {
+          if (!root.isConnected) return;
+          setUploadError('Could not decode that image. Please try JPEG, PNG, or WebP.');
+        };
+        probe.src = rawUrl;
       };
       reader.readAsDataURL(file);
     });
@@ -1108,7 +1665,6 @@ export function renderConditionLab(containerEl, opts = {}) {
   els.photoViewport.addEventListener('pointerdown', (e) => {
     const now = Date.now();
     if (now - lastTapMs < 280) {
-      // Double-tap zoom toggle
       state.photoZoom = state.photoZoom > 1.5 ? 1 : 2.5;
       if (state.photoZoom === 1) {
         state.photoPanX = 0;
@@ -1144,7 +1700,7 @@ export function renderConditionLab(containerEl, opts = {}) {
   els.photoViewport.addEventListener('pointercancel', endDrag);
 
   // Defect checklist wizard bindings
-  for (const input of qa('[data-check-input]')) {
+  for (const input of checkInputs) {
     input.addEventListener('change', () => {
       if (input.checked) state.checkedDefects.add(input.value);
       else state.checkedDefects.delete(input.value);
@@ -1154,7 +1710,7 @@ export function renderConditionLab(containerEl, opts = {}) {
 
   els.wizardReset.addEventListener('click', () => {
     state.checkedDefects.clear();
-    for (const input of qa('[data-check-input]')) input.checked = false;
+    for (const input of checkInputs) input.checked = false;
     updateWizardUi();
   });
 
@@ -1164,18 +1720,34 @@ export function renderConditionLab(containerEl, opts = {}) {
     els.specimensGrid.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
 
-  // Initial render
+  const onOnline = () => {
+    if (!root.isConnected) return;
+    if (state.card?.image && !state.picture) {
+      loadCardResources(state.card);
+    }
+    if (!els.picker.hidden) {
+      renderPicker();
+    }
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', onOnline);
+  }
+
+  // Single clean initial mount (zero double SVG build!)
+  updateCardIdentityUi();
   updateTierView();
   updateLamp();
-  setCard(opts.card || null);
   updatePhotoVisibility();
   updateWizardUi();
+  loadCardResources(initialCard);
+  preloadPresetImages();
 
   return {
     getTier: () => state.tierCode,
     setTier: (code) => applyTier(code),
     setCard,
     setUserPhoto: (dataUrl) => {
+      setUploadError('');
       state.userPhotoDataUrl = dataUrl || null;
       state.photoZoom = 1;
       state.photoPanX = 0;
@@ -1183,8 +1755,29 @@ export function renderConditionLab(containerEl, opts = {}) {
       updatePhotoVisibility();
     },
     destroy: () => {
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('online', onOnline);
+      }
+      hideLens();
+      pinMap.clear();
+      chipMap.clear();
+      pickerItems = [];
+      activePinEl = null;
+      activeChipEl = null;
+      stageSvgs.front = null;
+      stageSvgs.back = null;
+      loupeSvgs.front = null;
+      loupeSvgs.back = null;
+      lensMap.front.el = null;
+      lensMap.front.handle = null;
+      lensMap.back.el = null;
+      lensMap.back.handle = null;
+      els.photoImg.onerror = null;
+      els.photoImg.removeAttribute('src');
+      els.cardThumb.onerror = null;
+      state.userPhotoDataUrl = null;
       root.remove();
-    }
+    },
   };
 }
 
@@ -1193,12 +1786,15 @@ export function renderConditionLab(containerEl, opts = {}) {
    ========================================================================== */
 
 let activeModalCleanup = null;
+const MODAL_FOCUSABLE_SEL = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function openConditionComparator(opts = {}) {
   if (typeof activeModalCleanup === 'function') {
     activeModalCleanup();
   }
 
+  const prevFocus = document.activeElement;
+  const appShell = document.querySelector('.app-shell');
   const initialTierObj = getConditionByCode(opts.currentTier) || CONDITIONS[0];
   let selectedTier = initialTierObj.code;
   const cardTitle = opts.cardName ? String(opts.cardName).trim() : 'Compare condition';
@@ -1214,7 +1810,7 @@ export function openConditionComparator(opts = {}) {
       <div class="cl-modal-header">
         <div class="cl-modal-title-group">
           <h2 class="cl-modal-title">${escapeHtml(cardTitle)}</h2>
-          <p class="cl-modal-subtitle">Compare your card with each condition</p>
+          <p class="cl-modal-subtitle">Compare your card against each tier</p>
         </div>
         <button type="button" class="cl-modal-close" data-modal-close aria-label="Close condition comparator">×</button>
       </div>
@@ -1223,13 +1819,14 @@ export function openConditionComparator(opts = {}) {
         <div class="cl-modal-footer-status">Selected: <strong data-modal-selected-label>${initialTierObj.label} (${initialTierObj.code} · ${fmtMult(initialTierObj.defaultMultiplier)})</strong></div>
         <div style="display:flex;gap:8px;align-items:center;">
           <button type="button" class="cl-btn" data-modal-cancel>Cancel</button>
-          <button type="button" class="cl-btn cl-btn-accent" data-modal-apply >Use ${initialTierObj.code}</button>
+          <button type="button" class="cl-btn cl-btn-accent" data-modal-apply>Use ${initialTierObj.code}</button>
         </div>
       </div>
     </div>
   `;
 
   document.body.appendChild(backdrop);
+  if (appShell) appShell.inert = true;
   const prevBodyOverflow = document.body.style.overflow;
   document.body.style.overflow = 'hidden';
 
@@ -1253,19 +1850,56 @@ export function openConditionComparator(opts = {}) {
     onTierChange: updateFooter,
     onApplyTier: (tierCode) => {
       updateFooter(tierCode);
-    }
+    },
   });
 
+  const getModalFocusables = () => Array.from(backdrop.querySelectorAll(MODAL_FOCUSABLE_SEL)).filter((el) => {
+    if (el.hidden || el.closest('[hidden]')) return false;
+    if (el.getAttribute('aria-hidden') === 'true') return false;
+    const cs = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(el) : null;
+    if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+    return true;
+  });
+
+  let closed = false;
   const closeModal = () => {
+    if (closed) return;
+    closed = true;
     document.removeEventListener('keydown', onKeyDown);
+    if (appShell) appShell.inert = false;
     document.body.style.overflow = prevBodyOverflow;
     if (controller) controller.destroy();
     backdrop.remove();
-    activeModalCleanup = null;
+    if (activeModalCleanup === closeModal) activeModalCleanup = null;
+    if (prevFocus && typeof prevFocus.focus === 'function' && prevFocus.isConnected !== false) {
+      try { prevFocus.focus(); } catch (_) { /* ignore */ }
+    }
   };
 
   const onKeyDown = (e) => {
-    if (e.key === 'Escape') closeModal();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeModal();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const focusables = getModalFocusables();
+    if (!focusables.length) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !backdrop.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !backdrop.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
   };
 
   activeModalCleanup = closeModal;
@@ -1283,7 +1917,6 @@ export function openConditionComparator(opts = {}) {
     closeModal();
   });
 
-  // Focus close button for keyboard accessibility
   backdrop.querySelector('[data-modal-close]').focus();
 
   return { close: closeModal, setTier: (code) => controller && controller.setTier(code) };

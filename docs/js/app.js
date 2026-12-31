@@ -1,17 +1,11 @@
 /**
  * PokéVault Main Application Controller
  * Integrates:
- *  - scanner-engine.js (Subagent 1): initScanner, getScannerStatus, searchCatalog, detectCardsInImage, identifyCard, refineCardMatch
- *  - condition-guide.js (Subagent 4): CONDITIONS, getConditionByCode, renderConditionLab, openConditionComparator
+ *  - scanner-engine.js: initScanner, getScannerStatus, searchCatalog, detectCardsInImage, identifyCard, refineCardMatch
+ *  - condition-guide.js (lazy-loaded): renderConditionLab, openConditionComparator
  *  - camera.js, pricing.js, portfolio.js, storage.js, deep-links.js
  */
 
-import {
-  CONDITIONS,
-  getConditionByCode,
-  renderConditionLab,
-  openConditionComparator,
-} from './condition-guide.js';
 import {
   GreenRingCamera,
   wireBatchImageInputs,
@@ -20,6 +14,7 @@ import {
 } from './camera.js';
 import {
   fetchCardPricing,
+  fetchCardPricingBatch,
   formatFinishLabel,
   formatPriceSourceStrip,
   getEurToUsdRate,
@@ -27,12 +22,9 @@ import {
 import {
   DEFAULT_SETTINGS,
   PLATFORM_DEFINITIONS,
-  formatUsd,
-  formatEur,
   describePreset,
   valuateItem,
-  summarizePortfolio,
-  filterAndSortItems,
+  evaluatePortfolio,
   buildSparklineSvg,
 } from './portfolio.js';
 import {
@@ -58,6 +50,65 @@ import {
 } from './storage.js';
 import { buildDeepLinks } from './deep-links.js';
 
+// Lightweight static tier metadata (matches CONTRACTS.md & condition-guide.js)
+// so initial boot never blocks on loading/parsing condition-guide.js + specimen.js + card-look.js.
+const CONDITIONS = [
+  { code: 'NM', label: 'Near Mint', shortLabel: 'Near Mint', defaultMultiplier: 1.00, color: '#10b981' },
+  { code: 'LP', label: 'Lightly Played', shortLabel: 'Light Play', defaultMultiplier: 0.85, color: '#84cc16' },
+  { code: 'MP', label: 'Moderately Played', shortLabel: 'Mod Play', defaultMultiplier: 0.68, color: '#f59e0b' },
+  { code: 'HP', label: 'Heavily Played', shortLabel: 'Heavy Play', defaultMultiplier: 0.48, color: '#f97316' },
+  { code: 'DMG', label: 'Damaged', shortLabel: 'Damaged', defaultMultiplier: 0.28, color: '#ef4444' },
+];
+const CONDITION_ORDER_INDEX = { NM: 0, LP: 1, MP: 2, HP: 3, DMG: 4 };
+
+function getConditionByCode(code) {
+  const key = String(code || '').trim().toUpperCase();
+  return CONDITIONS.find((c) => c.code === key) || null;
+}
+
+let _conditionGuideMod = null;
+let _conditionGuidePromise = null;
+
+function loadConditionGuideMod() {
+  if (_conditionGuideMod) return Promise.resolve(_conditionGuideMod);
+  if (!_conditionGuidePromise) {
+    _conditionGuidePromise = import('./condition-guide.js')
+      .then((mod) => {
+        _conditionGuideMod = mod;
+        return mod;
+      })
+      .catch((err) => {
+        _conditionGuidePromise = null;
+        throw err;
+      });
+  }
+  return _conditionGuidePromise;
+}
+
+// Cached Intl currency formatters (100x faster than constructing Intl.NumberFormat per card)
+const USD_FMT = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const EUR_FMT = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'EUR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+function formatUsd(amount) {
+  if (amount == null || !Number.isFinite(amount)) return '—';
+  return `${USD_FMT.format(amount)} USD`;
+}
+
+function formatEur(amount) {
+  if (amount == null || !Number.isFinite(amount)) return '—';
+  return `${EUR_FMT.format(amount)} EUR`;
+}
+
 // ── App State ───────────────────────────────────────────────────────────────
 
 const state = {
@@ -74,14 +125,196 @@ const state = {
     sortDir: 'desc',
   },
   scannerMod: null,
-  scannerStatus: { stage: 'init', message: 'Initializing index…', progress: 0.1, mode: 'loading', count: 0, modelReady: false, modelFailed: false },
+  scannerStatus: { stage: 'init', message: 'Loading index…', progress: 0.1, mode: 'loading', count: 0, modelReady: false, modelFailed: false },
   drainingPendingQueue: false,
   conditionLabMounted: false,
+  conditionLabMounting: false,
+  benchmarksLoaded: false,
   searchModalTargetQid: null, // null = add to portfolio/queue directly, string = override queue item
   camera: null,
   processingCount: 0,
   eurToUsd: 1.08,
 };
+
+// ── Render Scheduling, Single-Pass Valuation Cache & DOM Node Caches ────────
+
+let _valuationRev = 0;
+let _valuationCache = null;
+
+function invalidateValuationCache() {
+  _valuationRev += 1;
+}
+
+function getValuationSnapshot() {
+  if (_valuationCache && _valuationCache.rev === _valuationRev) {
+    return _valuationCache;
+  }
+
+  const { summary, enriched: rawEnriched } = evaluatePortfolio(state.portfolio, state.settings);
+  const enriched = new Array(rawEnriched.length);
+  for (let i = 0; i < rawEnriched.length; i++) {
+    const { item, val } = rawEnriched[i];
+    enriched[i] = {
+      item,
+      val,
+      searchHay: `${item.name || ''} ${item.localId || ''} ${item.setName || ''} ${item.setId || ''} ${item.cardId || ''}`.toLowerCase(),
+    };
+  }
+
+  _valuationCache = { rev: _valuationRev, enriched, summary };
+  return _valuationCache;
+}
+
+function filterAndSortEnriched(enriched, filters) {
+  const q = String(filters.query || '').trim().toLowerCase();
+  const cond = filters.condition || 'ALL';
+  const onlyWarnings = Boolean(filters.onlyWarnings);
+  const dir = filters.sortDir === 'asc' ? 1 : -1;
+  const sortBy = filters.sortBy || 'value';
+
+  const out = [];
+  for (let i = 0; i < enriched.length; i++) {
+    const row = enriched[i];
+    if (cond !== 'ALL' && row.item.condition !== cond) continue;
+    if (onlyWarnings && !row.val.spreadWarning) continue;
+    if (q && !row.searchHay.includes(q)) continue;
+    out.push(row);
+  }
+
+  out.sort((a, b) => {
+    let cmp = 0;
+    switch (sortBy) {
+      case 'value':
+        cmp = a.val.totalCondAdj - b.val.totalCondAdj;
+        break;
+      case 'cash':
+        cmp = a.val.totalCash - b.val.totalCash;
+        break;
+      case 'credit':
+        cmp = a.val.totalCredit - b.val.totalCredit;
+        break;
+      case 'payout':
+        cmp = a.val.totalActivePayout - b.val.totalActivePayout;
+        break;
+      case 'spread':
+        cmp = (a.val.spreadRatio || 0) - (b.val.spreadRatio || 0);
+        break;
+      case 'condition':
+        cmp = (CONDITION_ORDER_INDEX[a.item.condition] ?? 99) - (CONDITION_ORDER_INDEX[b.item.condition] ?? 99);
+        break;
+      case 'set':
+        cmp = (a.item.setName || '').localeCompare(b.item.setName || '');
+        break;
+      case 'name':
+        cmp = (a.item.name || '').localeCompare(b.item.name || '');
+        break;
+      case 'addedAt':
+      default:
+        cmp = (a.item.addedAt || '').localeCompare(b.item.addedAt || '');
+        break;
+    }
+    return cmp * dir;
+  });
+
+  return out;
+}
+
+let _queueRafId = 0;
+function scheduleQueueRender() {
+  if (_queueRafId) return;
+  _queueRafId = requestAnimationFrame(() => {
+    _queueRafId = 0;
+    renderScanQueue();
+  });
+}
+
+function flushQueueRender() {
+  if (_queueRafId) {
+    cancelAnimationFrame(_queueRafId);
+    _queueRafId = 0;
+  }
+  renderScanQueue();
+}
+
+function flushPortfolioRender({ header = true, list = true } = {}) {
+  renderPortfolioTab({ header, list });
+}
+
+function setTextIfChanged(el, text) {
+  if (el && el.textContent !== text) {
+    el.textContent = text;
+  }
+}
+
+function syncOrderedChildren(parent, desiredNodes) {
+  const len = desiredNodes.length;
+  if (len === 0) {
+    if (parent.childElementCount > 0) parent.replaceChildren();
+    return;
+  }
+  const curChildren = parent.children;
+  if (curChildren.length === len) {
+    let same = true;
+    for (let i = 0; i < len; i++) {
+      if (curChildren[i] !== desiredNodes[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return;
+  }
+  const desiredSet = new Set(desiredNodes);
+  for (let i = curChildren.length - 1; i >= 0; i--) {
+    const child = curChildren[i];
+    if (!desiredSet.has(child)) {
+      child.remove();
+    }
+  }
+  if (parent.childElementCount === 0) {
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < len; i++) {
+      frag.appendChild(desiredNodes[i]);
+    }
+    parent.appendChild(frag);
+    return;
+  }
+  for (let i = 0; i < len; i++) {
+    const node = desiredNodes[i];
+    const current = curChildren[i];
+    if (current !== node) {
+      parent.insertBefore(node, current || null);
+    }
+  }
+}
+
+const queueCardCache = new Map(); // qid -> { el, kind, sigs, refs }
+const portfolioRowCache = new Map(); // uid -> { el, dataSig, priceSig, finishesKey, chipsSig, refs }
+const committingQids = new Set();
+let committingAll = false;
+let batchGen = 0;
+let _scannerModPromise = null;
+let _refreshingPrices = false;
+let lastSearchTrigger = null;
+let _prevBodyOverflow = '';
+let _lastSparklineKey = '';
+let _platformPillsReady = false;
+let _presetPillsReady = false;
+let _settingsRenderedSig = '';
+
+const PRESET_SHORT_LABELS = {
+  lgs_cash: 'Cash',
+  lgs_credit: 'Credit',
+  online_net: 'Online Net',
+  tiered_wholesaler: 'Wholesale',
+};
+
+function getPresetShortLabel(preset) {
+  if (!preset) return 'Cash';
+  return PRESET_SHORT_LABELS[preset.id] || preset.label || 'Payout';
+}
+
+const MODAL_FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const GEMINI_VISION_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
@@ -168,6 +401,9 @@ function showToast(message, variant = 'info', durationMs = 3000) {
   if (!container) return;
   const el = document.createElement('div');
   el.className = `toast ${variant}`;
+  if (variant === 'error') {
+    el.setAttribute('role', 'alert');
+  }
   el.textContent = message;
   container.appendChild(el);
   window.setTimeout(() => {
@@ -175,12 +411,57 @@ function showToast(message, variant = 'info', durationMs = 3000) {
   }, durationMs);
 }
 
+function releaseCropCanvas(c) {
+  if (!c) return;
+  if (c._ocrCanvas) {
+    c._ocrCanvas.width = 0;
+    c._ocrCanvas.height = 0;
+    c._ocrCanvas = null;
+  }
+  if (c._ringCrop) {
+    releaseCropCanvas(c._ringCrop);
+    c._ringCrop = null;
+  }
+  if (Array.isArray(c._altCrops)) {
+    for (const alt of c._altCrops) {
+      releaseCropCanvas(alt?.cropCanvas || alt);
+    }
+    c._altCrops = null;
+  }
+  if (Array.isArray(c.altCrops)) {
+    for (const alt of c.altCrops) {
+      releaseCropCanvas(alt?.cropCanvas || alt);
+    }
+    c.altCrops = null;
+  }
+  if (typeof c.width === 'number') {
+    c.width = 0;
+    c.height = 0;
+  }
+}
+
 function cardImageUrl(imageBase, size = 'low') {
-  if (!imageBase) return 'assets/icon.svg';
+  if (!imageBase || typeof imageBase !== 'string') return 'assets/icon.svg';
+  imageBase = imageBase.trim();
+  if (!imageBase || /[\s"'<>\\]/.test(imageBase)) return 'assets/icon.svg';
+  if (imageBase.startsWith('assets/')) {
+    if (!/^assets\/[A-Za-z0-9._/-]+$/.test(imageBase) || imageBase.includes('..')) {
+      return 'assets/icon.svg';
+    }
+    if (/\.svg$/i.test(imageBase)) return imageBase;
+  } else {
+    try {
+      const parsed = new URL(imageBase);
+      if (parsed.protocol !== 'https:') return 'assets/icon.svg';
+    } catch {
+      return 'assets/icon.svg';
+    }
+  }
   if (/\.(?:webp|png|jpe?g|avif)$/i.test(imageBase)) {
     return imageBase;
   }
-  return `${imageBase}/${size}.webp`;
+  const safeSize = size === 'high' ? 'high' : 'low';
+  return `${imageBase}/${safeSize}.webp`;
 }
 
 function formatSerial(localId, setOfficial) {
@@ -272,22 +553,25 @@ function updateEngineUI(info) {
 
   const label =
     mode === 'full-ready'
-      ? 'DINOv2 + OCR Ready'
+      ? 'DINOv3 + OCR Ready'
       : mode === 'phash-ready'
         ? nextModelFailed
           ? 'Offline Fast Mode'
-          : `Loading AI Vision (${pct}%)…`
+          : `Loading Model (${pct}%)…`
         : mode === 'error'
-          ? 'Offline / Manual Mode'
+          ? 'Offline / Manual'
           : 'Loading Scanner…';
+
+  const settingsModeLabel =
+    mode === 'full-ready' ? 'DINOv3 ViT-S+/16 + OCR' : label;
 
   const shortLabel =
     mode === 'full-ready'
-      ? 'AI Ready'
+      ? 'Ready'
       : mode === 'phash-ready'
         ? nextModelFailed
           ? 'Offline'
-          : `AI ${pct}%`
+          : `Model ${pct}%`
         : mode === 'error'
           ? 'Manual'
           : 'Loading…';
@@ -297,9 +581,9 @@ function updateEngineUI(info) {
   const subEl = document.querySelector('[data-engine-sub]');
   const barEl = document.querySelector('[data-engine-bar]');
 
-  if (labelEl) labelEl.textContent = label;
-  if (shortEl) shortEl.textContent = shortLabel;
-  if (subEl) subEl.textContent = state.scannerStatus.message || '';
+  setTextIfChanged(labelEl, label);
+  setTextIfChanged(shortEl, shortLabel);
+  setTextIfChanged(subEl, state.scannerStatus.message || '');
   if (barEl) barEl.style.width = `${mode === 'full-ready' ? 100 : pct}%`;
 
   const modeBadge = document.getElementById('settingsEngineModeBadge');
@@ -307,43 +591,65 @@ function updateEngineUI(info) {
   const modelStateEl = document.getElementById('settingsModelState');
 
   if (modeBadge) {
-    modeBadge.textContent = label;
+    setTextIfChanged(modeBadge, settingsModeLabel);
     modeBadge.className = `badge ${mode === 'full-ready' ? 'badge-emerald' : mode === 'phash-ready' ? 'badge-amber' : ''}`;
   }
   if (idxCountEl) {
     const count = state.scannerStatus.count || modStatus.count || 0;
-    idxCountEl.textContent = count > 0 ? count.toLocaleString() : '—';
+    setTextIfChanged(idxCountEl, count > 0 ? count.toLocaleString() : '—');
   }
   if (modelStateEl) {
-    modelStateEl.textContent =
+    setTextIfChanged(
+      modelStateEl,
       mode === 'full-ready'
-        ? 'DINOv2-small Loaded'
+        ? 'DINOv3 ViT-S+/16 (Q4)'
         : nextModelFailed
-          ? 'Offline (pHash Standby)'
+          ? 'Offline (pHash)'
           : mode === 'phash-ready'
-            ? `Downloading DINOv2 (${pct}%)`
-            : 'Not Loaded';
+            ? `Downloading DINOv3 (${pct}%)`
+            : 'Standby'
+    );
   }
 
-  // Handle any scans queued while DINOv2 WASM was downloading
+  // Handle any scans queued while DINOv3 ViT-S+/16 WASM was downloading
   const hasPending = state.scanQueue.some((q) => q.pendingModel);
   if (hasPending) {
     if (nextModelReady) {
       drainPendingModelQueue();
     } else if (nextModelFailed && !prevModelFailed) {
-      renderScanQueue();
-    } else {
-      document.querySelectorAll('[data-pending-model-msg]').forEach((el) => {
-        el.textContent = `Waiting for AI Vision model (${getModelProgressPct()}%)…`;
-      });
+      scheduleQueueRender();
+    } else if (!nextModelFailed && !isVisionModelUnavailable()) {
+      const waitMsg = `Waiting for DINOv3 (${getModelProgressPct()}%)…`;
+      for (const q of state.scanQueue) {
+        if (!q.pendingModel || q.identifying) continue;
+        const entry = queueCardCache.get(q.qid);
+        if (entry?.kind === 'pending' && entry.refs?.statusEl) {
+          setTextIfChanged(entry.refs.statusEl, waitMsg);
+        }
+      }
     }
   }
 }
 
+function ensureScannerModLoaded() {
+  if (state.scannerMod) return Promise.resolve(state.scannerMod);
+  if (!_scannerModPromise) {
+    _scannerModPromise = import('./scanner-engine.js')
+      .then((mod) => {
+        state.scannerMod = mod;
+        return mod;
+      })
+      .catch((err) => {
+        _scannerModPromise = null;
+        throw err;
+      });
+  }
+  return _scannerModPromise;
+}
+
 async function bootScannerEngine() {
   try {
-    const mod = await import('./scanner-engine.js');
-    state.scannerMod = mod;
+    const mod = await ensureScannerModLoaded();
     const res = await mod.initScanner((info) => {
       updateEngineUI(info);
     });
@@ -384,19 +690,19 @@ function switchTab(tabName) {
     btn.setAttribute('aria-selected', String(match));
   });
 
-  // Pause camera automatically when leaving Scan tab to save mobile battery
-  if (tabName !== 'scan' && state.camera?.active) {
+  // Pause camera unconditionally when leaving Scan tab to save mobile battery & stop mid-start streams
+  if (tabName !== 'scan' && state.camera) {
     state.camera.stop();
     syncCameraButtonState();
   }
 
   if (tabName === 'portfolio') {
-    renderPortfolioTab();
+    flushPortfolioRender({ header: true, list: true });
   } else if (tabName === 'condition') {
     mountConditionLabIfNeeded();
   } else if (tabName === 'settings') {
     renderSettingsTab();
-    loadBenchmarks();
+    renderBenchmarksSection();
   }
 }
 
@@ -422,7 +728,7 @@ function labCards() {
   return [...scanned, ...owned].filter((c) => c.id && !seen.has(c.id) && seen.add(c.id));
 }
 
-function mountConditionLabIfNeeded() {
+async function mountConditionLabIfNeeded() {
   if (state.conditionLabMounted) {
     // Follow the newest scan (or a changed finish), but leave a hand-picked card alone
     const next = labCards()[0];
@@ -431,39 +737,49 @@ function mountConditionLabIfNeeded() {
     state.labCardKey = key;
     return;
   }
+  if (state.conditionLabMounting) return;
   const container = document.getElementById('conditionLabContainer');
   if (!container) return;
+
+  state.conditionLabMounting = true;
   try {
-    state.conditionLab = renderConditionLab(container, {
+    const mod = await loadConditionGuideMod();
+    if (state.conditionLabMounted) return;
+    const firstCard = labCards()[0] || null;
+    state.conditionLab = mod.renderConditionLab(container, {
       initialTier: 'NM',
-      card: labCards()[0] || null,
+      card: firstCard,
       getCards: labCards,
       searchCards: (query) => (state.scannerMod?.searchCatalog?.(query, 12) || []).map((c) => labCard(c)),
     });
     state.conditionLabMounted = true;
-    state.labCardKey = labCards()[0] ? `${labCards()[0].id}|${labCards()[0].finish}` : undefined;
+    state.labCardKey = firstCard ? `${firstCard.id}|${firstCard.finish}` : undefined;
   } catch (err) {
     console.error('[app] Failed to mount Condition Lab:', err);
     container.innerHTML = `<div class="empty-inline">Could not load Condition Lab.</div>`;
+  } finally {
+    state.conditionLabMounting = false;
   }
 }
 
 function syncHeaderAndBadges() {
-  const summary = summarizePortfolio(state.portfolio, state.settings);
+  const { summary } = getValuationSnapshot();
   const formattedTotal = formatUsd(summary.totalCondAdj);
   document.querySelectorAll('[data-header-total]').forEach((el) => {
-    el.textContent = formattedTotal;
+    setTextIfChanged(el, formattedTotal);
   });
 
   const qCount = state.scanQueue.length;
+  const qStr = String(qCount);
   document.querySelectorAll('[data-queue-badge]').forEach((el) => {
-    el.textContent = String(qCount);
+    setTextIfChanged(el, qStr);
     el.hidden = qCount === 0;
   });
 
   const pCount = summary.totalCards;
+  const pStr = String(pCount);
   document.querySelectorAll('[data-portfolio-badge]').forEach((el) => {
-    el.textContent = String(pCount);
+    setTextIfChanged(el, pStr);
     el.hidden = pCount === 0;
   });
 }
@@ -590,10 +906,15 @@ function initCameraAndInputs() {
   if (autoToggle) {
     autoToggle.checked = Boolean(state.settings.autoCapture);
     autoToggle.addEventListener('change', async () => {
-      state.settings.autoCapture = autoToggle.checked;
-      state.camera.setAutoCapture(autoToggle.checked);
-      await saveSettings(state.settings);
-      showToast(autoToggle.checked ? 'Auto-Capture enabled when ring locks green' : 'Auto-Capture disabled');
+      try {
+        state.settings.autoCapture = autoToggle.checked;
+        state.camera.setAutoCapture(autoToggle.checked);
+        await saveSettings(state.settings);
+        showToast(autoToggle.checked ? 'Auto-capture enabled' : 'Auto-capture off');
+      } catch (err) {
+        console.warn('[settings] Failed to save auto-capture:', err);
+        showToast('Could not save auto-capture setting', 'error');
+      }
     });
   }
 
@@ -635,7 +956,10 @@ function initCameraAndInputs() {
   wireBatchImageInputs({
     fileInputEl,
     dropZoneEl: document.getElementById('dropZone'),
-    isPasteEnabled: () => state.activeTab === 'scan' && document.getElementById('searchModal')?.hidden,
+    isPasteEnabled: () =>
+      state.activeTab === 'scan' &&
+      Boolean(document.getElementById('searchModal')?.hidden) &&
+      !document.querySelector('.cl-modal-backdrop'),
     onImages: (items) => {
       processInputImages(items.map((it) => ({ ...it, assumeSingleCard: false })));
     },
@@ -649,7 +973,7 @@ function syncCameraButtonState() {
   if (btn) btn.classList.toggle('is-active', active);
   if (label) label.textContent = active ? 'Stop' : 'Start';
 
-  // Bring the "Ready for a card" bubble back when the camera stops. A failed start leaves its own message showing.
+  // Bring the idle bubble back when the camera stops. A failed start leaves its own message showing.
   const rig = document.getElementById('bubbleRig');
   if (!rig || (!active && rig.dataset.starting)) return;
   rig.dataset.camera = active ? 'live' : 'idle';
@@ -657,7 +981,7 @@ function syncCameraButtonState() {
   if (!active && fallback?.hidden) {
     fallback.hidden = false;
     const msg = fallback.querySelector('[data-camera-fallback-msg]');
-    if (msg) msg.textContent = 'Line it up inside the green corners and it scans by itself.';
+    if (msg) msg.textContent = 'Center card in frame.';
   }
 }
 
@@ -671,20 +995,37 @@ function updateProcessingBanner(text) {
 
 async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
   const qItem = state.scanQueue.find((q) => q.qid === qid);
-  if (!qItem || !qItem.cropCanvas || !state.scannerMod?.identifyCard) return;
+  if (!qItem || qItem.identifying || !qItem.cropCanvas || !state.scannerMod?.identifyCard) return;
 
+  const gen = qItem.identifyGen || 0;
+  const canvasToIdentify = qItem.cropCanvas;
   qItem.identifying = true;
-  renderScanQueue();
+  scheduleQueueRender();
 
   try {
-    const idRes = await state.scannerMod.identifyCard(qItem.cropCanvas, {
+    const idRes = await state.scannerMod.identifyCard(canvasToIdentify, {
       topK: 5,
       useOcr: Boolean(state.settings.useOcr),
       forcePhashOnly: Boolean(forcePhashOnly),
       qualityMetrics: qItem.qualityMetrics || null,
     });
     const latest = state.scanQueue.find((q) => q.qid === qid);
-    if (!latest) return;
+    if (!latest || (latest.identifyGen || 0) !== gen) {
+      if (!latest || latest.cropCanvas !== canvasToIdentify) {
+        releaseCropCanvas(canvasToIdentify);
+      }
+      return;
+    }
+
+    if (!latest.previewDataUrl && canvasToIdentify) {
+      try {
+        latest.previewDataUrl = canvasToIdentify.toDataURL('image/jpeg', 0.85);
+      } catch {
+        // ignore canvas export errors
+      }
+    }
+    releaseCropCanvas(latest.cropCanvas);
+    latest.cropCanvas = null;
 
     const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
     const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, null);
@@ -712,7 +1053,7 @@ async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
     latest.pricing = null;
     latest.pricingLoading = candidates.length > 0;
 
-    renderScanQueue();
+    scheduleQueueRender();
     syncHeaderAndBadges();
 
     if (candidates[0]) {
@@ -721,9 +1062,19 @@ async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
   } catch (err) {
     console.warn('[scan] identifyQueuedItem failed:', err);
     const latest = state.scanQueue.find((q) => q.qid === qid);
-    if (latest) {
+    if (latest && (latest.identifyGen || 0) === gen) {
+      latest.pendingModel = false;
       latest.identifying = false;
-      renderScanQueue();
+      latest.mode = 'error';
+      latest.candidates = [];
+      releaseCropCanvas(latest.cropCanvas);
+      latest.cropCanvas = null;
+      scheduleQueueRender();
+    } else if (latest) {
+      latest.identifying = false;
+      scheduleQueueRender();
+    } else {
+      releaseCropCanvas(canvasToIdentify);
     }
   }
 }
@@ -743,144 +1094,220 @@ async function drainPendingModelQueue() {
 }
 
 async function processInputImages(imageItems) {
-  if (!imageItems.length) return;
-  state.processingCount += imageItems.length;
-  updateProcessingBanner(`Detecting & identifying ${imageItems.length} photo${imageItems.length > 1 ? 's' : ''}…`);
+  if (!Array.isArray(imageItems) || !imageItems.length) return;
+  const myBatchGen = batchGen;
+  let remaining = imageItems.length;
+  state.processingCount += remaining;
+  updateProcessingBanner(
+    `Scanning ${state.processingCount} ${state.processingCount === 1 ? 'photo' : 'photos'}…`
+  );
 
   try {
+    if (!state.scannerMod) {
+      try {
+        await ensureScannerModLoaded();
+      } catch {
+        // Proceed gracefully with full-frame fallback if scanner module failed
+      }
+    }
+
     for (const item of imageItems) {
-      let crops = [];
-      if (state.scannerMod?.detectCardsInImage) {
-        try {
-          crops = await state.scannerMod.detectCardsInImage(item.canvas, {
-            maxCards: item.assumeSingleCard ? 1 : 9,
-            assumeSingleCard: Boolean(item.assumeSingleCard),
-            ringAligned: Boolean(item.ringAligned),
-          });
-        } catch (err) {
-          console.warn('[scan] detectCardsInImage failed, using full frame:', err);
-        }
-      }
-
-      if (!Array.isArray(crops) || crops.length === 0) {
-        crops = [
-          {
-            quad: null,
-            cropCanvas: item.canvas,
-            previewDataUrl: item.canvas.toDataURL('image/jpeg', 0.85),
-            confidence: 0.5,
-          },
-        ];
-      }
-
-      for (const crop of crops) {
-        const cropQuality = item.qualityMetrics || analyzeCanvasQuality(crop.cropCanvas) || null;
-        const modelReadyNow = isVisionModelReady();
-
-        if (!modelReadyNow) {
-          // Never silently run low-accuracy pHash-only while DINOv2 WASM is still loading!
-          const qItem = {
-            qid: generateUid(),
-            previewDataUrl: crop.previewDataUrl || crop.cropCanvas.toDataURL('image/jpeg', 0.85),
-            cropCanvas: crop.cropCanvas,
-            lastScanResult: null,
-            baseCandidates: [],
-            baseLookAlikeWarning: false,
-            baseLookAlikeReason: null,
-            refineSerial: '',
-            refineFinish: 'any',
-            refinedActive: false,
-            suggestedFinish: null,
-            userChangedFinish: false,
-            candidates: [],
-            selectedIdx: 0,
-            lookAlikeWarning: false,
-            lookAlikeReason: null,
-            ocr: null,
-            mode: 'pending-model',
-            pendingModel: true,
-            identifying: false,
-            geminiLoading: false,
-            qualityMetrics: cropQuality,
-            quality: cropQuality,
-            timingsMs: null,
-            finish: 'holofoil',
-            condition: 'NM',
-            qty: 1,
-            pricing: null,
-            pricingLoading: false,
-            sourceLabel: item.filename || item.source || 'scan',
-          };
-          state.scanQueue.unshift(qItem);
-          renderScanQueue();
-          syncHeaderAndBadges();
-          if (isVisionModelReady()) {
-            drainPendingModelQueue();
-          }
+      let sourceRetained = false;
+      try {
+        if (myBatchGen !== batchGen) {
+          releaseCropCanvas(item.canvas);
           continue;
         }
 
-        let idRes = null;
-        if (state.scannerMod?.identifyCard) {
+        let crops = [];
+        if (state.scannerMod?.detectCardsInImage) {
           try {
-            idRes = await state.scannerMod.identifyCard(crop.cropCanvas, {
-              topK: 5,
-              useOcr: Boolean(state.settings.useOcr),
-              qualityMetrics: cropQuality,
+            crops = await state.scannerMod.detectCardsInImage(item.canvas, {
+              maxCards: item.assumeSingleCard ? 1 : 12,
+              assumeSingleCard: Boolean(item.assumeSingleCard),
+              ringAligned: Boolean(item.ringAligned),
             });
           } catch (err) {
-            console.warn('[scan] identifyCard failed:', err);
+            console.warn('[scan] detectCardsInImage failed, using full frame:', err);
           }
         }
 
-        const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
-        const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, null);
-        const qItem = {
-          qid: generateUid(),
-          previewDataUrl: crop.previewDataUrl || crop.cropCanvas.toDataURL('image/jpeg', 0.85),
-          cropCanvas: crop.cropCanvas,
-          lastScanResult: idRes || null,
-          baseCandidates: candidates.slice(),
-          baseLookAlikeWarning: Boolean(idRes?.lookAlikeWarning),
-          baseLookAlikeReason: idRes?.lookAlikeReason || null,
-          refineSerial: idRes?.ocr?.normalizedSerial || idRes?.numberReader?.freeRead?.text || '',
-          refineFinish: 'any',
-          refinedActive: false,
-          suggestedFinish: idRes?.suggestedFinish || null,
-          userChangedFinish: false,
-          candidates,
-          selectedIdx: 0,
-          lookAlikeWarning: Boolean(idRes?.lookAlikeWarning),
-          lookAlikeReason: idRes?.lookAlikeReason || null,
-          ocr: idRes?.ocr || null,
-          mode: idRes?.mode || 'manual',
-          pendingModel: false,
-          identifying: false,
-          geminiLoading: false,
-          qualityMetrics: cropQuality,
-          quality: idRes?.quality || cropQuality || null,
-          timingsMs: idRes?.timingsMs || null,
-          finish: initialFinish || 'holofoil',
-          condition: 'NM',
-          qty: 1,
-          pricing: null,
-          pricingLoading: candidates.length > 0,
-          sourceLabel: item.filename || item.source || 'scan',
-        };
-
-        state.scanQueue.unshift(qItem);
-        renderScanQueue();
-        syncHeaderAndBadges();
-
-        if (candidates[0]) {
-          loadPricingForQueueItem(qItem.qid);
+        if (myBatchGen !== batchGen) {
+          if (Array.isArray(crops)) {
+            for (const c of crops) {
+              if (c?._ringCrop) releaseCropCanvas(c._ringCrop);
+              if (c?.cropCanvas && c.cropCanvas !== item.canvas) releaseCropCanvas(c.cropCanvas);
+            }
+          }
+          releaseCropCanvas(item.canvas);
+          continue;
         }
+
+        if (!Array.isArray(crops) || crops.length === 0) {
+          crops = [
+            {
+              quad: null,
+              cropCanvas: item.canvas,
+              previewDataUrl: item.canvas.toDataURL('image/jpeg', 0.85),
+              confidence: 0.5,
+            },
+          ];
+        }
+
+        // Process in reverse order so unshift preserves reading order on multi-card / binder pages
+        for (let ci = crops.length - 1; ci >= 0; ci--) {
+          const crop = crops[ci];
+          if (crop._ringCrop && crop.cropCanvas && !crop.cropCanvas._ringCrop) {
+            crop.cropCanvas._ringCrop = crop._ringCrop;
+          }
+
+          if (myBatchGen !== batchGen) {
+            releaseCropCanvas(crop.cropCanvas);
+            continue;
+          }
+
+          const cropQuality = item.qualityMetrics || analyzeCanvasQuality(crop.cropCanvas) || null;
+          const previewDataUrl = crop.previewDataUrl || crop.cropCanvas.toDataURL('image/jpeg', 0.85);
+          const modelReadyNow = isVisionModelReady();
+
+          if (!modelReadyNow) {
+            // Never silently run low-accuracy pHash-only while DINOv3 ViT-S+/16 WASM is still loading!
+            if (crop.cropCanvas === item.canvas) sourceRetained = true;
+            const qItem = {
+              qid: generateUid(),
+              identifyGen: 0,
+              previewDataUrl,
+              cropCanvas: crop.cropCanvas,
+              lastScanResult: null,
+              baseCandidates: [],
+              baseLookAlikeWarning: false,
+              baseLookAlikeReason: null,
+              refineSerial: '',
+              refineFinish: 'any',
+              refinedActive: false,
+              suggestedFinish: null,
+              userChangedFinish: false,
+              candidates: [],
+              selectedIdx: 0,
+              lookAlikeWarning: false,
+              lookAlikeReason: null,
+              ocr: null,
+              mode: 'pending-model',
+              pendingModel: true,
+              identifying: false,
+              geminiLoading: false,
+              qualityMetrics: cropQuality,
+              quality: cropQuality,
+              timingsMs: null,
+              finish: 'holofoil',
+              condition: 'NM',
+              qty: 1,
+              pricing: null,
+              pricingLoading: false,
+              sourceLabel: item.filename || item.source || 'scan',
+            };
+            state.scanQueue.unshift(qItem);
+            scheduleQueueRender();
+            syncHeaderAndBadges();
+            if (isVisionModelReady()) {
+              drainPendingModelQueue();
+            }
+            continue;
+          }
+
+          let idRes = null;
+          if (state.scannerMod?.identifyCard) {
+            try {
+              idRes = await state.scannerMod.identifyCard(crop.cropCanvas, {
+                topK: 5,
+                useOcr: Boolean(state.settings.useOcr),
+                qualityMetrics: cropQuality,
+              });
+            } catch (err) {
+              console.warn('[scan] identifyCard failed:', err);
+            }
+          }
+
+          // Free crop backing stores immediately once previewDataUrl is captured & identification finished
+          releaseCropCanvas(crop.cropCanvas);
+
+          if (myBatchGen !== batchGen) {
+            continue;
+          }
+
+          const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
+          const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, null);
+          const qItem = {
+            qid: generateUid(),
+            identifyGen: 0,
+            previewDataUrl,
+            cropCanvas: null,
+            lastScanResult: idRes || null,
+            baseCandidates: candidates.slice(),
+            baseLookAlikeWarning: Boolean(idRes?.lookAlikeWarning),
+            baseLookAlikeReason: idRes?.lookAlikeReason || null,
+            refineSerial: idRes?.ocr?.normalizedSerial || idRes?.numberReader?.freeRead?.text || '',
+            refineFinish: 'any',
+            refinedActive: false,
+            suggestedFinish: idRes?.suggestedFinish || null,
+            userChangedFinish: false,
+            candidates,
+            selectedIdx: 0,
+            lookAlikeWarning: Boolean(idRes?.lookAlikeWarning),
+            lookAlikeReason: idRes?.lookAlikeReason || null,
+            ocr: idRes?.ocr || null,
+            mode: idRes?.mode || 'manual',
+            pendingModel: false,
+            identifying: false,
+            geminiLoading: false,
+            qualityMetrics: cropQuality,
+            quality: idRes?.quality || cropQuality || null,
+            timingsMs: idRes?.timingsMs || null,
+            finish: initialFinish || 'holofoil',
+            condition: 'NM',
+            qty: 1,
+            pricing: null,
+            pricingLoading: candidates.length > 0,
+            sourceLabel: item.filename || item.source || 'scan',
+          };
+
+          state.scanQueue.unshift(qItem);
+          scheduleQueueRender();
+          syncHeaderAndBadges();
+
+          if (candidates[0]) {
+            loadPricingForQueueItem(qItem.qid);
+          }
+        }
+      } catch (err) {
+        console.warn('[scan] Failed to process input photo:', err);
+        showToast('Could not process photo', 'error');
+      } finally {
+        if (!sourceRetained) {
+          releaseCropCanvas(item.canvas);
+        }
+        remaining -= 1;
+        state.processingCount = Math.max(0, state.processingCount - 1);
+        updateProcessingBanner(
+          state.processingCount > 0
+            ? `Scanning ${state.processingCount} ${state.processingCount === 1 ? 'photo' : 'photos'}…`
+            : ''
+        );
       }
-      state.processingCount = Math.max(0, state.processingCount - 1);
     }
+  } catch (err) {
+    console.warn('[scan] Batch image processing failed:', err);
+    showToast('Scanning interrupted', 'error');
   } finally {
-    state.processingCount = 0;
-    updateProcessingBanner('');
+    if (remaining > 0) {
+      state.processingCount = Math.max(0, state.processingCount - remaining);
+      remaining = 0;
+    }
+    updateProcessingBanner(
+      state.processingCount > 0
+        ? `Scanning ${state.processingCount} ${state.processingCount === 1 ? 'photo' : 'photos'}…`
+        : ''
+    );
   }
 }
 
@@ -963,7 +1390,7 @@ async function runGeminiRescueForQueueItem(qid) {
 
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
-    showToast('Add a free Google AI Studio (Gemini) API key in Benchmarks & Settings to use AI Identify', 'warning', 4500);
+    showToast('Add a Gemini API key in Settings to enable 1-tap vision rescue', 'warning', 4200);
     switchTab('settings');
     window.setTimeout(() => {
       const inp = document.getElementById('geminiKeyInput');
@@ -977,17 +1404,20 @@ async function runGeminiRescueForQueueItem(qid) {
 
   const imgPayload = extractBase64JpegFromQueueItem(qItem);
   if (!imgPayload) {
-    showToast('No card image available to send to Gemini', 'warning');
+    showToast('No card image available for Gemini rescue', 'warning');
     return;
   }
 
   qItem.geminiLoading = true;
-  renderScanQueue();
+  scheduleQueueRender();
 
   try {
-    const resp = await fetch(`${GEMINI_VISION_URL}?key=${encodeURIComponent(apiKey)}`, {
+    const resp = await fetch(GEMINI_VISION_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
       body: JSON.stringify({
         contents: [
           {
@@ -1012,8 +1442,7 @@ async function runGeminiRescueForQueueItem(qid) {
     });
 
     if (!resp.ok) {
-      const errBody = await resp.text().catch(() => '');
-      throw new Error(`Gemini API HTTP ${resp.status}${errBody ? `: ${errBody.slice(0, 120)}` : ''}`);
+      throw new Error(`Gemini API HTTP ${resp.status}`);
     }
 
     const data = await resp.json();
@@ -1041,6 +1470,11 @@ async function runGeminiRescueForQueueItem(qid) {
       }
       latest.candidates.unshift(normalized);
       latest.selectedIdx = 0;
+      latest.identifyGen = (latest.identifyGen || 0) + 1;
+      if (latest.cropCanvas) {
+        releaseCropCanvas(latest.cropCanvas);
+        latest.cropCanvas = null;
+      }
       latest.pendingModel = false;
       latest.identifying = false;
       latest.mode = 'gemini-rescue';
@@ -1050,14 +1484,14 @@ async function runGeminiRescueForQueueItem(qid) {
       latest.userChangedFinish = false;
       latest.pricing = null;
       latest.pricingLoading = true;
-      renderScanQueue();
+      flushQueueRender();
       syncHeaderAndBadges();
       await loadPricingForQueueItem(latest.qid, true);
-      showToast(`Gemini identified: ${match.name} (${formatSerial(match.localId, match.setOfficial)} · ${match.setName})`, 'success', 4000);
+      showToast(`Gemini matched ${match.name} (${formatSerial(match.localId, match.setOfficial)})`, 'success', 3800);
     } else {
-      renderScanQueue();
+      flushQueueRender();
       const queryHint = `${gName} ${gNum.split('/')[0] || ''}`.trim();
-      showToast(`Gemini read "${queryHint || gSet}" — pick exact print from catalog`, 'warning', 4500);
+      showToast(`Gemini read "${queryHint || gSet}" — pick print from catalog`, 'warning', 4200);
       openSearchModal(qid);
       const inp = document.getElementById('catalogSearchInput');
       if (inp && queryHint) {
@@ -1066,13 +1500,14 @@ async function runGeminiRescueForQueueItem(qid) {
       }
     }
   } catch (err) {
-    console.warn('[gemini] Vision rescue failed:', err);
+    const safeMsg = err instanceof Error ? err.message : 'request error';
+    console.warn('[gemini] Vision rescue failed:', safeMsg);
     const latest = state.scanQueue.find((q) => q.qid === qid);
     if (latest) {
       latest.geminiLoading = false;
-      renderScanQueue();
+      scheduleQueueRender();
     }
-    showToast(`Gemini Identify failed: ${err?.message || 'check API key / network'}`, 'error', 4500);
+    showToast(`Gemini rescue failed: ${safeMsg || 'check key / network'}`, 'error', 4200);
   }
 }
 
@@ -1082,13 +1517,19 @@ async function loadPricingForQueueItem(qid, forceRefresh = false) {
   const card = qItem.candidates[qItem.selectedIdx];
   if (!card) return;
 
+  const reqSeq = (qItem._pricingReqSeq || 0) + 1;
+  qItem._pricingReqSeq = reqSeq;
+  const targetCardId = card.id;
   qItem.pricingLoading = true;
-  renderScanQueue();
+  scheduleQueueRender();
 
   try {
     const bundle = await fetchCardPricing(card, { forceRefresh });
     const latest = state.scanQueue.find((q) => q.qid === qid);
-    if (!latest) return;
+    if (!latest || latest._pricingReqSeq !== reqSeq) return;
+    const latestCard = latest.candidates[latest.selectedIdx];
+    if (!latestCard || latestCard.id !== targetCardId) return;
+
     latest.pricing = bundle;
     latest.pricingLoading = false;
     if (bundle.availableFinishes?.length) {
@@ -1109,13 +1550,16 @@ async function loadPricingForQueueItem(qid, forceRefresh = false) {
         latest.finish = bundle.defaultFinish || bundle.availableFinishes[0];
       }
     }
-    renderScanQueue();
+    flushQueueRender();
   } catch (err) {
     console.warn('[pricing] Queue item pricing failed:', err);
     const latest = state.scanQueue.find((q) => q.qid === qid);
-    if (latest) {
-      latest.pricingLoading = false;
-      renderScanQueue();
+    if (latest && latest._pricingReqSeq === reqSeq) {
+      const latestCard = latest.candidates[latest.selectedIdx];
+      if (!latestCard || latestCard.id === targetCardId) {
+        latest.pricingLoading = false;
+        flushQueueRender();
+      }
     }
   }
 }
@@ -1201,9 +1645,11 @@ async function applyRefineToQueueItem(qid) {
     qItem.pricingLoading = true;
   }
 
-  renderScanQueue();
+  flushQueueRender();
   syncHeaderAndBadges();
-  await loadPricingForQueueItem(qItem.qid);
+  if (cardChanged || !qItem.pricing) {
+    await loadPricingForQueueItem(qItem.qid);
+  }
 }
 
 async function resetRefineForQueueItem(qid) {
@@ -1245,14 +1691,17 @@ async function resetRefineForQueueItem(qid) {
     qItem.pricingLoading = restored.length > 0;
   }
 
-  renderScanQueue();
+  flushQueueRender();
+  // Explicitly clear input value for Safari even if input retained focus
+  const cachedSerialInput = queueCardCache.get(qid)?.refs?.refineSerialInput;
+  if (cachedSerialInput) cachedSerialInput.value = '';
   syncHeaderAndBadges();
-  if (qItem.candidates[0]) {
+  if (qItem.candidates[0] && (cardChanged || !qItem.pricing)) {
     await loadPricingForQueueItem(qItem.qid);
   }
 }
 
-// ── Render Scan Review Queue ────────────────────────────────────────────────
+// ── Render Scan Review Queue (Keyed by data-qid with In-Place DOM Patching) ─
 
 function renderScanQueue() {
   const listEl = document.getElementById('scanQueueList');
@@ -1261,93 +1710,102 @@ function renderScanQueue() {
   const clearBtn = document.getElementById('clearQueueBtn');
   if (!listEl) return;
 
-  // Preserve active Refine serial input focus & cursor position across async re-renders (e.g. pricing arrival)
-  let focusedRefine = null;
-  const activeEl = document.activeElement;
-  if (
-    activeEl &&
-    listEl.contains(activeEl) &&
-    activeEl.matches?.('[data-qaction="refine-serial"]') &&
-    activeEl.dataset?.qid
-  ) {
-    focusedRefine = {
-      qid: activeEl.dataset.qid,
-      start: activeEl.selectionStart,
-      end: activeEl.selectionEnd,
-    };
-  }
-
   const count = state.scanQueue.length;
-  if (countPill) countPill.textContent = String(count);
+  setTextIfChanged(countPill, String(count));
 
-  const highConfCount = state.scanQueue.filter((q) => {
+  let highConfCount = 0;
+  for (let i = 0; i < count; i++) {
+    const q = state.scanQueue[i];
     const top = q.candidates[q.selectedIdx];
-    return top && (top.score ?? 1) >= 0.75;
-  }).length;
+    if (top && (top.score ?? 1) >= 0.75) highConfCount += 1;
+  }
 
   if (addAllBtn) {
     addAllBtn.hidden = highConfCount === 0;
-    addAllBtn.textContent = `Add High-Conf (${highConfCount})`;
+    addAllBtn.disabled = committingAll;
+    setTextIfChanged(addAllBtn, `Add High-Conf (${highConfCount})`);
   }
   if (clearBtn) {
     clearBtn.hidden = count === 0;
   }
 
   if (count === 0) {
-    listEl.innerHTML = `
-      <div class="empty-state-card">
-        <svg width="72" height="72" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="6" y="11" width="22" height="30" rx="5" transform="rotate(-14 17 26)" fill="#f29a72" stroke="#2f2747" stroke-width="3"/><rect x="18" y="9" width="22" height="30" rx="5" transform="rotate(8 29 24)" fill="#fff" stroke="#2f2747" stroke-width="3"/><circle cx="29" cy="24" r="5" fill="#ffc94a" stroke="#2f2747" stroke-width="2.6"/></svg>
-        <h3>No cards yet</h3>
-        <p>Check each match here before it joins your portfolio.</p>
-      </div>
-    `;
+    queueCardCache.clear();
+    if (listEl.dataset.queueState !== 'empty') {
+      listEl.dataset.queueState = 'empty';
+      listEl.innerHTML = `
+        <div class="empty-state-card">
+          <svg width="72" height="72" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="6" y="11" width="22" height="30" rx="5" transform="rotate(-14 17 26)" fill="#f29a72" stroke="#2f2747" stroke-width="3"/><rect x="18" y="9" width="22" height="30" rx="5" transform="rotate(8 29 24)" fill="#fff" stroke="#2f2747" stroke-width="3"/><circle cx="29" cy="24" r="5" fill="#ffc94a" stroke="#2f2747" stroke-width="2.6"/></svg>
+          <h3>Queue empty</h3>
+          <p>Scan or drop cards to review matches and prices.</p>
+        </div>
+      `;
+    }
     return;
   }
 
-  listEl.innerHTML = state.scanQueue.map((q) => renderReviewQueueCard(q)).join('');
+  if (listEl.dataset.queueState !== 'items') {
+    listEl.dataset.queueState = 'items';
+  }
 
-  if (focusedRefine) {
-    for (const el of listEl.querySelectorAll('[data-qaction="refine-serial"]')) {
-      if (el.dataset.qid === focusedRefine.qid) {
-        el.focus({ preventScroll: true });
-        if (typeof focusedRefine.start === 'number' && typeof focusedRefine.end === 'number') {
-          try {
-            el.setSelectionRange(focusedRefine.start, focusedRefine.end);
-          } catch {
-            // ignore unsupported input selection ranges
-          }
-        }
-        break;
-      }
+  const activeQids = new Set();
+  const desiredNodes = new Array(count);
+
+  for (let i = 0; i < count; i++) {
+    const q = state.scanQueue[i];
+    activeQids.add(q.qid);
+    const kind = q.pendingModel ? 'pending' : q.candidates[q.selectedIdx] ? 'matched' : 'unmatched';
+    let entry = queueCardCache.get(q.qid);
+    if (!entry || entry.kind !== kind) {
+      entry = createQueueCardEntry(q, kind);
+      queueCardCache.set(q.qid, entry);
+    } else {
+      patchQueueCardEntry(entry, q);
+    }
+    desiredNodes[i] = entry.el;
+  }
+
+  if (queueCardCache.size > activeQids.size) {
+    for (const qid of queueCardCache.keys()) {
+      if (!activeQids.has(qid)) queueCardCache.delete(qid);
     }
   }
+
+  syncOrderedChildren(listEl, desiredNodes);
 }
 
 function renderBlurWarningHtml(q) {
   const isBlurry = Boolean(q.quality?.isBlurry || q.qualityMetrics?.isBlurry);
   if (!isBlurry) return '';
-  const ocrSkipNote = q.ocr?.skippedLowSharpness
-    ? ' (OCR skipped automatically to avoid blurry text errors.)'
-    : '';
+  const ocrSkipNote = q.ocr?.skippedLowSharpness ? ' (OCR skipped)' : '';
   return `
     <div class="lookalike-banner" data-blur-warning role="alert" style="background:#ffe3df;border-color:rgba(200,55,45,0.42);color:#7d1712;">
       <span>📷</span>
       <div>
-        <strong style="color:#a3211a;">Blurry photo</strong> — pull back 2–4 in &amp; retake for best accuracy, or tap <strong>AI Identify (Gemini)</strong>.${esc(ocrSkipNote)}
+        <strong style="color:#a3211a;">Blurry photo</strong> — pull back 2–4 in &amp; retake, or tap <strong>Gemini Rescue</strong>.${esc(ocrSkipNote)}
       </div>
     </div>
   `;
 }
 
-function renderGeminiButtonHtml(q) {
-  if (!q.cropCanvas && !q.previewDataUrl) return '';
+function getGeminiButtonState(q) {
   const hasKey = Boolean(getGeminiApiKey());
-  const title = hasKey
-    ? 'Identify this card using your free Google AI Studio (Gemini 2.5 Flash) key'
-    : 'Add a free Google AI Studio (Gemini) API key in Benchmarks & Settings to enable 1-tap Gemini Vision rescue';
+  return {
+    visible: Boolean(q.cropCanvas || q.previewDataUrl),
+    disabled: Boolean(q.geminiLoading),
+    label: q.geminiLoading ? 'Identifying…' : 'Gemini Rescue',
+    title: hasKey
+      ? 'Identify with Gemini 2.5 Flash'
+      : 'Add a free Gemini API key in Settings to enable 1-tap rescue',
+  };
+}
+
+function renderGeminiButtonHtml(q) {
+  const st = getGeminiButtonState(q);
+  if (!st.visible) return '';
   return `
-    <button class="btn btn-secondary btn-sm" type="button" data-qaction="gemini-rescue" data-qid="${esc(q.qid)}" title="${esc(title)}" ${q.geminiLoading ? 'disabled' : ''}>
-      ${q.geminiLoading ? 'Gemini Identifying…' : '✨ AI Identify (Gemini)'}
+    <button class="btn btn-secondary btn-sm" type="button" data-qaction="gemini-rescue" data-qid="${esc(q.qid)}" title="${esc(st.title)}" ${st.disabled ? 'disabled' : ''}>
+      ${esc(st.label)}
     </button>
   `;
 }
@@ -1363,7 +1821,7 @@ function renderRefineMatchHtml(q) {
     <div data-refine-bar style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:rgba(148,163,184,0.06);border:1px solid var(--border-subtle);">
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;">
         <span class="field-label">Refine Match</span>
-        ${summaryText ? `<span class="badge badge-emerald" data-refine-status>Refined by: ${esc(summaryText)}</span>` : ''}
+        <span data-qslot="refine-status">${summaryText ? `<span class="badge badge-emerald" data-refine-status>Refined by: ${esc(summaryText)}</span>` : ''}</span>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
         <input
@@ -1405,74 +1863,13 @@ function renderRefineMatchHtml(q) {
   `;
 }
 
-function renderReviewQueueCard(q) {
-  const blurWarningHtml = renderBlurWarningHtml(q);
-  const geminiBtnHtml = renderGeminiButtonHtml(q);
-
-  // Pending AI Vision model card (never silently falls back to garbage pHash-only while DINOv2 loads)
-  if (q.pendingModel) {
-    const unavailable = isVisionModelUnavailable();
-    const pct = getModelProgressPct();
-    const statusText = q.identifying
-      ? 'Running AI Vision identification…'
-      : unavailable
-        ? 'AI Vision model unavailable offline. Retry online, use Fast Offline Match, or pick manually.'
-        : `Waiting for AI Vision model (${pct}%)…`;
-    return `
-      <article class="review-card" data-qid="${esc(q.qid)}" data-pending-model="true">
-        <div class="review-card-top">
-          <div class="thumb-box">
-            <img src="${esc(q.previewDataUrl)}" alt="Captured card crop" />
-            <span class="thumb-tag">Queued</span>
-          </div>
-          <div class="review-meta">
-            <div class="review-header-row">
-              <h3 class="review-card-name" data-pending-model-msg>${esc(statusText)}</h3>
-              <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}">✕</button>
-            </div>
-            <p class="review-card-set">Queued automatically — full DINOv2 identification starts as soon as the model finishes loading.</p>
-            <div class="review-badges" style="margin-top:8px;">
-              ${unavailable ? `<button class="btn btn-secondary btn-sm" type="button" data-qaction="run-fast-offline" data-qid="${esc(q.qid)}">Try Fast Offline Match</button>` : `<span class="badge badge-amber">Queued for DINOv2</span>`}
-              ${geminiBtnHtml}
-              <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Manual Search</button>
-            </div>
-          </div>
-        </div>
-        ${blurWarningHtml}
-      </article>
-    `;
-  }
-
-  const card = q.candidates[q.selectedIdx] || null;
-  if (!card) {
-    return `
-      <article class="review-card" data-qid="${esc(q.qid)}">
-        <div class="review-card-top">
-          <div class="thumb-box">
-            <img src="${esc(q.previewDataUrl)}" alt="Captured card crop" />
-            <span class="thumb-tag">Crop</span>
-          </div>
-          <div class="review-meta">
-            <div class="review-header-row">
-              <h3 class="review-card-name">No Automatic Match</h3>
-              <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}">✕</button>
-            </div>
-            <p class="review-card-set">Vision index not loaded or card unreadable. Pick it manually or try Gemini rescue below.</p>
-            <div class="review-badges">
-              <button class="btn btn-primary btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Search / Pick Card</button>
-              ${geminiBtnHtml}
-            </div>
-          </div>
-        </div>
-        ${blurWarningHtml}
-      </article>
-    `;
-  }
-
+function buildMatchedCardViewData(q) {
+  const card = q.candidates[q.selectedIdx];
   const scorePct = Math.round((card.score ?? 1) * 100);
   const confCls = confidenceClass(card.score ?? 1);
   const finishes = q.pricing?.availableFinishes?.length ? q.pricing.availableFinishes : [q.finish || 'holofoil'];
   const condDef = getConditionByCode(q.condition) || CONDITIONS[0];
+  const condPct = Math.round((state.settings.conditionMultipliers[condDef.code] ?? 1) * 100);
 
   const virtualItem = {
     cardId: card.id,
@@ -1495,7 +1892,7 @@ function renderReviewQueueCard(q) {
   const ocrTag = q.ocr?.normalizedSerial
     ? `<span class="badge">OCR #${esc(q.ocr.normalizedSerial)}</span>`
     : q.ocr?.skippedLowSharpness
-      ? `<span class="badge badge-amber" title="OCR skipped because image text strips were too blurry">OCR Skipped (Blurry)</span>`
+      ? `<span class="badge badge-amber" title="OCR skipped on blurry image">OCR Skipped</span>`
       : '';
   const timingTag =
     q.mode === 'gemini-rescue'
@@ -1505,13 +1902,22 @@ function renderReviewQueueCard(q) {
         : '';
   const sourceBadge =
     q.pricing?.sources?.tcgplayer === 'tcgcsv-fallback'
-      ? `<span class="badge badge-amber" title="Loaded from offline TCGCSV fallback snapshot (USD)">TCGCSV Fallback (USD)</span>`
+      ? `<span class="badge badge-amber" title="Offline TCGCSV fallback (USD)">TCGCSV Fallback (USD)</span>`
       : q.pricing?.sources?.tcgplayer === 'tcgdex-live'
         ? `<span class="badge badge-emerald">TCGplayer Live (USD)</span>`
         : '';
+  const hasSpreadRatio = val.spreadRatio != null && Number.isFinite(Number(val.spreadRatio));
+  const ratioTxt = hasSpreadRatio ? `${esc(val.spreadRatio)}×` : 'Spread';
+  const spreadTitle = hasSpreadRatio
+    ? `TCGplayer Market is ${val.spreadRatio}× Cardmarket USD Trend`
+    : 'TCGplayer Market significantly exceeds Cardmarket USD Trend';
   const spreadBadge = val.spreadWarning
-    ? `<span class="badge badge-danger" title="TCGplayer Market is ${val.spreadRatio}x Cardmarket USD Trend — possible buyout spike">⚠ Buyout Spread ${val.spreadRatio}×</span>`
+    ? `<span class="badge badge-danger" title="${esc(spreadTitle)}">⚠ ${hasSpreadRatio ? `Spread ${ratioTxt}` : 'Spread'}</span>`
     : '';
+  const buyoutBadge = val.buyoutWarning
+    ? `<span class="badge badge-danger" title="${esc(val.outlierReason || 'Possible buyout or active listing spike on TCGplayer')}">⚠ Buyout</span>`
+    : '';
+  const badgesHtml = `<span class="badge ${confCls}">${scorePct}% match</span>${ocrTag}${timingTag}${sourceBadge}${spreadBadge}${buyoutBadge}`;
 
   const altPillsHtml =
     q.candidates.length > 1
@@ -1521,7 +1927,7 @@ function renderReviewQueueCard(q) {
             .slice(0, 3)
             .map(
               (cand, idx) => `
-              <button class="alt-pill ${idx === q.selectedIdx ? 'is-selected' : ''}" type="button" data-qaction="select-alt" data-qid="${esc(q.qid)}" data-alt-idx="${idx}">
+              <button class="alt-pill ${idx === q.selectedIdx ? 'is-selected' : ''}" type="button" data-qaction="select-alt" data-qid="${esc(q.qid)}" data-alt-idx="${idx}" aria-pressed="${idx === q.selectedIdx ? 'true' : 'false'}">
                 #${idx + 1} ${esc(cand.name)} ${esc(formatSerial(cand.localId, cand.setOfficial))} (${Math.round((cand.score ?? 1) * 100)}%)
               </button>
             `
@@ -1534,23 +1940,149 @@ function renderReviewQueueCard(q) {
     ? `<div class="lookalike-banner" role="alert">
         <span>⚠️</span>
         <div>
-          <strong>Look-Alike Print Detected:</strong> ${esc(q.lookAlikeReason || 'Multiple prints share similar artwork. Double-check the bottom card number and set symbol!')}
+          <strong>Look-Alike Print:</strong> ${esc(q.lookAlikeReason || 'Check bottom card number and set symbol.')}
         </div>
       </div>`
     : '';
 
-  const refineMatchHtml = renderRefineMatchHtml(q);
+  const blurHtml = renderBlurWarningHtml(q);
+  const canRefine = Boolean(q.lastScanResult && typeof state.scannerMod?.refineCardMatch === 'function');
+  const serialVal = String(q.refineSerial || '');
+  const finishVal = String(q.refineFinish || 'any');
+  const canResetRefine = Boolean(q.refinedActive || serialVal.trim() || finishVal !== 'any');
+  const refineSummary = q.refinedActive ? formatRefineSummary(serialVal, finishVal) : '';
 
-  return `
-    <article class="review-card" data-qid="${esc(q.qid)}">
+  return {
+    card,
+    matchSrc: cardImageUrl(card.imageBase, 'low'),
+    serialText: formatSerial(card.localId, card.setOfficial),
+    setLabel: card.setName || card.setId || '',
+    finishes,
+    finishesKey: finishes.join('|'),
+    condDef,
+    condLabel: `${condDef.code} (${condPct}%)`,
+    val,
+    links,
+    linksSig: `${links.tcgplayer}|${links.ebaySold}|${links.priceCharting}`,
+    priceSourceLine,
+    badgesHtml,
+    altPillsHtml,
+    lookAlikeHtml,
+    blurHtml,
+    canRefine,
+    serialVal,
+    finishVal,
+    canResetRefine,
+    refineSummary,
+    wfMarket: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalMarket) : '—',
+    wfCond: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCondAdj) : '—',
+    wfCash: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCash) : '—',
+    wfCredit: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCredit) : '—',
+    gemini: getGeminiButtonState(q),
+  };
+}
+
+function createQueueCardEntry(q, kind) {
+  const tpl = document.createElement('template');
+
+  if (kind === 'pending') {
+    const unavailable = isVisionModelUnavailable();
+    const pct = getModelProgressPct();
+    const statusText = q.identifying
+      ? 'Running DINOv3 ViT-S+/16…'
+      : unavailable
+        ? 'DINOv3 unavailable offline. Use Fast Offline Match or pick manually.'
+        : `Waiting for DINOv3 (${pct}%)…`;
+    const blurHtml = renderBlurWarningHtml(q);
+    const pendingBadgeHtml = unavailable
+      ? `<button class="btn btn-secondary btn-sm" type="button" data-qaction="run-fast-offline" data-qid="${esc(q.qid)}" ${q.identifying ? 'disabled' : ''}>Fast Offline Match</button>`
+      : `<span class="badge badge-amber">Queued · DINOv3 ViT-S+/16</span>`;
+    tpl.innerHTML = `
+      <article class="review-card" data-qid="${esc(q.qid)}" data-pending-model="true" data-card-kind="pending">
+        <div class="review-card-top">
+          <div class="thumb-box">
+            <img src="${esc(q.previewDataUrl)}" alt="Captured card crop" />
+            <span class="thumb-tag">Queued</span>
+          </div>
+          <div class="review-meta">
+            <div class="review-header-row">
+              <h3 class="review-card-name" data-pending-model-msg>${esc(statusText)}</h3>
+              <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}" title="Dismiss" aria-label="Dismiss queued card">✕</button>
+            </div>
+            <p class="review-card-set">Queued — DINOv3 ViT-S+/16 runs automatically once loaded.</p>
+            <div class="review-badges" style="margin-top:8px;">
+              <span data-qslot="pending-mode">${pendingBadgeHtml}</span>
+              ${renderGeminiButtonHtml(q)}
+              <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Manual Search</button>
+            </div>
+          </div>
+        </div>
+        <div data-qslot="blur">${blurHtml}</div>
+      </article>
+    `;
+    const el = tpl.content.firstElementChild;
+    return {
+      el,
+      kind,
+      sigs: { unavailable, blurHtml },
+      refs: {
+        statusEl: el.querySelector('[data-pending-model-msg]'),
+        modeSlot: el.querySelector('[data-qslot="pending-mode"]'),
+        geminiBtn: el.querySelector('[data-qaction="gemini-rescue"]'),
+        blurSlot: el.querySelector('[data-qslot="blur"]'),
+      },
+    };
+  }
+
+  if (kind === 'unmatched') {
+    const blurHtml = renderBlurWarningHtml(q);
+    tpl.innerHTML = `
+      <article class="review-card" data-qid="${esc(q.qid)}" data-card-kind="unmatched">
+        <div class="review-card-top">
+          <div class="thumb-box">
+            <img src="${esc(q.previewDataUrl)}" alt="Captured card crop" />
+            <span class="thumb-tag">Crop</span>
+          </div>
+          <div class="review-meta">
+            <div class="review-header-row">
+              <h3 class="review-card-name">No Match</h3>
+              <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}" title="Dismiss" aria-label="Dismiss unmatched card">✕</button>
+            </div>
+            <p class="review-card-set">Card unreadable or index unavailable. Pick manually or use Gemini Rescue.</p>
+            <div class="review-badges">
+              <button class="btn btn-primary btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Pick Card</button>
+              ${renderGeminiButtonHtml(q)}
+            </div>
+          </div>
+        </div>
+        <div data-qslot="blur">${blurHtml}</div>
+      </article>
+    `;
+    const el = tpl.content.firstElementChild;
+    return {
+      el,
+      kind,
+      sigs: { blurHtml },
+      refs: {
+        geminiBtn: el.querySelector('[data-qaction="gemini-rescue"]'),
+        blurSlot: el.querySelector('[data-qslot="blur"]'),
+      },
+    };
+  }
+
+  // kind === 'matched'
+  const d = buildMatchedCardViewData(q);
+  const refineHtml = d.canRefine ? renderRefineMatchHtml(q) : '';
+  tpl.innerHTML = `
+    <article class="review-card" data-qid="${esc(q.qid)}" data-card-kind="matched">
       <div class="review-card-top">
         <div class="review-compare-thumbs">
           <div class="thumb-box">
-            <img src="${esc(q.previewDataUrl)}" alt="Your photo crop" />
+            <img data-q="scan-thumb" src="${esc(q.previewDataUrl)}" alt="Your photo crop" />
             <span class="thumb-tag">Scan</span>
           </div>
           <div class="thumb-box">
-            <img src="${esc(cardImageUrl(card.imageBase, 'low'))}" alt="${esc(card.name)}" onerror="this.src='assets/icon.svg'" />
+            <img data-q="match-thumb" src="${esc(d.matchSrc)}" alt="${esc(d.card.name)}" onerror="this.src='assets/icon.svg'" />
             <span class="thumb-tag">Match</span>
           </div>
         </div>
@@ -1558,32 +2090,26 @@ function renderReviewQueueCard(q) {
         <div class="review-meta">
           <div class="review-header-row">
             <div>
-              <h3 class="review-card-name">${esc(card.name)} <span class="muted-note">${esc(formatSerial(card.localId, card.setOfficial))}</span></h3>
-              <div class="review-card-set">${esc(card.setName || card.setId)} · <code>${esc(card.id)}</code></div>
+              <h3 class="review-card-name"><span data-q="name">${esc(d.card.name)}</span> <span class="muted-note" data-q="serial">${esc(d.serialText)}</span></h3>
+              <div class="review-card-set"><span data-q="set">${esc(d.setLabel)}</span> · <code data-q="card-id">${esc(d.card.id)}</code></div>
             </div>
-            <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}" title="Dismiss">✕</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}" title="Dismiss" aria-label="Dismiss ${esc(d.card.name)}">✕</button>
           </div>
 
-          <div class="review-badges">
-            <span class="badge ${confCls}">${scorePct}% match</span>
-            ${ocrTag}
-            ${timingTag}
-            ${sourceBadge}
-            ${spreadBadge}
-          </div>
+          <div class="review-badges" data-qslot="badges">${d.badgesHtml}</div>
         </div>
       </div>
 
-      ${blurWarningHtml}
-      ${lookAlikeHtml}
-      ${altPillsHtml}
-      ${refineMatchHtml}
+      <div data-qslot="blur">${d.blurHtml}</div>
+      <div data-qslot="lookalike">${d.lookAlikeHtml}</div>
+      <div data-qslot="alts">${d.altPillsHtml}</div>
+      <div data-qslot="refine">${refineHtml}</div>
 
       <div class="review-controls-grid">
         <div class="field-group">
           <label class="field-label" for="finish-${esc(q.qid)}">Finish</label>
           <select id="finish-${esc(q.qid)}" class="select-input" data-qaction="change-finish" data-qid="${esc(q.qid)}">
-            ${finishes
+            ${d.finishes
               .map(
                 (f) => `<option value="${esc(f)}" ${f === q.finish ? 'selected' : ''}>${esc(formatFinishLabel(f))}</option>`
               )
@@ -1593,12 +2119,12 @@ function renderReviewQueueCard(q) {
 
         <div class="field-group">
           <span class="field-label">Condition</span>
-          <button class="cond-btn" type="button" data-qaction="compare-cond" data-qid="${esc(q.qid)}" title="Open side-by-side Condition Comparator">
+          <button class="cond-btn" type="button" data-qaction="compare-cond" data-qid="${esc(q.qid)}" title="Compare condition" aria-label="Compare condition, currently ${esc(d.condDef.label)}">
             <span style="display:inline-flex;align-items:center;gap:6px;">
-              <span class="cond-dot" style="background:${esc(condDef.color)}"></span>
-              ${esc(condDef.code)} (${Math.round((state.settings.conditionMultipliers[condDef.code] ?? 1) * 100)}%)
+              <span class="cond-dot" data-q="cond-dot" style="background:${esc(d.condDef.color)}"></span>
+              <span data-q="cond-label">${esc(d.condLabel)}</span>
             </span>
-            <span style="font-size:0.84rem;color:var(--text-secondary)">Lab ▸</span>
+            <span style="color:var(--text-secondary)">Lab ▸</span>
           </button>
         </div>
 
@@ -1606,7 +2132,7 @@ function renderReviewQueueCard(q) {
           <span class="field-label">Qty</span>
           <div class="qty-stepper">
             <button type="button" data-qaction="qty-dec" data-qid="${esc(q.qid)}" aria-label="Decrease quantity">−</button>
-            <span>${q.qty}</span>
+            <span data-q="qty">${q.qty}</span>
             <button type="button" data-qaction="qty-inc" data-qid="${esc(q.qid)}" aria-label="Increase quantity">+</button>
           </div>
         </div>
@@ -1615,95 +2141,373 @@ function renderReviewQueueCard(q) {
       <div class="price-waterfall">
         <div class="wf-cell">
           <span class="wf-label">Market (USD)</span>
-          <strong class="wf-val">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalMarket) : '—'}</strong>
+          <strong class="wf-val" data-wf="market">${esc(d.wfMarket)}</strong>
         </div>
         <div class="wf-cell">
           <span class="wf-label">Cond-Adj (USD)</span>
-          <strong class="wf-val">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCondAdj) : '—'}</strong>
+          <strong class="wf-val" data-wf="cond">${esc(d.wfCond)}</strong>
         </div>
         <div class="wf-cell">
           <span class="wf-label">Cash (USD)</span>
-          <strong class="wf-val emerald">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCash) : '—'}</strong>
+          <strong class="wf-val emerald" data-wf="cash">${esc(d.wfCash)}</strong>
         </div>
         <div class="wf-cell">
           <span class="wf-label">Credit (USD)</span>
-          <strong class="wf-val">${q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCredit) : '—'}</strong>
+          <strong class="wf-val" data-wf="credit">${esc(d.wfCredit)}</strong>
         </div>
       </div>
 
       <div class="muted-note" data-price-source-strip style="font-size:0.84rem;line-height:1.4;padding:6px 9px;border-radius:8px;background:rgba(90,70,130,0.08);border:1px solid var(--border-subtle);">
-        ${esc(priceSourceLine)}
+        ${esc(d.priceSourceLine)}
       </div>
 
       <div class="review-footer-row">
         <div class="deep-links-row">
-          <a class="deep-link" href="${esc(links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
-          <a class="deep-link" href="${esc(links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
-          <a class="deep-link" href="${esc(links.priceCharting)}" target="_blank" rel="noopener noreferrer">PriceCharting ↗</a>
-          ${geminiBtnHtml}
-          <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Override Card</button>
+          <a class="deep-link" data-link="tcgplayer" href="${esc(d.links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
+          <a class="deep-link" data-link="ebay" href="${esc(d.links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
+          <a class="deep-link" data-link="pc" href="${esc(d.links.priceCharting)}" target="_blank" rel="noopener noreferrer">PriceCharting ↗</a>
+          ${renderGeminiButtonHtml(q)}
+          <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Override</button>
         </div>
 
-        <button class="btn btn-primary btn-sm" type="button" data-qaction="add-to-portfolio" data-qid="${esc(q.qid)}">
+        <button class="btn btn-primary btn-sm" type="button" data-qaction="add-to-portfolio" data-qid="${esc(q.qid)}" ${committingQids.has(q.qid) || committingAll ? 'disabled' : ''}>
           + Add to Portfolio
         </button>
       </div>
     </article>
   `;
+
+  const el = tpl.content.firstElementChild;
+  const refineSlot = el.querySelector('[data-qslot="refine"]');
+  const blurSlot = el.querySelector('[data-qslot="blur"]');
+  const lookAlikeSlot = el.querySelector('[data-qslot="lookalike"]');
+  const altsSlot = el.querySelector('[data-qslot="alts"]');
+  if (blurSlot) blurSlot.hidden = !d.blurHtml;
+  if (lookAlikeSlot) lookAlikeSlot.hidden = !d.lookAlikeHtml;
+  if (altsSlot) altsSlot.hidden = !d.altPillsHtml;
+  if (refineSlot) refineSlot.hidden = !d.canRefine;
+
+  return {
+    el,
+    kind,
+    sigs: {
+      cardId: d.card.id,
+      matchSrc: d.matchSrc,
+      badgesHtml: d.badgesHtml,
+      blurHtml: d.blurHtml,
+      lookAlikeHtml: d.lookAlikeHtml,
+      altPillsHtml: d.altPillsHtml,
+      canRefine: d.canRefine,
+      refineSummary: d.refineSummary,
+      finishesKey: d.finishesKey,
+      condColor: d.condDef.color,
+      linksSig: d.linksSig,
+    },
+    refs: {
+      matchThumb: el.querySelector('[data-q="match-thumb"]'),
+      nameEl: el.querySelector('[data-q="name"]'),
+      serialEl: el.querySelector('[data-q="serial"]'),
+      setEl: el.querySelector('[data-q="set"]'),
+      cardIdEl: el.querySelector('[data-q="card-id"]'),
+      badgesSlot: el.querySelector('[data-qslot="badges"]'),
+      blurSlot,
+      lookAlikeSlot,
+      altsSlot,
+      refineSlot,
+      refineStatusSlot: refineSlot?.querySelector('[data-qslot="refine-status"]') || null,
+      refineSerialInput: refineSlot?.querySelector('[data-qaction="refine-serial"]') || null,
+      refineFinishSelect: refineSlot?.querySelector('[data-qaction="refine-finish"]') || null,
+      refineClearBtn: refineSlot?.querySelector('[data-qaction="refine-clear"]') || null,
+      finishSelect: el.querySelector('[data-qaction="change-finish"]'),
+      dismissBtn: el.querySelector('[data-qaction="dismiss"]'),
+      condBtn: el.querySelector('[data-qaction="compare-cond"]'),
+      addBtn: el.querySelector('[data-qaction="add-to-portfolio"]'),
+      condDot: el.querySelector('[data-q="cond-dot"]'),
+      condLabelEl: el.querySelector('[data-q="cond-label"]'),
+      qtyEl: el.querySelector('[data-q="qty"]'),
+      wfMarket: el.querySelector('[data-wf="market"]'),
+      wfCond: el.querySelector('[data-wf="cond"]'),
+      wfCash: el.querySelector('[data-wf="cash"]'),
+      wfCredit: el.querySelector('[data-wf="credit"]'),
+      priceStripEl: el.querySelector('[data-price-source-strip]'),
+      linkTcg: el.querySelector('[data-link="tcgplayer"]'),
+      linkEbay: el.querySelector('[data-link="ebay"]'),
+      linkPc: el.querySelector('[data-link="pc"]'),
+      geminiBtn: el.querySelector('[data-qaction="gemini-rescue"]'),
+    },
+  };
 }
 
-async function commitQueueItemToPortfolio(qid) {
-  const idx = state.scanQueue.findIndex((q) => q.qid === qid);
-  if (idx === -1) return false;
-  const q = state.scanQueue[idx];
+function patchQueueCardEntry(entry, q) {
+  const { refs, sigs } = entry;
+
+  if (entry.kind === 'pending') {
+    const unavailable = isVisionModelUnavailable();
+    const pct = getModelProgressPct();
+    const statusText = q.identifying
+      ? 'Running DINOv3 ViT-S+/16…'
+      : unavailable
+        ? 'DINOv3 unavailable offline. Use Fast Offline Match or pick manually.'
+        : `Waiting for DINOv3 (${pct}%)…`;
+    setTextIfChanged(refs.statusEl, statusText);
+    if (unavailable !== sigs.unavailable) {
+      sigs.unavailable = unavailable;
+      if (refs.modeSlot) {
+        refs.modeSlot.innerHTML = unavailable
+          ? `<button class="btn btn-secondary btn-sm" type="button" data-qaction="run-fast-offline" data-qid="${esc(q.qid)}" ${q.identifying ? 'disabled' : ''}>Fast Offline Match</button>`
+          : `<span class="badge badge-amber">Queued · DINOv3 ViT-S+/16</span>`;
+      }
+    } else if (unavailable && refs.modeSlot) {
+      const fastBtn = refs.modeSlot.querySelector('[data-qaction="run-fast-offline"]');
+      if (fastBtn) fastBtn.disabled = Boolean(q.identifying);
+    }
+    const g = getGeminiButtonState(q);
+    if (refs.geminiBtn) {
+      refs.geminiBtn.disabled = g.disabled;
+      if (refs.geminiBtn.title !== g.title) refs.geminiBtn.title = g.title;
+      setTextIfChanged(refs.geminiBtn, g.label);
+    }
+    const blurHtml = renderBlurWarningHtml(q);
+    if (blurHtml !== sigs.blurHtml && refs.blurSlot) {
+      sigs.blurHtml = blurHtml;
+      refs.blurSlot.innerHTML = blurHtml;
+    }
+    return;
+  }
+
+  if (entry.kind === 'unmatched') {
+    const g = getGeminiButtonState(q);
+    if (refs.geminiBtn) {
+      refs.geminiBtn.disabled = g.disabled;
+      if (refs.geminiBtn.title !== g.title) refs.geminiBtn.title = g.title;
+      setTextIfChanged(refs.geminiBtn, g.label);
+    }
+    const blurHtml = renderBlurWarningHtml(q);
+    if (blurHtml !== sigs.blurHtml && refs.blurSlot) {
+      sigs.blurHtml = blurHtml;
+      refs.blurSlot.innerHTML = blurHtml;
+    }
+    return;
+  }
+
+  // kind === 'matched' — patch everything in-place without touching thumbnails or focused inputs
+  const d = buildMatchedCardViewData(q);
+
+  if (d.matchSrc !== sigs.matchSrc && refs.matchThumb) {
+    sigs.matchSrc = d.matchSrc;
+    refs.matchThumb.src = d.matchSrc;
+    refs.matchThumb.alt = d.card.name;
+  }
+  if (d.card.id !== sigs.cardId) {
+    sigs.cardId = d.card.id;
+    setTextIfChanged(refs.nameEl, d.card.name);
+    setTextIfChanged(refs.serialEl, d.serialText);
+    setTextIfChanged(refs.setEl, d.setLabel);
+    setTextIfChanged(refs.cardIdEl, d.card.id);
+    if (refs.dismissBtn) refs.dismissBtn.setAttribute('aria-label', `Dismiss ${d.card.name}`);
+  }
+  if (d.badgesHtml !== sigs.badgesHtml && refs.badgesSlot) {
+    sigs.badgesHtml = d.badgesHtml;
+    refs.badgesSlot.innerHTML = d.badgesHtml;
+  }
+  if (d.blurHtml !== sigs.blurHtml && refs.blurSlot) {
+    sigs.blurHtml = d.blurHtml;
+    refs.blurSlot.innerHTML = d.blurHtml;
+    refs.blurSlot.hidden = !d.blurHtml;
+  }
+  if (d.lookAlikeHtml !== sigs.lookAlikeHtml && refs.lookAlikeSlot) {
+    sigs.lookAlikeHtml = d.lookAlikeHtml;
+    refs.lookAlikeSlot.innerHTML = d.lookAlikeHtml;
+    refs.lookAlikeSlot.hidden = !d.lookAlikeHtml;
+  }
+  if (d.altPillsHtml !== sigs.altPillsHtml && refs.altsSlot) {
+    sigs.altPillsHtml = d.altPillsHtml;
+    refs.altsSlot.innerHTML = d.altPillsHtml;
+    refs.altsSlot.hidden = !d.altPillsHtml;
+  }
+
+  // Refine bar: mount once, then patch status/value/disabled cleanly in-place (preserving input focus!)
+  if (d.canRefine !== sigs.canRefine && refs.refineSlot) {
+    sigs.canRefine = d.canRefine;
+    sigs.refineSummary = d.refineSummary;
+    refs.refineSlot.innerHTML = d.canRefine ? renderRefineMatchHtml(q) : '';
+    refs.refineSlot.hidden = !d.canRefine;
+    refs.refineStatusSlot = refs.refineSlot.querySelector('[data-qslot="refine-status"]');
+    refs.refineSerialInput = refs.refineSlot.querySelector('[data-qaction="refine-serial"]');
+    refs.refineFinishSelect = refs.refineSlot.querySelector('[data-qaction="refine-finish"]');
+    refs.refineClearBtn = refs.refineSlot.querySelector('[data-qaction="refine-clear"]');
+  } else if (d.canRefine) {
+    if (d.refineSummary !== sigs.refineSummary && refs.refineStatusSlot) {
+      sigs.refineSummary = d.refineSummary;
+      refs.refineStatusSlot.innerHTML = d.refineSummary
+        ? `<span class="badge badge-emerald" data-refine-status>Refined by: ${esc(d.refineSummary)}</span>`
+        : '';
+    }
+    if (
+      refs.refineSerialInput &&
+      document.activeElement !== refs.refineSerialInput &&
+      refs.refineSerialInput.value !== d.serialVal
+    ) {
+      refs.refineSerialInput.value = d.serialVal;
+    }
+    if (refs.refineFinishSelect && refs.refineFinishSelect.value !== d.finishVal) {
+      refs.refineFinishSelect.value = d.finishVal;
+    }
+    if (refs.refineClearBtn) {
+      refs.refineClearBtn.disabled = !d.canResetRefine;
+    }
+  }
+
+  // Finish select
+  if (refs.finishSelect) {
+    if (d.finishesKey !== sigs.finishesKey) {
+      sigs.finishesKey = d.finishesKey;
+      refs.finishSelect.innerHTML = d.finishes
+        .map((f) => `<option value="${esc(f)}">${esc(formatFinishLabel(f))}</option>`)
+        .join('');
+    }
+    if (refs.finishSelect.value !== q.finish) {
+      refs.finishSelect.value = q.finish;
+    }
+  }
+
+  // Condition & Qty
+  if (d.condDef.color !== sigs.condColor && refs.condDot) {
+    sigs.condColor = d.condDef.color;
+    refs.condDot.style.background = d.condDef.color;
+  }
+  if (refs.condBtn) {
+    const condAria = `Compare condition, currently ${d.condDef.label}`;
+    if (refs.condBtn.getAttribute('aria-label') !== condAria) {
+      refs.condBtn.setAttribute('aria-label', condAria);
+    }
+  }
+  if (refs.addBtn) {
+    refs.addBtn.disabled = committingQids.has(q.qid) || committingAll;
+  }
+  setTextIfChanged(refs.condLabelEl, d.condLabel);
+  setTextIfChanged(refs.qtyEl, String(q.qty));
+
+  // Price waterfall & strip
+  setTextIfChanged(refs.wfMarket, d.wfMarket);
+  setTextIfChanged(refs.wfCond, d.wfCond);
+  setTextIfChanged(refs.wfCash, d.wfCash);
+  setTextIfChanged(refs.wfCredit, d.wfCredit);
+  setTextIfChanged(refs.priceStripEl, d.priceSourceLine);
+
+  // Deep links & Gemini button
+  if (d.linksSig !== sigs.linksSig) {
+    sigs.linksSig = d.linksSig;
+    if (refs.linkTcg) refs.linkTcg.href = d.links.tcgplayer;
+    if (refs.linkEbay) refs.linkEbay.href = d.links.ebaySold;
+    if (refs.linkPc) refs.linkPc.href = d.links.priceCharting;
+  }
+  if (refs.geminiBtn) {
+    refs.geminiBtn.disabled = d.gemini.disabled;
+    if (refs.geminiBtn.title !== d.gemini.title) refs.geminiBtn.title = d.gemini.title;
+    setTextIfChanged(refs.geminiBtn, d.gemini.label);
+  }
+}
+
+async function commitQueueItemToPortfolio(qid, { skipReload = false, silent = false } = {}) {
+  if (committingQids.has(qid)) return false;
+  const q = state.scanQueue.find((item) => item.qid === qid);
+  if (!q) return false;
   const card = q.candidates[q.selectedIdx];
   if (!card) return false;
 
-  await addOrMergePortfolioItem({
-    cardId: card.id,
-    name: card.name,
-    localId: card.localId,
-    setId: card.setId,
-    setName: card.setName,
-    setOfficial: card.setOfficial ?? null,
-    imageBase: card.imageBase || '',
-    finish: q.finish,
-    availableFinishes: q.pricing?.availableFinishes?.length ? q.pricing.availableFinishes : [q.finish],
-    condition: q.condition,
-    qty: q.qty,
-    pricing: q.pricing,
-  });
+  committingQids.add(qid);
+  const cachedAddBtn = queueCardCache.get(qid)?.refs?.addBtn;
+  if (cachedAddBtn) cachedAddBtn.disabled = true;
 
-  state.scanQueue.splice(idx, 1);
-  await reloadPortfolioAndSnapshot();
-  renderScanQueue();
-  showToast(`Added ${q.qty}× ${card.name} (${q.condition}) to Portfolio`, 'success');
-  return true;
+  try {
+    await addOrMergePortfolioItem({
+      cardId: card.id,
+      name: card.name,
+      localId: card.localId,
+      setId: card.setId,
+      setName: card.setName,
+      setOfficial: card.setOfficial ?? null,
+      imageBase: card.imageBase || '',
+      finish: q.finish,
+      availableFinishes: q.pricing?.availableFinishes?.length ? q.pricing.availableFinishes : [q.finish],
+      condition: q.condition,
+      qty: q.qty,
+      pricing: q.pricing,
+    });
+
+    // Re-lookup index AFTER async IndexedDB write in case queue shifted concurrently
+    const liveIdx = state.scanQueue.findIndex((x) => x.qid === qid);
+    if (liveIdx !== -1) {
+      const [removed] = state.scanQueue.splice(liveIdx, 1);
+      if (removed?.cropCanvas) {
+        releaseCropCanvas(removed.cropCanvas);
+        removed.cropCanvas = null;
+      }
+    }
+    queueCardCache.delete(qid);
+    flushQueueRender();
+    if (!skipReload) {
+      await reloadPortfolioAndSnapshot();
+    }
+    if (!silent) {
+      showToast(`Added ${q.qty}× ${card.name} (${q.condition})`, 'success');
+    }
+    return true;
+  } catch (err) {
+    console.warn('[portfolio] Failed to commit queued card:', err);
+    if (!silent) {
+      showToast('Could not add card to portfolio', 'error');
+    }
+    return false;
+  } finally {
+    committingQids.delete(qid);
+    if (state.scanQueue.some((x) => x.qid === qid)) {
+      flushQueueRender();
+    }
+  }
 }
 
 async function commitAllHighConfidence() {
+  if (committingAll) return;
   const highIds = state.scanQueue
     .filter((q) => {
+      if (committingQids.has(q.qid)) return false;
       const top = q.candidates[q.selectedIdx];
       return top && (top.score ?? 1) >= 0.75;
     })
     .map((q) => q.qid);
 
+  if (!highIds.length) return;
+  committingAll = true;
+  flushQueueRender();
+
   let added = 0;
-  for (const qid of highIds) {
-    const ok = await commitQueueItemToPortfolio(qid);
-    if (ok) added += 1;
-  }
-  if (added > 0) {
-    showToast(`Added ${added} high-confidence cards to Portfolio`, 'success');
+  try {
+    for (const qid of highIds) {
+      const ok = await commitQueueItemToPortfolio(qid, { skipReload: true, silent: true });
+      if (ok) added += 1;
+    }
+    if (added > 0) {
+      await reloadPortfolioAndSnapshot();
+      showToast(`Added ${added} high-confidence ${added === 1 ? 'card' : 'cards'}`, 'success');
+    }
+  } catch (err) {
+    console.warn('[portfolio] Bulk commit failed:', err);
+    showToast('Could not add all high-confidence cards', 'error');
+  } finally {
+    committingAll = false;
+    flushQueueRender();
+    syncHeaderAndBadges();
   }
 }
 
-// ── Portfolio Rendering & Actions ───────────────────────────────────────────
+// ── Portfolio Rendering & Actions (Single-Pass Valuation + Keyed DOM Cache) ─
 
 async function reloadPortfolioAndSnapshot() {
   state.portfolio = await getPortfolioItems();
-  const summary = summarizePortfolio(state.portfolio, state.settings);
+  invalidateValuationCache();
+  const { summary } = getValuationSnapshot();
   if (state.portfolio.length > 0) {
     await recordSnapshot({
       marketTotal: summary.totalCondAdj,
@@ -1712,117 +2516,187 @@ async function reloadPortfolioAndSnapshot() {
       cardCount: summary.totalCards,
       uniqueCount: summary.uniqueCards,
     });
+  } else {
+    const existingSnaps = await getSnapshots();
+    const today = new Date().toISOString().slice(0, 10);
+    if (existingSnaps.some((s) => s.date === today)) {
+      await recordSnapshot({
+        marketTotal: 0,
+        cashTotal: 0,
+        creditTotal: 0,
+        cardCount: 0,
+        uniqueCount: 0,
+      });
+    }
   }
   state.snapshots = await getSnapshots();
   syncHeaderAndBadges();
   if (state.activeTab === 'portfolio') {
-    renderPortfolioTab();
+    flushPortfolioRender({ header: true, list: true });
   }
 }
 
-function renderPortfolioTab() {
-  const summary = summarizePortfolio(state.portfolio, state.settings);
+function renderPortfolioHeader(summary) {
   const presets = state.settings.presets || DEFAULT_SETTINGS.presets;
   const activePreset = presets[state.settings.activePresetId] || presets.lgs_cash;
 
   // Currency Clarity Indicator
   const curBadge = document.getElementById('portfolioCurrencyBadge');
   const curNote = document.getElementById('portfolioCurrencyNote');
-  const cmEnabled = Boolean(
-    state.settings.activePlatforms?.cardmarketTrendUsd ||
-      state.settings.activePlatforms?.cardmarketAvg30Usd
+  const ap = state.settings.activePlatforms || DEFAULT_SETTINGS.activePlatforms;
+  const tcgMkt = Boolean(ap.tcgplayerMarket);
+  const tcgLow = Boolean(ap.tcgplayerLow);
+  const tcgMid = Boolean(ap.tcgplayerMid);
+  const cmTrend = Boolean(ap.cardmarketTrendUsd);
+  const cmAvg30 = Boolean(ap.cardmarketAvg30Usd);
+  const tcgCount = (tcgMkt ? 1 : 0) + (tcgLow ? 1 : 0) + (tcgMid ? 1 : 0);
+  const cmCount = (cmTrend ? 1 : 0) + (cmAvg30 ? 1 : 0);
+  const cmEnabled = cmCount > 0;
+
+  let curBadgeText = 'USD · TCGplayer Market';
+  if (tcgCount > 0 && cmEnabled) {
+    curBadgeText = 'USD · Blended (TCGplayer + EUR→USD)';
+  } else if (tcgCount === 0 && cmEnabled) {
+    curBadgeText =
+      cmCount === 1
+        ? cmTrend
+          ? 'USD · Cardmarket Trend (EUR→USD)'
+          : 'USD · Cardmarket 30d Avg (EUR→USD)'
+        : 'USD · Cardmarket Blended (EUR→USD)';
+  } else if (tcgCount === 1) {
+    curBadgeText = tcgMkt
+      ? 'USD · TCGplayer Market'
+      : tcgLow
+        ? 'USD · TCGplayer Low'
+        : 'USD · TCGplayer Mid';
+  } else if (tcgCount > 1) {
+    curBadgeText = 'USD · TCGplayer Blended';
+  }
+  setTextIfChanged(curBadge, curBadgeText);
+
+  const fx = Number(state.eurToUsd || 1.08).toFixed(2);
+  setTextIfChanged(
+    curNote,
+    cmEnabled
+      ? `Cardmarket EUR @ €1 EUR = $${fx} USD`
+      : `Cardmarket EUR shown for reference (€1 EUR = $${fx} USD)`
   );
-  if (curBadge) {
-    curBadge.textContent = cmEnabled
-      ? 'All prices in USD · Blended (incl. EUR→USD)'
-      : 'All prices in USD · TCGplayer Market';
-  }
-  if (curNote) {
-    const fx = Number(state.eurToUsd || 1.08).toFixed(2);
-    curNote.textContent = cmEnabled
-      ? `Cardmarket EUR converted @ ${formatEur(1)} = $${fx} USD`
-      : `EU Cardmarket EUR shown separately for reference (@ ${fx})`;
-  }
 
   // KPIs
-  document.getElementById('kpiMarket').textContent = formatUsd(summary.totalCondAdj);
-  document.getElementById('kpiMarketSub').textContent = `NM basis: ${formatUsd(summary.totalMarket)}`;
-  document.getElementById('kpiCash').textContent = formatUsd(summary.totalCash);
-  document.getElementById('kpiCashSub').textContent = `${presets.lgs_cash.label} · ${describePreset(presets.lgs_cash)}`;
-  document.getElementById('kpiCredit').textContent = formatUsd(summary.totalCredit);
-  document.getElementById('kpiCreditSub').textContent = `${presets.lgs_credit.label} · ${describePreset(presets.lgs_credit)}`;
-  document.getElementById('kpiCount').textContent = String(summary.totalCards);
-  document.getElementById('kpiCountSub').textContent =
-    `${summary.uniqueCards} unique${summary.spreadWarningCount ? ` · ⚠ ${summary.spreadWarningCount} spread` : ''}`;
+  setTextIfChanged(document.getElementById('kpiMarket'), formatUsd(summary.totalCondAdj));
+  setTextIfChanged(document.getElementById('kpiMarketSub'), `NM: ${formatUsd(summary.totalMarket)}`);
+  setTextIfChanged(document.getElementById('kpiCash'), formatUsd(summary.totalCash));
+  setTextIfChanged(
+    document.getElementById('kpiCashSub'),
+    `${presets.lgs_cash.label} · ${describePreset(presets.lgs_cash)}`
+  );
+  setTextIfChanged(document.getElementById('kpiCredit'), formatUsd(summary.totalCredit));
+  setTextIfChanged(
+    document.getElementById('kpiCreditSub'),
+    `${presets.lgs_credit.label} · ${describePreset(presets.lgs_credit)}`
+  );
+  setTextIfChanged(document.getElementById('kpiCount'), String(summary.totalCards));
+  setTextIfChanged(
+    document.getElementById('kpiCountSub'),
+    `${summary.uniqueCards} ${summary.uniqueCards === 1 ? 'print' : 'prints'}${summary.spreadWarningCount ? ` · ⚠ ${summary.spreadWarningCount} spread` : ''}`
+  );
 
-  // Sparkline
+  // Sparkline (rebuild only when snapshots or rounded market total changed)
   const sparkEl = document.getElementById('portfolioSparkline');
   if (sparkEl) {
-    sparkEl.innerHTML = buildSparklineSvg(state.snapshots, {
-      currentMarket: summary.totalCondAdj,
-    });
+    const lastSnap = state.snapshots[state.snapshots.length - 1];
+    const sparkKey = `${state.snapshots.length}|${lastSnap?.date || ''}|${lastSnap?.marketTotal ?? ''}|${Math.round(summary.totalCondAdj * 100)}`;
+    if (sparkKey !== _lastSparklineKey) {
+      _lastSparklineKey = sparkKey;
+      sparkEl.innerHTML = buildSparklineSvg(state.snapshots, {
+        currentMarket: summary.totalCondAdj,
+      });
+    }
   }
 
-  // Basis & Platform Pills
+  // Basis Select
   const basisSelect = document.getElementById('portfolioBasisSelect');
-  if (basisSelect) basisSelect.value = state.settings.basisMode || 'blendedAvg';
+  const nextBasis = state.settings.basisMode || 'blendedAvg';
+  if (basisSelect && basisSelect.value !== nextBasis) {
+    basisSelect.value = nextBasis;
+  }
 
+  // Platform Pills (create once, then toggle .is-active & aria-pressed in-place)
   const platformPills = document.getElementById('portfolioPlatformPills');
   if (platformPills) {
-    platformPills.innerHTML = PLATFORM_DEFINITIONS.map((p) => {
-      const on = Boolean(state.settings.activePlatforms?.[p.key]);
-      return `<button class="toggle-chip ${on ? 'is-active' : ''}" type="button" data-platform-toggle="${esc(p.key)}">${esc(p.shortLabel)}</button>`;
-    }).join('');
+    if (!_platformPillsReady || platformPills.children.length !== PLATFORM_DEFINITIONS.length) {
+      platformPills.innerHTML = PLATFORM_DEFINITIONS.map((p) => {
+        const on = Boolean(state.settings.activePlatforms?.[p.key]);
+        return `<button class="toggle-chip ${on ? 'is-active' : ''}" type="button" data-platform-toggle="${esc(p.key)}" aria-pressed="${on ? 'true' : 'false'}">${esc(p.shortLabel)}</button>`;
+      }).join('');
+      _platformPillsReady = true;
+    } else {
+      for (let i = 0; i < platformPills.children.length; i++) {
+        const btn = platformPills.children[i];
+        const key = btn.dataset.platformToggle;
+        const on = Boolean(state.settings.activePlatforms?.[key]);
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      }
+    }
   }
 
-  // Haircut Preset Pills
+  // Haircut Preset Pills (create once, then toggle .is-active & aria-pressed in-place)
   const presetHint = document.getElementById('activePresetHint');
-  if (presetHint) presetHint.textContent = `${describePreset(activePreset)} → ${formatUsd(summary.totalActivePayout)}`;
+  setTextIfChanged(presetHint, `${describePreset(activePreset)} → ${formatUsd(summary.totalActivePayout)}`);
 
   const presetPills = document.getElementById('portfolioPresetPills');
+  const presetList = Object.values(presets);
   if (presetPills) {
-    presetPills.innerHTML = Object.values(presets)
-      .map((preset) => {
-        const on = preset.id === state.settings.activePresetId;
-        return `<button class="toggle-chip ${on ? 'is-active' : ''}" type="button" data-preset-select="${esc(preset.id)}">${esc(preset.label)}</button>`;
-      })
-      .join('');
+    if (!_presetPillsReady || presetPills.children.length !== presetList.length) {
+      presetPills.innerHTML = presetList
+        .map((preset) => {
+          const on = preset.id === state.settings.activePresetId;
+          return `<button class="toggle-chip ${on ? 'is-active' : ''}" type="button" data-preset-select="${esc(preset.id)}" aria-pressed="${on ? 'true' : 'false'}">${esc(preset.label)}</button>`;
+        })
+        .join('');
+      _presetPillsReady = true;
+    } else {
+      for (let i = 0; i < presetPills.children.length; i++) {
+        const btn = presetPills.children[i];
+        const on = btn.dataset.presetSelect === state.settings.activePresetId;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      }
+    }
   }
-
-  // List
-  const listEl = document.getElementById('portfolioList');
-  if (!listEl) return;
-
-  if (state.portfolio.length === 0) {
-    listEl.innerHTML = `
-      <div class="empty-state-card">
-        <h3>Your Portfolio is Empty</h3>
-        <p>Scan cards on the Scan tab, batch-upload binder photos, or add a card manually to see live market value, cash payout, and store credit waterfalls.</p>
-        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
-          <button class="btn btn-primary btn-sm" type="button" data-action="go-scan">Open Scanner</button>
-          <button class="btn btn-secondary btn-sm" type="button" data-action="open-manual-add">+ Add Card Manually</button>
-        </div>
-      </div>
-    `;
-    return;
-  }
-
-  const rows = filterAndSortItems(state.portfolio, state.settings, state.filters);
-  if (rows.length === 0) {
-    listEl.innerHTML = `<div class="empty-inline">No cards match the current search/filter criteria.</div>`;
-    return;
-  }
-
-  listEl.innerHTML = rows.map(({ item, val }) => renderPortfolioRow(item, val, activePreset)).join('');
 }
 
-function renderPortfolioRow(item, val, activePreset) {
-  const finishes = item.availableFinishes?.length ? item.availableFinishes : [item.finish || 'holofoil'];
-  const condDef = getConditionByCode(item.condition) || CONDITIONS[0];
-  const links = buildDeepLinks(item, item.pricing, item.finish);
+function getActivePlatformsKey() {
+  const ap = state.settings.activePlatforms || DEFAULT_SETTINGS.activePlatforms;
+  let key = '';
+  for (let i = 0; i < PLATFORM_DEFINITIONS.length; i++) {
+    const k = PLATFORM_DEFINITIONS[i].key;
+    if (ap[k]) key += `${i},`;
+  }
+  return key;
+}
 
+function getPortfolioRowSigs(item, val, activePresetShort, platKey) {
+  const finishes = item.availableFinishes?.length ? item.availableFinishes : [item.finish || 'holofoil'];
+  const finishesKey = finishes.join('|');
+  const chipsSig = `${val.spreadWarning ? (val.spreadRatio ?? 'spread') : ''}|${val.buyoutWarning ? 1 : 0}|${val.sources?.tcgplayer || ''}|${val.usedJustTcgCondition ? 1 : 0}`;
+  const dataSig = `${item.finish}|${item.condition}|${val.qty}|${finishesKey}|${chipsSig}|${item.pricing?.updatedAt || ''}|${item.updatedAt || ''}|${item.pricing?.eurToUsd || ''}|${val.buyoutWarning ? 1 : 0}|${platKey}`;
+  const priceSig = `${val.hasPrice ? 1 : 0}|${Math.round(val.totalCondAdj * 100)}|${Math.round(val.totalActivePayout * 100)}|${Math.round(val.totalCredit * 100)}|${activePresetShort}`;
+  return { finishes, finishesKey, chipsSig, dataSig, priceSig };
+}
+
+function buildPortfolioChipsHtml(val) {
+  const hasSpreadRatio = val.spreadRatio != null && Number.isFinite(Number(val.spreadRatio));
+  const ratioTxt = hasSpreadRatio ? `${esc(val.spreadRatio)}×` : 'Spread';
+  const spreadTitle = hasSpreadRatio
+    ? `TCGplayer Market is ${val.spreadRatio}× Cardmarket USD Trend`
+    : 'TCGplayer Market significantly exceeds Cardmarket USD Trend';
   const spreadChip = val.spreadWarning
-    ? `<span class="badge badge-danger" title="TCGplayer Market is ${val.spreadRatio}x Cardmarket USD Trend">⚠ ${val.spreadRatio}×</span>`
+    ? `<span class="badge badge-danger" title="${esc(spreadTitle)}">⚠ ${ratioTxt}</span>`
+    : '';
+  const buyoutChip = val.buyoutWarning
+    ? `<span class="badge badge-danger" title="${esc(val.outlierReason || 'Possible buyout or active listing spike on TCGplayer')}">⚠ Buyout</span>`
     : '';
   const srcChip =
     val.sources?.tcgplayer === 'tcgcsv-fallback'
@@ -1830,6 +2704,12 @@ function renderPortfolioRow(item, val, activePreset) {
       : val.usedJustTcgCondition
         ? `<span class="badge badge-emerald">JustTCG (USD)</span>`
         : '';
+  return `${spreadChip}${buyoutChip}${srcChip}`;
+}
+
+function buildPortfolioRowHtml(item, val, activePresetShort, finishes) {
+  const condDef = getConditionByCode(item.condition) || CONDITIONS[0];
+  const links = buildDeepLinks(item, item.pricing, item.finish);
   const priceSourceLine = formatPriceSourceStrip(item.pricing, item.finish, state.settings, {
     loading: false,
     condition: item.condition,
@@ -1837,21 +2717,20 @@ function renderPortfolioRow(item, val, activePreset) {
 
   return `
     <article class="portfolio-item-card" data-uid="${esc(item.uid)}">
-      <img class="pf-thumb" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg'" loading="lazy" />
+      <img class="pf-thumb" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg'" loading="lazy" decoding="async" />
 
       <div class="pf-identity">
         <div class="pf-name">
           <span>${esc(item.name)}</span>
           <span class="muted-note">${esc(formatSerial(item.localId, item.setOfficial))}</span>
-          ${spreadChip}
-          ${srcChip}
+          <span data-pf="chips" style="display:contents;">${buildPortfolioChipsHtml(val)}</span>
         </div>
         <div class="pf-set">${esc(item.setName || item.setId)} · <code>${esc(item.cardId)}</code></div>
-        <div class="muted-note" data-price-source-strip style="font-size:0.84rem;line-height:1.35;margin-top:4px;">${esc(priceSourceLine)}</div>
+        <div class="muted-note" data-price-source-strip style="line-height:1.35;margin-top:4px;">${esc(priceSourceLine)}</div>
         <div class="deep-links-row" style="margin-top:6px;">
-          <a class="deep-link" href="${esc(links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
-          <a class="deep-link" href="${esc(links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
-          <a class="deep-link" href="${esc(links.priceCharting)}" target="_blank" rel="noopener noreferrer">PriceCharting ↗</a>
+          <a class="deep-link" data-pf-link="tcgplayer" href="${esc(links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
+          <a class="deep-link" data-pf-link="ebay" href="${esc(links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
+          <a class="deep-link" data-pf-link="pc" href="${esc(links.priceCharting)}" target="_blank" rel="noopener noreferrer">PriceCharting ↗</a>
         </div>
       </div>
 
@@ -1862,71 +2741,279 @@ function renderPortfolioRow(item, val, activePreset) {
             .join('')}
         </select>
 
-        <button class="cond-btn" style="min-height:30px;padding:0 8px;font-size:0.84rem;" type="button" data-pfaction="compare-cond" data-uid="${esc(item.uid)}" title="Inspect & update condition in Condition Comparator">
-          <span class="cond-dot" style="background:${esc(condDef.color)}"></span>
-          ${esc(condDef.code)}
+        <button class="cond-btn" type="button" data-pfaction="compare-cond" data-uid="${esc(item.uid)}" title="Inspect condition" aria-label="Inspect condition for ${esc(item.name)}, currently ${esc(condDef.label)}">
+          <span class="cond-dot" data-pf="cond-dot" style="background:${esc(condDef.color)}"></span>
+          <span data-pf="cond-code">${esc(condDef.code)}</span>
         </button>
 
         <div class="qty-stepper" style="height:30px;">
           <button type="button" data-pfaction="qty-dec" data-uid="${esc(item.uid)}" aria-label="Decrease quantity">−</button>
-          <span>${item.qty}</span>
+          <span data-pf="qty">${val.qty}</span>
           <button type="button" data-pfaction="qty-inc" data-uid="${esc(item.uid)}" aria-label="Increase quantity">+</button>
         </div>
       </div>
 
       <div class="pf-prices">
         <div class="pf-price-col">
-          <span>Cond-Adj</span>
-          <strong>${val.hasPrice ? formatUsd(val.totalCondAdj) : '—'}</strong>
+          <span>Cond-Adj (USD)</span>
+          <strong data-pf="p-cond">${val.hasPrice ? formatUsd(val.totalCondAdj) : '—'}</strong>
         </div>
         <div class="pf-price-col">
-          <span>${esc(activePreset.label.split(' ')[0])} Out</span>
-          <strong class="accent-text">${val.hasPrice ? formatUsd(val.totalActivePayout) : '—'}</strong>
+          <span data-pf="p-out-label">${esc(activePresetShort)} (USD)</span>
+          <strong class="accent-text" data-pf="p-out">${val.hasPrice ? formatUsd(val.totalActivePayout) : '—'}</strong>
         </div>
         <div class="pf-price-col">
-          <span>Credit</span>
-          <strong>${val.hasPrice ? formatUsd(val.totalCredit) : '—'}</strong>
+          <span>Credit (USD)</span>
+          <strong data-pf="p-credit">${val.hasPrice ? formatUsd(val.totalCredit) : '—'}</strong>
         </div>
       </div>
 
       <div class="pf-actions">
-        <button class="btn btn-ghost btn-sm" type="button" data-pfaction="refresh" data-uid="${esc(item.uid)}" title="Refresh live pricing">↻</button>
-        <button class="btn btn-ghost btn-sm" type="button" data-pfaction="delete" data-uid="${esc(item.uid)}" title="Remove from portfolio">✕</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-pfaction="refresh" data-uid="${esc(item.uid)}" title="Refresh price" aria-label="Refresh price for ${esc(item.name)}">↻</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-pfaction="delete" data-uid="${esc(item.uid)}" title="Remove" aria-label="Remove ${esc(item.name)} from portfolio">✕</button>
       </div>
     </article>
   `;
 }
 
+function queryPortfolioRowRefs(el) {
+  return {
+    chipsSlot: el.querySelector('[data-pf="chips"]'),
+    stripEl: el.querySelector('[data-price-source-strip]'),
+    linkTcg: el.querySelector('[data-pf-link="tcgplayer"]'),
+    linkEbay: el.querySelector('[data-pf-link="ebay"]'),
+    linkPc: el.querySelector('[data-pf-link="pc"]'),
+    finishSel: el.querySelector('[data-pfaction="finish"]'),
+    condBtn: el.querySelector('[data-pfaction="compare-cond"]'),
+    condDot: el.querySelector('[data-pf="cond-dot"]'),
+    condCode: el.querySelector('[data-pf="cond-code"]'),
+    qtyEl: el.querySelector('[data-pf="qty"]'),
+    pCond: el.querySelector('[data-pf="p-cond"]'),
+    pOutLabel: el.querySelector('[data-pf="p-out-label"]'),
+    pOut: el.querySelector('[data-pf="p-out"]'),
+    pCredit: el.querySelector('[data-pf="p-credit"]'),
+  };
+}
+
+function indexPortfolioRowEntry(el, sigs) {
+  return {
+    el,
+    dataSig: sigs.dataSig,
+    priceSig: sigs.priceSig,
+    finishesKey: sigs.finishesKey,
+    chipsSig: sigs.chipsSig,
+    refs: null, // lazily resolved only on first in-place patch
+  };
+}
+
+function patchPortfolioRowEntry(entry, item, val, activePresetShort, sigs) {
+  const priceDirty = entry.priceSig !== sigs.priceSig;
+  const dataDirty = entry.dataSig !== sigs.dataSig;
+  if (!priceDirty && !dataDirty) return;
+
+  if (!entry.refs) entry.refs = queryPortfolioRowRefs(entry.el);
+  const { refs } = entry;
+
+  if (priceDirty) {
+    entry.priceSig = sigs.priceSig;
+    setTextIfChanged(refs.pCond, val.hasPrice ? formatUsd(val.totalCondAdj) : '—');
+    setTextIfChanged(refs.pOutLabel, `${activePresetShort} (USD)`);
+    setTextIfChanged(refs.pOut, val.hasPrice ? formatUsd(val.totalActivePayout) : '—');
+    setTextIfChanged(refs.pCredit, val.hasPrice ? formatUsd(val.totalCredit) : '—');
+  }
+
+  if (dataDirty) {
+    entry.dataSig = sigs.dataSig;
+    if (entry.chipsSig !== sigs.chipsSig && refs.chipsSlot) {
+      entry.chipsSig = sigs.chipsSig;
+      refs.chipsSlot.innerHTML = buildPortfolioChipsHtml(val);
+    }
+    if (refs.finishSel) {
+      if (entry.finishesKey !== sigs.finishesKey) {
+        entry.finishesKey = sigs.finishesKey;
+        refs.finishSel.innerHTML = sigs.finishes
+          .map((f) => `<option value="${esc(f)}">${esc(formatFinishLabel(f))}</option>`)
+          .join('');
+      }
+      if (refs.finishSel.value !== item.finish) {
+        refs.finishSel.value = item.finish;
+      }
+    }
+    const condDef = getConditionByCode(item.condition) || CONDITIONS[0];
+    if (refs.condDot) refs.condDot.style.background = condDef.color;
+    setTextIfChanged(refs.condCode, condDef.code);
+    if (refs.condBtn) {
+      const condAria = `Inspect condition for ${item.name}, currently ${condDef.label}`;
+      if (refs.condBtn.getAttribute('aria-label') !== condAria) {
+        refs.condBtn.setAttribute('aria-label', condAria);
+      }
+    }
+    setTextIfChanged(refs.qtyEl, String(val.qty));
+
+    const priceSourceLine = formatPriceSourceStrip(item.pricing, item.finish, state.settings, {
+      loading: false,
+      condition: item.condition,
+    });
+    setTextIfChanged(refs.stripEl, priceSourceLine);
+
+    const links = buildDeepLinks(item, item.pricing, item.finish);
+    if (refs.linkTcg) refs.linkTcg.href = links.tcgplayer;
+    if (refs.linkEbay) refs.linkEbay.href = links.ebaySold;
+    if (refs.linkPc) refs.linkPc.href = links.priceCharting;
+  }
+}
+
+function renderPortfolioList(enriched) {
+  const listEl = document.getElementById('portfolioList');
+  if (!listEl) return;
+
+  if (state.portfolio.length === 0) {
+    portfolioRowCache.clear();
+    if (listEl.dataset.pfState !== 'empty') {
+      listEl.dataset.pfState = 'empty';
+      listEl.innerHTML = `
+        <div class="empty-state-card">
+          <h3>No cards yet</h3>
+          <p>Scan cards or add from catalog to track value and payouts.</p>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" type="button" data-action="go-scan">Open Scanner</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-action="open-manual-add">+ Add Card</button>
+          </div>
+        </div>
+      `;
+    }
+    return;
+  }
+
+  // Prune deleted UIDs from cache
+  if (portfolioRowCache.size > state.portfolio.length) {
+    const liveUids = new Set(state.portfolio.map((p) => p.uid));
+    for (const uid of portfolioRowCache.keys()) {
+      if (!liveUids.has(uid)) portfolioRowCache.delete(uid);
+    }
+  }
+
+  const rows = filterAndSortEnriched(enriched, state.filters);
+  if (rows.length === 0) {
+    if (listEl.dataset.pfState !== 'nomatch') {
+      listEl.dataset.pfState = 'nomatch';
+      listEl.innerHTML = `<div class="empty-inline">No matching cards.</div>`;
+    }
+    return;
+  }
+
+  listEl.dataset.pfState = 'items';
+  const presets = state.settings.presets || DEFAULT_SETTINGS.presets;
+  const activePreset = presets[state.settings.activePresetId] || presets.lgs_cash;
+  const activePresetShort = getPresetShortLabel(activePreset);
+  const platKey = getActivePlatformsKey();
+
+  // Batch-create any uncached rows in a single template parse for fast cold renders
+  const missingMeta = [];
+  const missingHtml = [];
+  const rowSigs = new Array(rows.length);
+
+  for (let i = 0; i < rows.length; i++) {
+    const { item, val } = rows[i];
+    const sigs = getPortfolioRowSigs(item, val, activePresetShort, platKey);
+    rowSigs[i] = sigs;
+    if (!portfolioRowCache.has(item.uid)) {
+      missingMeta.push({ uid: item.uid, sigs });
+      missingHtml.push(buildPortfolioRowHtml(item, val, activePresetShort, sigs.finishes));
+    }
+  }
+
+  if (missingHtml.length > 0) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = missingHtml.join('');
+    const created = tpl.content.children;
+    if (missingHtml.length === rows.length) {
+      // Cold fast-path: all rows are brand new in exact sorted order
+      for (let i = 0; i < missingMeta.length; i++) {
+        const { uid, sigs } = missingMeta[i];
+        portfolioRowCache.set(uid, indexPortfolioRowEntry(created[i], sigs));
+      }
+      listEl.replaceChildren(tpl.content);
+      return;
+    }
+    for (let i = 0; i < missingMeta.length; i++) {
+      const { uid, sigs } = missingMeta[i];
+      portfolioRowCache.set(uid, indexPortfolioRowEntry(created[i], sigs));
+    }
+  }
+
+  const desiredNodes = new Array(rows.length);
+  for (let i = 0; i < rows.length; i++) {
+    const { item, val } = rows[i];
+    const entry = portfolioRowCache.get(item.uid);
+    patchPortfolioRowEntry(entry, item, val, activePresetShort, rowSigs[i]);
+    desiredNodes[i] = entry.el;
+  }
+
+  syncOrderedChildren(listEl, desiredNodes);
+}
+
+function renderPortfolioTab({ header = true, list = true } = {}) {
+  const { summary, enriched } = getValuationSnapshot();
+  if (header) renderPortfolioHeader(summary);
+  if (list) renderPortfolioList(enriched);
+}
+
 async function refreshAllPortfolioPrices() {
-  if (!state.portfolio.length) return;
+  if (_refreshingPrices || !state.portfolio.length) return;
+  _refreshingPrices = true;
   const btn = document.getElementById('refreshAllPricesBtn');
   if (btn) {
     btn.disabled = true;
     btn.textContent = 'Refreshing…';
   }
-  let okCount = 0;
   try {
-    for (let i = 0; i < state.portfolio.length; i++) {
-      const item = state.portfolio[i];
-      if (btn) btn.textContent = `Refreshing ${i + 1}/${state.portfolio.length}…`;
+    const seenIds = new Set();
+    const uniqueCards = [];
+    for (const item of state.portfolio) {
+      if (!item.cardId || seenIds.has(item.cardId)) continue;
+      seenIds.add(item.cardId);
+      uniqueCards.push({
+        id: item.cardId,
+        name: item.name,
+        localId: item.localId,
+        setName: item.setName,
+      });
+    }
+    if (btn) {
+      btn.textContent = `Refreshing ${uniqueCards.length} ${uniqueCards.length === 1 ? 'card' : 'cards'}…`;
+    }
+
+    const bundles = await fetchCardPricingBatch(uniqueCards, {
+      forceRefresh: true,
+      concurrency: 4,
+    });
+
+    const snapshotUids = state.portfolio.map((item) => item.uid);
+    let okCount = 0;
+    for (const uid of snapshotUids) {
+      const liveItem = state.portfolio.find((p) => p.uid === uid);
+      if (!liveItem) continue;
+      const bundle = bundles.get(liveItem.cardId);
+      if (!bundle) continue;
       try {
-        const bundle = await fetchCardPricing(
-          { id: item.cardId, name: item.name, localId: item.localId, setName: item.setName },
-          { forceRefresh: true }
-        );
         await savePortfolioItem({
-          ...item,
+          ...liveItem,
           pricing: bundle,
-          availableFinishes: bundle.availableFinishes?.length ? bundle.availableFinishes : item.availableFinishes,
+          availableFinishes: bundle.availableFinishes?.length ? bundle.availableFinishes : liveItem.availableFinishes,
         });
         okCount += 1;
       } catch (err) {
-        console.warn('[portfolio] Refresh failed for', item.cardId, err);
+        console.warn('[portfolio] Refresh save failed for', liveItem.cardId, err);
       }
     }
     await reloadPortfolioAndSnapshot();
-    showToast(`Refreshed live pricing for ${okCount} card${okCount === 1 ? '' : 's'}`, 'success');
+    showToast(`Refreshed live pricing for ${okCount} ${okCount === 1 ? 'card' : 'cards'}`, 'success');
+  } catch (err) {
+    console.warn('[portfolio] Batch price refresh failed:', err);
+    showToast('Could not refresh portfolio prices', 'error');
   } finally {
+    _refreshingPrices = false;
     if (btn) {
       btn.disabled = false;
       btn.textContent = 'Refresh Prices';
@@ -1934,24 +3021,26 @@ async function refreshAllPortfolioPrices() {
   }
 }
 
-// ── Benchmarks & Settings Rendering ─────────────────────────────────────────
+// ── Benchmarks & Settings Rendering (Lazy-Hydrated on Settings Open) ────────
 
-async function loadBenchmarks() {
+async function renderBenchmarksSection({ force = false } = {}) {
+  if (state.benchmarksLoaded && !force) return;
   const host = document.getElementById('benchmarksContent');
   if (!host) return;
 
   try {
     const resp = await fetch(`./data/benchmark-summary.json?ts=${Date.now()}`);
     if (!resp.ok) {
-      host.innerHTML = `<div class="empty-inline">Benchmark summary (<code>docs/data/benchmark-summary.json</code>) is not yet populated. Run the wild &amp; synthetic evaluation harness to display live accuracy curves here.</div>`;
+      host.innerHTML = `<div class="empty-inline">No benchmark data in <code>data/benchmark-summary.json</code>.</div>`;
       return;
     }
     const data = await resp.json();
     const rounds = Array.isArray(data?.rounds) ? data.rounds : [];
     if (rounds.length === 0) {
-      host.innerHTML = `<div class="empty-inline">Benchmark file loaded, but no evaluation rounds have been recorded yet.</div>`;
+      host.innerHTML = `<div class="empty-inline">No benchmark rounds recorded yet.</div>`;
       return;
     }
+    state.benchmarksLoaded = true;
 
     const latest = rounds[rounds.length - 1];
     const wild = latest.real_wild || {};
@@ -2001,8 +3090,8 @@ async function loadBenchmarks() {
             <div class="bench-metric"><span>Top-3 Acc</span><strong>${pct(wild.top3, wild.total)}</strong></div>
             <div class="bench-metric"><span>Top-5 Acc</span><strong>${pct(wild.top5, wild.total)}</strong></div>
             <div class="bench-metric"><span>Serial Exact</span><strong>${pct(wild.serialExact, wild.total)}</strong></div>
-            <div class="bench-metric"><span>Median Latency</span><strong>${wild.medianLatencyMs ? `${Math.round(wild.medianLatencyMs)} ms` : '—'}</strong></div>
-            <div class="bench-metric"><span>Wild Photos</span><strong>${wild.total ?? 0}</strong></div>
+            <div class="bench-metric"><span>Median Latency</span><strong>${Number.isFinite(Number(wild.medianLatencyMs)) && Number(wild.medianLatencyMs) > 0 ? `${Math.round(Number(wild.medianLatencyMs))} ms` : '—'}</strong></div>
+            <div class="bench-metric"><span>Wild Photos</span><strong>${Number(wild.total) || 0}</strong></div>
           </div>
           ${tagChips ? `<div class="bench-tag-chips">${tagChips}</div>` : ''}
         </div>
@@ -2018,7 +3107,7 @@ async function loadBenchmarks() {
             <div class="bench-metric"><span>Look-Alike Top-1</span><strong>${pct(syn.lookAlikeTop1, syn.lookAlikeTotal)}</strong></div>
             <div class="bench-metric"><span>Multi Recall</span><strong>${pct(syn.multiCardRecall, 0)}</strong></div>
             <div class="bench-metric"><span>Multi Precision</span><strong>${pct(syn.multiCardPrecision, 0)}</strong></div>
-            <div class="bench-metric"><span>Stress Cases</span><strong>${syn.total ?? 0}</strong></div>
+            <div class="bench-metric"><span>Stress Cases</span><strong>${Number(syn.total) || 0}</strong></div>
           </div>
         </div>
       </div>
@@ -2071,7 +3160,7 @@ async function loadBenchmarks() {
     `;
   } catch (err) {
     console.warn('[benchmarks] Failed to load:', err);
-    host.innerHTML = `<div class="empty-inline">Benchmark summary not yet available.</div>`;
+    host.innerHTML = `<div class="empty-inline">Benchmark summary unavailable.</div>`;
   }
 }
 
@@ -2130,10 +3219,23 @@ function buildBenchmarkChartSvg(rounds, rawPctVal) {
   `;
 }
 
-function renderSettingsTab() {
-  document.getElementById('settingsFxRate').textContent = `€1 = $${Number(state.eurToUsd || 1.08).toFixed(3)} USD`;
+function renderSettingsTab(force = false) {
+  setTextIfChanged(
+    document.getElementById('settingsFxRate'),
+    `€1 EUR = $${Number(state.eurToUsd || 1.08).toFixed(3)} USD`
+  );
   const useOcrCheck = document.getElementById('settingsUseOcrCheck');
   if (useOcrCheck) useOcrCheck.checked = Boolean(state.settings.useOcr);
+
+  const settingsSig = `${_valuationRev}|${state.settings.useOcr}`;
+  if (!force && _settingsRenderedSig === settingsSig) {
+    const keyInput = document.getElementById('justTcgKeyInput');
+    if (keyInput && document.activeElement !== keyInput) keyInput.value = getJustTcgApiKey();
+    const geminiInput = document.getElementById('geminiKeyInput');
+    if (geminiInput && document.activeElement !== geminiInput) geminiInput.value = getGeminiApiKey();
+    return;
+  }
+  _settingsRenderedSig = settingsSig;
 
   // Condition Multipliers Editor
   const multHost = document.getElementById('conditionMultipliersEditor');
@@ -2163,35 +3265,37 @@ function renderSettingsTab() {
 
     presetsHost.innerHTML = `
       <div class="preset-edit-row">
-        <div><strong>LGS Cash</strong><div class="muted-note">Rate % &amp; optional flat fee ($)</div></div>
+        <div><strong>LGS Cash</strong><div class="muted-note">Rate % · Fee (USD)</div></div>
         <input class="text-input" type="number" min="1" max="100" step="1" value="${Math.round((p.lgs_cash.rate || 0.6) * 100)}" data-preset-rate="lgs_cash" aria-label="LGS Cash percent" />
-        <input class="text-input" type="number" min="0" max="50" step="0.25" value="${Number(p.lgs_cash.flatFee || 0)}" data-preset-fee="lgs_cash" aria-label="LGS Cash fee" />
+        <input class="text-input" type="number" min="0" max="50" step="0.25" value="${Number(p.lgs_cash.flatFee || 0)}" data-preset-fee="lgs_cash" aria-label="LGS Cash fee USD" />
       </div>
       <div class="preset-edit-row">
-        <div><strong>LGS Store Credit</strong><div class="muted-note">Rate % &amp; optional flat fee ($)</div></div>
+        <div><strong>LGS Store Credit</strong><div class="muted-note">Rate % · Fee (USD)</div></div>
         <input class="text-input" type="number" min="1" max="100" step="1" value="${Math.round((p.lgs_credit.rate || 0.75) * 100)}" data-preset-rate="lgs_credit" aria-label="LGS Credit percent" />
-        <input class="text-input" type="number" min="0" max="50" step="0.25" value="${Number(p.lgs_credit.flatFee || 0)}" data-preset-fee="lgs_credit" aria-label="LGS Credit fee" />
+        <input class="text-input" type="number" min="0" max="50" step="0.25" value="${Number(p.lgs_credit.flatFee || 0)}" data-preset-fee="lgs_credit" aria-label="LGS Credit fee USD" />
       </div>
       <div class="preset-edit-row">
-        <div><strong>Online Net</strong><div class="muted-note">Net % after fees &amp; shipping ($)</div></div>
+        <div><strong>Online Net</strong><div class="muted-note">Net % · Shipping (USD)</div></div>
         <input class="text-input" type="number" min="1" max="100" step="1" value="${Math.round((p.online_net.rate || 0.87) * 100)}" data-preset-rate="online_net" aria-label="Online Net percent" />
-        <input class="text-input" type="number" min="0" max="50" step="0.25" value="${Number(p.online_net.flatFee || 1.25)}" data-preset-fee="online_net" aria-label="Online Net flat shipping" />
+        <input class="text-input" type="number" min="0" max="50" step="0.25" value="${Number(p.online_net.flatFee || 1.25)}" data-preset-fee="online_net" aria-label="Online Net flat shipping USD" />
       </div>
 
       <div class="tier-table">
-        <strong style="font-size:0.82rem;margin-bottom:4px;">Tiered Wholesaler Rules</strong>
+        <strong style="font-size:0.82rem;margin-bottom:4px;">Tiered Wholesaler (USD)</strong>
         ${tiers
           .map((t, idx) => {
             const isLast = idx === tiers.length - 1;
-            const prevMax = idx > 0 ? tiers[idx - 1].max : 0;
-            const label = idx === 0 ? `Under $${t.max}` : isLast ? `$${prevMax}+` : `$${prevMax} – $${t.max}`;
+            const safeMax = Number.isFinite(Number(t.max)) ? Number(t.max) : 0;
+            const prevRaw = idx > 0 ? tiers[idx - 1].max : 0;
+            const prevMax = Number.isFinite(Number(prevRaw)) ? Number(prevRaw) : 0;
+            const label = idx === 0 ? `Under $${safeMax} USD` : isLast ? `$${prevMax}+ USD` : `$${prevMax}–$${safeMax} USD`;
             return `
               <div class="tier-row">
-                <span>${esc(label)}</span>
+                <span data-tier-label="${idx}">${esc(label)}</span>
                 ${
                   isLast
-                    ? `<span class="muted-note">No upper cap</span>`
-                    : `<input class="text-input" type="number" min="1" max="10000" step="1" value="${t.max}" data-tier-max="${idx}" aria-label="Tier ${idx + 1} max USD" />`
+                    ? `<span class="muted-note">No cap</span>`
+                    : `<input class="text-input" type="number" min="1" max="10000" step="1" value="${esc(Number.isFinite(Number(t.max)) ? Number(t.max) : 0)}" data-tier-max="${idx}" aria-label="Tier ${idx + 1} max USD" />`
                 }
                 <input class="text-input" type="number" min="1" max="100" step="1" value="${Math.round((t.rate || 0) * 100)}" data-tier-rate="${idx}" aria-label="Tier ${idx + 1} rate percent" />
               </div>
@@ -2218,13 +3322,13 @@ function renderSettingsTab() {
 
   // JustTCG API Key
   const keyInput = document.getElementById('justTcgKeyInput');
-  if (keyInput) {
+  if (keyInput && document.activeElement !== keyInput) {
     keyInput.value = getJustTcgApiKey();
   }
 
   // Optional Free Gemini API Key
   const geminiInput = document.getElementById('geminiKeyInput');
-  if (geminiInput) {
+  if (geminiInput && document.activeElement !== geminiInput) {
     geminiInput.value = getGeminiApiKey();
   }
 }
@@ -2240,17 +3344,47 @@ function openSearchModal(targetQid = null) {
   const meta = document.getElementById('catalogSearchMeta');
 
   if (!modal) return;
-  title.textContent = targetQid ? 'Override Matched Card' : 'Add Card from Catalog';
+  if (modal.hidden) {
+    lastSearchTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    _prevBodyOverflow = document.body.style.overflow;
+  }
+  title.textContent = targetQid ? 'Override Card' : 'Add from Catalog';
   input.value = '';
   results.innerHTML = '';
-  meta.textContent = 'Type a name, serial number (e.g. BW38, 51/99, 199), or exact TCGdex ID (e.g. bwp-BW38).';
+  results._matches = [];
+  meta.textContent = 'Name, serial (BW38, 51/99), or TCGdex ID (bwp-BW38).';
+
+  const appShell = document.querySelector('.app-shell');
+  if (appShell) appShell.inert = true;
+  document.body.style.overflow = 'hidden';
+
   modal.hidden = false;
-  window.setTimeout(() => input.focus(), 40);
+  window.setTimeout(() => {
+    if (!modal.hidden) input?.focus();
+  }, 40);
 }
 
 function closeSearchModal() {
   const modal = document.getElementById('searchModal');
-  if (modal) modal.hidden = true;
+  const results = document.getElementById('catalogSearchResults');
+  if (results) results._matches = [];
+  if (modal && !modal.hidden) {
+    modal.hidden = true;
+    const appShell = document.querySelector('.app-shell');
+    if (appShell) appShell.inert = false;
+    if (!document.querySelector('.cl-modal-backdrop')) {
+      document.body.style.overflow = _prevBodyOverflow;
+    }
+    const trigger = lastSearchTrigger;
+    lastSearchTrigger = null;
+    if (trigger && trigger.isConnected && typeof trigger.focus === 'function') {
+      try {
+        trigger.focus();
+      } catch {
+        // ignore focus restore failure
+      }
+    }
+  }
   state.searchModalTargetQid = null;
 }
 
@@ -2261,8 +3395,9 @@ function runCatalogSearch(rawQuery) {
   if (!resultsEl || !metaEl) return;
 
   if (q.length < 2) {
+    resultsEl._matches = [];
     resultsEl.innerHTML = '';
-    metaEl.textContent = 'Type at least 2 characters to search the offline catalog.';
+    metaEl.textContent = 'Type 2+ characters to search 21,453 cards.';
     return;
   }
 
@@ -2276,12 +3411,13 @@ function runCatalogSearch(rawQuery) {
   }
 
   if (!matches.length) {
-    metaEl.textContent = 'No local catalog hits. You can also click "Lookup ID" to fetch any TCGdex ID live (e.g. bwp-BW38, bw4-51, base1-4).';
+    resultsEl._matches = [];
+    metaEl.textContent = 'No local hits. Click "Lookup ID" for live TCGdex fetch (e.g. bwp-BW38).';
     resultsEl.innerHTML = '';
     return;
   }
 
-  metaEl.textContent = `Showing ${matches.length} result${matches.length === 1 ? '' : 's'}`;
+  metaEl.textContent = `${matches.length} result${matches.length === 1 ? '' : 's'}`;
   resultsEl.innerHTML = matches
     .map(
       (c, idx) => `
@@ -2341,10 +3477,16 @@ async function applyPickedCatalogCard(card) {
       const normalized = { ...card, score: 1.0 };
       const existingIdx = qItem.candidates.findIndex((c) => c.id === card.id);
       if (existingIdx >= 0) {
+        qItem.candidates[existingIdx] = { ...qItem.candidates[existingIdx], ...normalized, score: 1.0 };
         qItem.selectedIdx = existingIdx;
       } else {
         qItem.candidates.unshift(normalized);
         qItem.selectedIdx = 0;
+      }
+      qItem.identifyGen = (qItem.identifyGen || 0) + 1;
+      if (qItem.cropCanvas) {
+        releaseCropCanvas(qItem.cropCanvas);
+        qItem.cropCanvas = null;
       }
       qItem.lookAlikeWarning = false;
       qItem.lookAlikeReason = null;
@@ -2352,9 +3494,12 @@ async function applyPickedCatalogCard(card) {
       qItem.identifying = false;
       qItem.refinedActive = false;
       qItem.userChangedFinish = false;
-      renderScanQueue();
+      qItem.pricing = null;
+      qItem.pricingLoading = true;
+      flushQueueRender();
+      syncHeaderAndBadges();
       await loadPricingForQueueItem(qItem.qid);
-      showToast(`Updated match to ${card.name} (${card.id})`, 'success');
+      showToast(`Matched ${card.name} (${card.id})`, 'success');
       return;
     }
   }
@@ -2363,6 +3508,7 @@ async function applyPickedCatalogCard(card) {
   if (state.activeTab === 'scan') {
     const qItem = {
       qid: generateUid(),
+      identifyGen: 0,
       previewDataUrl: cardImageUrl(card.imageBase, 'low'),
       cropCanvas: null,
       lastScanResult: null,
@@ -2389,7 +3535,7 @@ async function applyPickedCatalogCard(card) {
       sourceLabel: 'manual',
     };
     state.scanQueue.unshift(qItem);
-    renderScanQueue();
+    flushQueueRender();
     syncHeaderAndBadges();
     await loadPricingForQueueItem(qItem.qid);
   } else {
@@ -2400,31 +3546,48 @@ async function applyPickedCatalogCard(card) {
     } catch {
       bundle = null;
     }
-    await addOrMergePortfolioItem({
-      cardId: card.id,
-      name: card.name,
-      localId: card.localId,
-      setId: card.setId,
-      setName: card.setName,
-      setOfficial: card.setOfficial ?? null,
-      imageBase: card.imageBase || '',
-      finish: bundle?.defaultFinish || 'holofoil',
-      availableFinishes: bundle?.availableFinishes?.length ? bundle.availableFinishes : ['holofoil'],
-      condition: 'NM',
-      qty: 1,
-      pricing: bundle,
-    });
-    await reloadPortfolioAndSnapshot();
-    showToast(`Added ${card.name} to Portfolio`, 'success');
+    try {
+      await addOrMergePortfolioItem({
+        cardId: card.id,
+        name: card.name,
+        localId: card.localId,
+        setId: card.setId,
+        setName: card.setName,
+        setOfficial: card.setOfficial ?? null,
+        imageBase: card.imageBase || '',
+        finish: bundle?.defaultFinish || 'holofoil',
+        availableFinishes: bundle?.availableFinishes?.length ? bundle.availableFinishes : ['holofoil'],
+        condition: 'NM',
+        qty: 1,
+        pricing: bundle,
+      });
+      await reloadPortfolioAndSnapshot();
+      showToast(`Added ${card.name} to Portfolio`, 'success');
+    } catch (err) {
+      console.warn('[portfolio] Failed to add manual card:', err);
+      showToast('Could not add card to Portfolio', 'error');
+    }
   }
 }
 
 // ── Event Delegation & Wiring ───────────────────────────────────────────────
 
 function wireGlobalEvents() {
+  window.addEventListener('pagehide', () => {
+    state.camera?.stop();
+  });
+
   // Navigation tabs (sidebar + mobile bottom nav)
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    if (btn.dataset.tab === 'condition') {
+      // Warm-prefetch Condition Lab module on pointer hover/focus so human clicks feel 0ms
+      const prefetch = () => {
+        loadConditionGuideMod().catch(() => {});
+      };
+      btn.addEventListener('pointerenter', prefetch, { once: true, passive: true });
+      btn.addEventListener('focus', prefetch, { once: true, passive: true });
+    }
   });
   document.getElementById('mobileEnginePill')?.addEventListener('click', () => switchTab('settings'));
   document.getElementById('mobileTotalChip')?.addEventListener('click', () => switchTab('portfolio'));
@@ -2433,87 +3596,122 @@ function wireGlobalEvents() {
   document.getElementById('manualAddScanBtn')?.addEventListener('click', () => openSearchModal(null));
   document.getElementById('addAllHighConfBtn')?.addEventListener('click', commitAllHighConfidence);
   document.getElementById('clearQueueBtn')?.addEventListener('click', () => {
+    batchGen += 1;
+    for (const q of state.scanQueue) {
+      if (q.cropCanvas) {
+        releaseCropCanvas(q.cropCanvas);
+        q.cropCanvas = null;
+      }
+    }
     state.scanQueue = [];
-    renderScanQueue();
+    queueCardCache.clear();
+    flushQueueRender();
     syncHeaderAndBadges();
   });
 
   // Scan Queue Event Delegation
   const queueList = document.getElementById('scanQueueList');
   queueList?.addEventListener('click', async (e) => {
-    const emptyAdd = e.target.closest('[data-action="open-manual-add"]');
-    if (emptyAdd) {
-      openSearchModal(null);
-      return;
-    }
-    const btn = e.target.closest('[data-qaction]');
-    if (!btn) return;
-    const action = btn.dataset.qaction;
-    const qid = btn.dataset.qid;
-    const qItem = state.scanQueue.find((q) => q.qid === qid);
-    if (!qItem) return;
-
-    if (action === 'dismiss') {
-      state.scanQueue = state.scanQueue.filter((q) => q.qid !== qid);
-      renderScanQueue();
-      syncHeaderAndBadges();
-    } else if (action === 'select-alt') {
-      const altIdx = parseInt(btn.dataset.altIdx, 10);
-      if (Number.isInteger(altIdx) && qItem.candidates[altIdx]) {
-        qItem.selectedIdx = altIdx;
-        renderScanQueue();
-        await loadPricingForQueueItem(qid);
+    try {
+      const emptyAdd = e.target.closest('[data-action="open-manual-add"]');
+      if (emptyAdd) {
+        openSearchModal(null);
+        return;
       }
-    } else if (action === 'override') {
-      openSearchModal(qid);
-    } else if (action === 'gemini-rescue') {
-      await runGeminiRescueForQueueItem(qid);
-    } else if (action === 'run-fast-offline') {
-      await identifyQueuedItem(qid, { forcePhashOnly: true });
-    } else if (action === 'refine-apply') {
-      await applyRefineToQueueItem(qid);
-    } else if (action === 'refine-clear') {
-      await resetRefineForQueueItem(qid);
-    } else if (action === 'qty-inc') {
-      qItem.qty += 1;
-      renderScanQueue();
-    } else if (action === 'qty-dec') {
-      qItem.qty = Math.max(1, qItem.qty - 1);
-      renderScanQueue();
-    } else if (action === 'compare-cond') {
-      const card = qItem.candidates[qItem.selectedIdx];
-      openConditionComparator({
-        userPhotoDataUrl: qItem.previewDataUrl,
-        cardName: card?.name || 'Scanned Card',
-        currentTier: qItem.condition,
-        card: card ? labCard(card, qItem.finish) : null,
-        onSelect: (tierCode) => {
-          qItem.condition = tierCode;
-          renderScanQueue();
-        },
-      });
-    } else if (action === 'add-to-portfolio') {
-      await commitQueueItemToPortfolio(qid);
+      const btn = e.target.closest('[data-qaction]');
+      if (!btn) return;
+      const action = btn.dataset.qaction;
+      const qid = btn.dataset.qid;
+      const qItem = state.scanQueue.find((q) => q.qid === qid);
+      if (!qItem) return;
+
+      if (action === 'dismiss') {
+        if (qItem.cropCanvas) {
+          releaseCropCanvas(qItem.cropCanvas);
+          qItem.cropCanvas = null;
+        }
+        state.scanQueue = state.scanQueue.filter((q) => q.qid !== qid);
+        queueCardCache.delete(qid);
+        flushQueueRender();
+        syncHeaderAndBadges();
+      } else if (action === 'select-alt') {
+        const altIdx = parseInt(btn.dataset.altIdx, 10);
+        if (Number.isInteger(altIdx) && qItem.candidates[altIdx]) {
+          qItem.selectedIdx = altIdx;
+          qItem.pricing = null;
+          qItem.pricingLoading = true;
+          qItem.userChangedFinish = false;
+          flushQueueRender();
+          await loadPricingForQueueItem(qid);
+        }
+      } else if (action === 'override') {
+        openSearchModal(qid);
+      } else if (action === 'gemini-rescue') {
+        await runGeminiRescueForQueueItem(qid);
+      } else if (action === 'run-fast-offline') {
+        await identifyQueuedItem(qid, { forcePhashOnly: true });
+      } else if (action === 'refine-apply') {
+        await applyRefineToQueueItem(qid);
+      } else if (action === 'refine-clear') {
+        await resetRefineForQueueItem(qid);
+      } else if (action === 'qty-inc') {
+        qItem.qty += 1;
+        flushQueueRender();
+      } else if (action === 'qty-dec') {
+        qItem.qty = Math.max(1, qItem.qty - 1);
+        flushQueueRender();
+      } else if (action === 'compare-cond') {
+        const card = qItem.candidates[qItem.selectedIdx];
+        try {
+          const mod = await loadConditionGuideMod();
+          mod.openConditionComparator({
+            userPhotoDataUrl: qItem.previewDataUrl,
+            cardName: card?.name || 'Scanned Card',
+            currentTier: qItem.condition,
+            card: card ? labCard(card, qItem.finish) : null,
+            onSelect: (tierCode) => {
+              try {
+                qItem.condition = tierCode;
+                flushQueueRender();
+              } catch (err) {
+                console.warn('[queue] Condition select failed:', err);
+              }
+            },
+          });
+        } catch (err) {
+          console.error('[app] Could not open Condition Comparator:', err);
+          showToast('Could not open Condition Comparator', 'error');
+        }
+      } else if (action === 'add-to-portfolio') {
+        await commitQueueItemToPortfolio(qid);
+      }
+    } catch (err) {
+      console.warn('[queue] Action failed:', err);
+      showToast('Queue action failed', 'error');
     }
   });
 
   queueList?.addEventListener('change', async (e) => {
-    const sel = e.target.closest('[data-qaction="change-finish"]');
-    if (sel) {
-      const qItem = state.scanQueue.find((q) => q.qid === sel.dataset.qid);
-      if (!qItem) return;
-      qItem.finish = sel.value;
-      qItem.userChangedFinish = true;
-      renderScanQueue();
-      return;
-    }
-    const refineFinishSel = e.target.closest('[data-qaction="refine-finish"]');
-    if (refineFinishSel) {
-      const qid = refineFinishSel.dataset.qid;
-      const qItem = state.scanQueue.find((q) => q.qid === qid);
-      if (!qItem) return;
-      qItem.refineFinish = refineFinishSel.value;
-      await applyRefineToQueueItem(qid);
+    try {
+      const sel = e.target.closest('[data-qaction="change-finish"]');
+      if (sel) {
+        const qItem = state.scanQueue.find((q) => q.qid === sel.dataset.qid);
+        if (!qItem) return;
+        qItem.finish = sel.value;
+        qItem.userChangedFinish = true;
+        flushQueueRender();
+        return;
+      }
+      const refineFinishSel = e.target.closest('[data-qaction="refine-finish"]');
+      if (refineFinishSel) {
+        const qid = refineFinishSel.dataset.qid;
+        const qItem = state.scanQueue.find((q) => q.qid === qid);
+        if (!qItem) return;
+        qItem.refineFinish = refineFinishSel.value;
+        await applyRefineToQueueItem(qid);
+      }
+    } catch (err) {
+      console.warn('[queue] Change handler failed:', err);
     }
   });
 
@@ -2539,70 +3737,93 @@ function wireGlobalEvents() {
     const serialInput = e.target.closest('[data-qaction="refine-serial"]');
     if (!serialInput) return;
     e.preventDefault();
-    const qid = serialInput.dataset.qid;
-    const qItem = state.scanQueue.find((q) => q.qid === qid);
-    if (!qItem) return;
-    qItem.refineSerial = serialInput.value;
-    await applyRefineToQueueItem(qid);
+    try {
+      const qid = serialInput.dataset.qid;
+      const qItem = state.scanQueue.find((q) => q.qid === qid);
+      if (!qItem) return;
+      qItem.refineSerial = serialInput.value;
+      await applyRefineToQueueItem(qid);
+    } catch (err) {
+      console.warn('[queue] Refine keydown failed:', err);
+    }
   });
 
   // Portfolio Controls
   document.getElementById('portfolioBasisSelect')?.addEventListener('change', async (e) => {
-    state.settings.basisMode = e.target.value;
-    await saveSettings(state.settings);
-    syncHeaderAndBadges();
-    renderPortfolioTab();
+    try {
+      state.settings.basisMode = e.target.value;
+      invalidateValuationCache();
+      await saveSettings(state.settings);
+      syncHeaderAndBadges();
+      flushPortfolioRender({ header: true, list: true });
+      scheduleQueueRender();
+    } catch (err) {
+      console.warn('[portfolio] Failed to save basis mode:', err);
+      showToast('Could not save valuation basis', 'error');
+    }
   });
 
   document.getElementById('portfolioPlatformPills')?.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-platform-toggle]');
     if (!btn) return;
-    const key = btn.dataset.platformToggle;
-    const cur = Boolean(state.settings.activePlatforms[key]);
-    const activeCount = Object.values(state.settings.activePlatforms).filter(Boolean).length;
-    if (cur && activeCount <= 1) {
-      showToast('Keep at least one pricing platform enabled', 'warning');
-      return;
+    try {
+      const key = btn.dataset.platformToggle;
+      const cur = Boolean(state.settings.activePlatforms[key]);
+      const activeCount = Object.values(state.settings.activePlatforms).filter(Boolean).length;
+      if (cur && activeCount <= 1) {
+        showToast('Keep at least one price source enabled', 'warning');
+        return;
+      }
+      state.settings.activePlatforms[key] = !cur;
+      invalidateValuationCache();
+      await saveSettings(state.settings);
+      syncHeaderAndBadges();
+      flushPortfolioRender({ header: true, list: true });
+      scheduleQueueRender();
+    } catch (err) {
+      console.warn('[portfolio] Failed to update price source:', err);
+      showToast('Could not update price source', 'error');
     }
-    state.settings.activePlatforms[key] = !cur;
-    await saveSettings(state.settings);
-    syncHeaderAndBadges();
-    renderPortfolioTab();
-    renderScanQueue();
   });
 
   document.getElementById('portfolioPresetPills')?.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-preset-select]');
     if (!btn) return;
-    state.settings.activePresetId = btn.dataset.presetSelect;
-    await saveSettings(state.settings);
-    renderPortfolioTab();
+    try {
+      state.settings.activePresetId = btn.dataset.presetSelect;
+      invalidateValuationCache();
+      await saveSettings(state.settings);
+      flushPortfolioRender({ header: true, list: true });
+    } catch (err) {
+      console.warn('[portfolio] Failed to save payout preset:', err);
+      showToast('Could not save payout preset', 'error');
+    }
   });
 
   document.getElementById('portfolioSearchInput')?.addEventListener('input', (e) => {
     state.filters.query = e.target.value;
-    renderPortfolioTab();
+    flushPortfolioRender({ header: false, list: true });
   });
 
   document.getElementById('portfolioCondFilter')?.addEventListener('change', (e) => {
     state.filters.condition = e.target.value;
-    renderPortfolioTab();
+    flushPortfolioRender({ header: false, list: true });
   });
 
   document.getElementById('portfolioSortSelect')?.addEventListener('change', (e) => {
     state.filters.sortBy = e.target.value;
-    renderPortfolioTab();
+    flushPortfolioRender({ header: false, list: true });
   });
 
   document.getElementById('portfolioSortDirBtn')?.addEventListener('click', (e) => {
     state.filters.sortDir = state.filters.sortDir === 'desc' ? 'asc' : 'desc';
     e.currentTarget.textContent = state.filters.sortDir === 'desc' ? '↓' : '↑';
-    renderPortfolioTab();
+    flushPortfolioRender({ header: false, list: true });
   });
 
   document.getElementById('portfolioSpreadOnlyCheck')?.addEventListener('change', (e) => {
     state.filters.onlyWarnings = e.target.checked;
-    renderPortfolioTab();
+    flushPortfolioRender({ header: false, list: true });
   });
 
   document.getElementById('portfolioManualAddBtn')?.addEventListener('click', () => openSearchModal(null));
@@ -2616,14 +3837,19 @@ function wireGlobalEvents() {
     const csv = exportPortfolioCSV(state.portfolio, (item) => valuateItem(item, state.settings));
     const stamp = new Date().toISOString().slice(0, 10);
     downloadFile(`pokevault-portfolio-${stamp}.csv`, csv, 'text/csv;charset=utf-8');
-    showToast('Exported CSV spreadsheet', 'success');
+    showToast('Exported CSV', 'success');
   });
 
   document.getElementById('exportJsonBtn')?.addEventListener('click', async () => {
-    const json = await exportPortfolioJSON(DEFAULT_SETTINGS);
-    const stamp = new Date().toISOString().slice(0, 10);
-    downloadFile(`pokevault-backup-${stamp}.json`, json, 'application/json');
-    showToast('Downloaded JSON backup', 'success');
+    try {
+      const json = await exportPortfolioJSON(DEFAULT_SETTINGS);
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadFile(`pokevault-backup-${stamp}.json`, json, 'application/json');
+      showToast('Downloaded JSON backup', 'success');
+    } catch (err) {
+      console.warn('[backup] Export failed:', err);
+      showToast('Could not export JSON backup', 'error');
+    }
   });
 
   const importInput = document.getElementById('importJsonInput');
@@ -2632,12 +3858,30 @@ function wireGlobalEvents() {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      if (file.size > 25 * 1024 * 1024) {
+        showToast('Backup file exceeds 25 MB limit', 'error');
+        return;
+      }
       const text = await file.text();
-      const merge = state.portfolio.length > 0 && window.confirm('Merge into existing portfolio? Click Cancel to replace entirely.');
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error('File is not valid JSON');
+      }
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.portfolio)) {
+        throw new Error('Invalid backup JSON: missing portfolio array');
+      }
+      const merge = state.portfolio.length > 0 && window.confirm('Merge into existing portfolio? Click Cancel to replace.');
       const res = await importPortfolioJSON(text, { merge });
       state.settings = await loadSettings(DEFAULT_SETTINGS);
+      portfolioRowCache.clear();
+      _lastSparklineKey = '';
+      _settingsRenderedSig = '';
+      invalidateValuationCache();
       await reloadPortfolioAndSnapshot();
-      showToast(`Imported ${res.importedCount} cards from backup`, 'success');
+      scheduleQueueRender();
+      showToast(`Imported ${res.importedCount} ${res.importedCount === 1 ? 'card' : 'cards'}`, 'success');
     } catch (err) {
       showToast(`Import failed: ${err?.message || 'invalid JSON'}`, 'error');
     } finally {
@@ -2648,105 +3892,155 @@ function wireGlobalEvents() {
   // Portfolio List Event Delegation
   const pfList = document.getElementById('portfolioList');
   pfList?.addEventListener('click', async (e) => {
-    if (e.target.closest('[data-action="go-scan"]')) {
-      switchTab('scan');
-      return;
-    }
-    if (e.target.closest('[data-action="open-manual-add"]')) {
-      openSearchModal(null);
-      return;
-    }
-    const btn = e.target.closest('[data-pfaction]');
-    if (!btn) return;
-    const action = btn.dataset.pfaction;
-    const uid = btn.dataset.uid;
-    const item = state.portfolio.find((p) => p.uid === uid);
-    if (!item) return;
+    try {
+      if (e.target.closest('[data-action="go-scan"]')) {
+        switchTab('scan');
+        return;
+      }
+      if (e.target.closest('[data-action="open-manual-add"]')) {
+        openSearchModal(null);
+        return;
+      }
+      const btn = e.target.closest('[data-pfaction]');
+      if (!btn) return;
+      const action = btn.dataset.pfaction;
+      const uid = btn.dataset.uid;
+      const item = state.portfolio.find((p) => p.uid === uid);
+      if (!item) return;
 
-    if (action === 'qty-inc') {
-      await savePortfolioItem({ ...item, qty: item.qty + 1 });
-      await reloadPortfolioAndSnapshot();
-    } else if (action === 'qty-dec') {
-      if (item.qty <= 1) {
-        if (window.confirm(`Remove ${item.name} from portfolio?`)) {
-          await deletePortfolioItem(uid);
+      const curQty = Math.max(1, Math.trunc(Number(item.qty)) || 1);
+
+      if (action === 'qty-inc') {
+        await savePortfolioItem({ ...item, qty: curQty + 1 });
+        await reloadPortfolioAndSnapshot();
+      } else if (action === 'qty-dec') {
+        if (curQty <= 1) {
+          if (window.confirm(`Remove ${item.name} from portfolio?`)) {
+            await deletePortfolioItem(uid);
+            portfolioRowCache.delete(uid);
+            await reloadPortfolioAndSnapshot();
+          }
+        } else {
+          await savePortfolioItem({ ...item, qty: curQty - 1 });
           await reloadPortfolioAndSnapshot();
         }
-      } else {
-        await savePortfolioItem({ ...item, qty: item.qty - 1 });
+      } else if (action === 'compare-cond') {
+        try {
+          const mod = await loadConditionGuideMod();
+          mod.openConditionComparator({
+            userPhotoDataUrl: cardImageUrl(item.imageBase, 'high'),
+            cardName: item.name,
+            currentTier: item.condition,
+            card: labCard({ ...item, id: item.cardId }),
+            onSelect: async (tierCode) => {
+              try {
+                const live = state.portfolio.find((p) => p.uid === uid) || item;
+                await savePortfolioItem({ ...live, condition: tierCode });
+                await reloadPortfolioAndSnapshot();
+                showToast(`Updated ${live.name} to ${tierCode}`, 'success');
+              } catch (err) {
+                console.warn('[portfolio] Failed to save condition:', err);
+                showToast('Could not update card condition', 'error');
+              }
+            },
+          });
+        } catch (err) {
+          console.error('[app] Could not open Condition Comparator:', err);
+          showToast('Could not open Condition Comparator', 'error');
+        }
+      } else if (action === 'refresh') {
+        showToast(`Refreshing ${item.name}…`);
+        try {
+          const bundle = await fetchCardPricing(
+            { id: item.cardId, name: item.name, localId: item.localId, setName: item.setName },
+            { forceRefresh: true }
+          );
+          const live = state.portfolio.find((p) => p.uid === uid);
+          if (live) {
+            await savePortfolioItem({
+              ...live,
+              pricing: bundle,
+              availableFinishes: bundle.availableFinishes?.length ? bundle.availableFinishes : live.availableFinishes,
+            });
+            await reloadPortfolioAndSnapshot();
+          }
+          showToast(`Updated ${item.name}`, 'success');
+        } catch {
+          showToast(`Could not refresh ${item.name}`, 'error');
+        }
+      } else if (action === 'delete') {
+        await deletePortfolioItem(uid);
+        portfolioRowCache.delete(uid);
         await reloadPortfolioAndSnapshot();
+        showToast(`Removed ${item.name}`);
       }
-    } else if (action === 'compare-cond') {
-      openConditionComparator({
-        userPhotoDataUrl: cardImageUrl(item.imageBase, 'high'),
-        cardName: item.name,
-        currentTier: item.condition,
-        card: labCard({ ...item, id: item.cardId }),
-        onSelect: async (tierCode) => {
-          await savePortfolioItem({ ...item, condition: tierCode });
-          await reloadPortfolioAndSnapshot();
-          showToast(`Updated ${item.name} to ${tierCode}`, 'success');
-        },
-      });
-    } else if (action === 'refresh') {
-      showToast(`Refreshing ${item.name}…`);
-      try {
-        const bundle = await fetchCardPricing(
-          { id: item.cardId, name: item.name, localId: item.localId, setName: item.setName },
-          { forceRefresh: true }
-        );
-        await savePortfolioItem({
-          ...item,
-          pricing: bundle,
-          availableFinishes: bundle.availableFinishes?.length ? bundle.availableFinishes : item.availableFinishes,
-        });
-        await reloadPortfolioAndSnapshot();
-        showToast(`Updated pricing for ${item.name}`, 'success');
-      } catch {
-        showToast(`Could not refresh ${item.name}`, 'error');
-      }
-    } else if (action === 'delete') {
-      await deletePortfolioItem(uid);
-      await reloadPortfolioAndSnapshot();
-      showToast(`Removed ${item.name}`);
+    } catch (err) {
+      console.warn('[portfolio] Item action failed:', err);
+      showToast('Could not update portfolio item', 'error');
     }
   });
 
   pfList?.addEventListener('change', async (e) => {
     const sel = e.target.closest('[data-pfaction="finish"]');
     if (!sel) return;
-    const item = state.portfolio.find((p) => p.uid === sel.dataset.uid);
-    if (!item) return;
-    await savePortfolioItem({ ...item, finish: sel.value });
-    await reloadPortfolioAndSnapshot();
+    try {
+      const item = state.portfolio.find((p) => p.uid === sel.dataset.uid);
+      if (!item) return;
+      await savePortfolioItem({ ...item, finish: sel.value });
+      await reloadPortfolioAndSnapshot();
+    } catch (err) {
+      console.warn('[portfolio] Finish update failed:', err);
+      showToast('Could not update card finish', 'error');
+    }
   });
 
   // Settings & Benchmarks Events
-  document.getElementById('reloadBenchmarksBtn')?.addEventListener('click', loadBenchmarks);
+  document.getElementById('reloadBenchmarksBtn')?.addEventListener('click', () => {
+    renderBenchmarksSection({ force: true });
+  });
 
   document.getElementById('settingsUseOcrCheck')?.addEventListener('change', async (e) => {
-    state.settings.useOcr = e.target.checked;
-    await saveSettings(state.settings);
+    try {
+      state.settings.useOcr = e.target.checked;
+      await saveSettings(state.settings);
+      if (!e.target.checked) {
+        import('./ocr-parser.js')
+          .then((mod) => mod.terminateOcrWorker?.())
+          .catch(() => {});
+      }
+    } catch (err) {
+      console.warn('[settings] Failed to save OCR preference:', err);
+      showToast('Could not save OCR setting', 'error');
+    }
   });
 
   document.getElementById('preloadModelBtn')?.addEventListener('click', async () => {
     const btn = document.getElementById('preloadModelBtn');
     const statusText = document.getElementById('preloadStatusText');
     if (!state.scannerMod?.initScanner) {
-      showToast('Scanner engine module not loaded yet', 'warning');
+      showToast('Scanner engine loading…', 'warning');
       return;
     }
     btn.disabled = true;
-    statusText.textContent = 'Warming up full DINOv2-small ONNX vision model…';
+    statusText.textContent = 'Loading DINOv3 ViT-S+/16 Q4 (19.3 MB)…';
     try {
-      await state.scannerMod.initScanner((info) => {
+      const res = await state.scannerMod.initScanner((info) => {
         updateEngineUI(info);
         statusText.textContent = info.message || 'Loading…';
       });
-      statusText.textContent = 'Vision model ready!';
-      showToast('Full vision model ready', 'success');
+      const modSt = state.scannerMod.getScannerStatus?.() || {};
+      if (res?.modelReady || modSt.modelReady) {
+        statusText.textContent = 'DINOv3 ViT-S+/16 ready.';
+        showToast('DINOv3 ViT-S+/16 ready', 'success');
+      } else if (modSt.modelLoading) {
+        statusText.textContent = 'Downloading DINOv3 ViT-S+/16 in background…';
+      } else {
+        statusText.textContent = 'DINOv3 unavailable offline — using fast mode.';
+        showToast('DINOv3 unavailable offline — using fast mode', 'warning');
+      }
     } catch (err) {
       statusText.textContent = `Preload failed: ${err?.message || 'error'}`;
+      showToast('Model preload failed', 'error');
     } finally {
       btn.disabled = false;
     }
@@ -2755,20 +4049,36 @@ function wireGlobalEvents() {
   document.getElementById('conditionMultipliersEditor')?.addEventListener('change', async (e) => {
     const input = e.target.closest('[data-mult-code]');
     if (!input) return;
-    const code = input.dataset.multCode;
-    const pct = Math.max(5, Math.min(150, Number(input.value) || 100));
-    state.settings.conditionMultipliers[code] = pct / 100;
-    await saveSettings(state.settings);
-    syncHeaderAndBadges();
-    showToast(`${code} multiplier set to ${pct}%`);
+    try {
+      const code = input.dataset.multCode;
+      const pct = Math.max(5, Math.min(150, Number(input.value) || 100));
+      input.value = String(pct);
+      state.settings.conditionMultipliers[code] = pct / 100;
+      invalidateValuationCache();
+      _settingsRenderedSig = `${_valuationRev}|${state.settings.useOcr}`;
+      await saveSettings(state.settings);
+      syncHeaderAndBadges();
+      scheduleQueueRender();
+      showToast(`${code} multiplier: ${pct}%`);
+    } catch (err) {
+      console.warn('[settings] Failed to save condition multiplier:', err);
+      showToast('Could not save multiplier', 'error');
+    }
   });
 
   document.getElementById('resetMultipliersBtn')?.addEventListener('click', async () => {
-    state.settings.conditionMultipliers = structuredClone(DEFAULT_SETTINGS.conditionMultipliers);
-    await saveSettings(state.settings);
-    renderSettingsTab();
-    syncHeaderAndBadges();
-    showToast('Reset condition multipliers to defaults');
+    try {
+      state.settings.conditionMultipliers = structuredClone(DEFAULT_SETTINGS.conditionMultipliers);
+      invalidateValuationCache();
+      await saveSettings(state.settings);
+      renderSettingsTab(true);
+      syncHeaderAndBadges();
+      scheduleQueueRender();
+      showToast('Multipliers reset');
+    } catch (err) {
+      console.warn('[settings] Failed to reset multipliers:', err);
+      showToast('Could not reset multipliers', 'error');
+    }
   });
 
   document.getElementById('presetsEditor')?.addEventListener('change', async (e) => {
@@ -2777,48 +4087,96 @@ function wireGlobalEvents() {
     const tierMax = e.target.closest('[data-tier-max]');
     const tierRate = e.target.closest('[data-tier-rate]');
 
-    if (rateIn) {
-      const id = rateIn.dataset.presetRate;
-      state.settings.presets[id].rate = Math.max(0.01, Math.min(1, (Number(rateIn.value) || 0) / 100));
-    } else if (feeIn) {
-      const id = feeIn.dataset.presetFee;
-      state.settings.presets[id].flatFee = Math.max(0, Number(feeIn.value) || 0);
-    } else if (tierMax) {
-      const idx = parseInt(tierMax.dataset.tierMax, 10);
-      state.settings.presets.tiered_wholesaler.tiers[idx].max = Math.max(1, Number(tierMax.value) || 5);
-    } else if (tierRate) {
-      const idx = parseInt(tierRate.dataset.tierRate, 10);
-      state.settings.presets.tiered_wholesaler.tiers[idx].rate = Math.max(0.01, Math.min(1, (Number(tierRate.value) || 0) / 100));
-    } else {
-      return;
+    try {
+      if (rateIn) {
+        const id = rateIn.dataset.presetRate;
+        const clampedRate = Math.max(0.01, Math.min(1, (Number(rateIn.value) || 0) / 100));
+        state.settings.presets[id].rate = clampedRate;
+        rateIn.value = String(Math.round(clampedRate * 100));
+      } else if (feeIn) {
+        const id = feeIn.dataset.presetFee;
+        const clampedFee = Math.max(0, Number(feeIn.value) || 0);
+        state.settings.presets[id].flatFee = clampedFee;
+        feeIn.value = String(clampedFee);
+      } else if (tierMax) {
+        const idx = parseInt(tierMax.dataset.tierMax, 10);
+        const tiers = state.settings.presets.tiered_wholesaler.tiers;
+        const prev = idx > 0 ? tiers[idx - 1] : null;
+        const next = idx + 1 < tiers.length ? tiers[idx + 1] : null;
+        const minBound = (prev && Number.isFinite(Number(prev.max)) ? Number(prev.max) : 0) + 1;
+        const maxBound = (next && next.max != null && Number.isFinite(Number(next.max)) ? Number(next.max) : 10000) - 1;
+        const parsedVal = Number(tierMax.value);
+        const clampedMax = Math.max(minBound, Math.min(maxBound, Number.isFinite(parsedVal) ? parsedVal : minBound));
+        tiers[idx].max = clampedMax;
+        tierMax.value = String(clampedMax);
+
+        // Update tier range labels in-place without rebuilding DOM or wiping input focus
+        const presetsHost = document.getElementById('presetsEditor');
+        if (presetsHost) {
+          tiers.forEach((t, i) => {
+            const lblEl = presetsHost.querySelector(`[data-tier-label="${i}"]`);
+            if (!lblEl) return;
+            const isLast = i === tiers.length - 1;
+            const curM = Number.isFinite(Number(t.max)) ? Number(t.max) : 0;
+            const prevM = i > 0 && Number.isFinite(Number(tiers[i - 1].max)) ? Number(tiers[i - 1].max) : 0;
+            const nextLabel = i === 0 ? `Under $${curM} USD` : isLast ? `$${prevM}+ USD` : `$${prevM}–$${curM} USD`;
+            setTextIfChanged(lblEl, nextLabel);
+          });
+        }
+      } else if (tierRate) {
+        const idx = parseInt(tierRate.dataset.tierRate, 10);
+        const clampedRate = Math.max(0.01, Math.min(1, (Number(tierRate.value) || 0) / 100));
+        state.settings.presets.tiered_wholesaler.tiers[idx].rate = clampedRate;
+        tierRate.value = String(Math.round(clampedRate * 100));
+      } else {
+        return;
+      }
+      invalidateValuationCache();
+      _settingsRenderedSig = `${_valuationRev}|${state.settings.useOcr}`;
+      await saveSettings(state.settings);
+      syncHeaderAndBadges();
+      scheduleQueueRender();
+    } catch (err) {
+      console.warn('[settings] Failed to save payout preset:', err);
+      showToast('Could not save payout preset', 'error');
     }
-    await saveSettings(state.settings);
-    renderSettingsTab();
-    syncHeaderAndBadges();
   });
 
   document.getElementById('resetPresetsBtn')?.addEventListener('click', async () => {
-    state.settings.presets = structuredClone(DEFAULT_SETTINGS.presets);
-    await saveSettings(state.settings);
-    renderSettingsTab();
-    syncHeaderAndBadges();
-    showToast('Reset haircut presets to defaults');
+    try {
+      state.settings.presets = structuredClone(DEFAULT_SETTINGS.presets);
+      invalidateValuationCache();
+      await saveSettings(state.settings);
+      renderSettingsTab(true);
+      syncHeaderAndBadges();
+      scheduleQueueRender();
+      showToast('Presets reset');
+    } catch (err) {
+      console.warn('[settings] Failed to reset presets:', err);
+      showToast('Could not reset presets', 'error');
+    }
   });
 
   document.getElementById('settingsPlatformCheckboxes')?.addEventListener('change', async (e) => {
     const cb = e.target.closest('[data-settings-platform]');
     if (!cb) return;
-    const key = cb.dataset.settingsPlatform;
-    const next = { ...state.settings.activePlatforms, [key]: cb.checked };
-    if (!Object.values(next).some(Boolean)) {
-      cb.checked = true;
-      showToast('At least one platform must remain active', 'warning');
-      return;
+    try {
+      const key = cb.dataset.settingsPlatform;
+      const next = { ...state.settings.activePlatforms, [key]: cb.checked };
+      if (!Object.values(next).some(Boolean)) {
+        cb.checked = true;
+        showToast('Keep at least one price source enabled', 'warning');
+        return;
+      }
+      state.settings.activePlatforms = next;
+      invalidateValuationCache();
+      await saveSettings(state.settings);
+      syncHeaderAndBadges();
+      scheduleQueueRender();
+    } catch (err) {
+      console.warn('[settings] Failed to save platform settings:', err);
+      showToast('Could not save price sources', 'error');
     }
-    state.settings.activePlatforms = next;
-    await saveSettings(state.settings);
-    syncHeaderAndBadges();
-    renderScanQueue();
   });
 
   // JustTCG local-only API key
@@ -2828,19 +4186,20 @@ function wireGlobalEvents() {
     const show = inp.type === 'password';
     inp.type = show ? 'text' : 'password';
     e.currentTarget.textContent = show ? 'Hide' : 'Show';
+    e.currentTarget.setAttribute('aria-pressed', String(show));
   });
 
   document.getElementById('saveJustTcgKeyBtn')?.addEventListener('click', () => {
     const inp = document.getElementById('justTcgKeyInput');
     setJustTcgApiKey(inp?.value || '');
-    showToast(inp?.value?.trim() ? 'Saved JustTCG key to localStorage' : 'Cleared JustTCG key', 'success');
+    showToast(inp?.value?.trim() ? 'Saved JustTCG key locally' : 'Cleared JustTCG key', 'success');
   });
 
   document.getElementById('clearJustTcgKeyBtn')?.addEventListener('click', () => {
     const inp = document.getElementById('justTcgKeyInput');
     if (inp) inp.value = '';
     setJustTcgApiKey('');
-    showToast('Cleared JustTCG API key');
+    showToast('Cleared JustTCG key');
   });
 
   // Optional Free Gemini local-only API key
@@ -2850,48 +4209,76 @@ function wireGlobalEvents() {
     const show = inp.type === 'password';
     inp.type = show ? 'text' : 'password';
     e.currentTarget.textContent = show ? 'Hide' : 'Show';
+    e.currentTarget.setAttribute('aria-pressed', String(show));
   });
 
   document.getElementById('saveGeminiKeyBtn')?.addEventListener('click', () => {
     const inp = document.getElementById('geminiKeyInput');
     setGeminiApiKey(inp?.value || '');
-    renderScanQueue();
-    showToast(inp?.value?.trim() ? 'Saved Gemini API key to localStorage' : 'Cleared Gemini API key', 'success');
+    scheduleQueueRender();
+    showToast(inp?.value?.trim() ? 'Saved Gemini key locally' : 'Cleared Gemini key', 'success');
   });
 
   document.getElementById('clearGeminiKeyBtn')?.addEventListener('click', () => {
     const inp = document.getElementById('geminiKeyInput');
     if (inp) inp.value = '';
     setGeminiApiKey('');
-    renderScanQueue();
-    showToast('Cleared Gemini API key');
+    scheduleQueueRender();
+    showToast('Cleared Gemini key');
   });
 
   // Maintenance
   document.getElementById('clearPriceCacheBtn')?.addEventListener('click', async () => {
-    await clearPriceCache();
-    showToast('Cleared 24h price cache', 'success');
+    try {
+      await clearPriceCache();
+      showToast('Cleared price cache', 'success');
+    } catch (err) {
+      console.warn('[storage] Clear price cache failed:', err);
+      showToast('Could not clear price cache', 'error');
+    }
   });
 
   document.getElementById('clearSnapshotsBtn')?.addEventListener('click', async () => {
-    await clearSnapshots();
-    state.snapshots = [];
-    showToast('Cleared portfolio value history', 'success');
+    try {
+      await clearSnapshots();
+      state.snapshots = [];
+      _lastSparklineKey = '';
+      showToast('Cleared value history', 'success');
+    } catch (err) {
+      console.warn('[storage] Clear snapshots failed:', err);
+      showToast('Could not clear value history', 'error');
+    }
   });
 
   document.getElementById('resetAllDataBtn')?.addEventListener('click', async () => {
-    if (!window.confirm('Erase all local portfolio items, cached prices, history snapshots, and settings?')) return;
-    await resetAllData();
-    setJustTcgApiKey('');
-    setGeminiApiKey('');
-    state.settings = structuredClone(DEFAULT_SETTINGS);
-    state.portfolio = [];
-    state.snapshots = [];
-    state.scanQueue = [];
-    syncHeaderAndBadges();
-    renderScanQueue();
-    renderSettingsTab();
-    showToast('All local data cleared', 'warning');
+    if (!window.confirm('Erase all local portfolio items, price cache, history, and settings?')) return;
+    try {
+      batchGen += 1;
+      for (const q of state.scanQueue) {
+        if (q.cropCanvas) {
+          releaseCropCanvas(q.cropCanvas);
+          q.cropCanvas = null;
+        }
+      }
+      await resetAllData();
+      setJustTcgApiKey('');
+      setGeminiApiKey('');
+      state.settings = structuredClone(DEFAULT_SETTINGS);
+      state.portfolio = [];
+      state.snapshots = [];
+      state.scanQueue = [];
+      queueCardCache.clear();
+      portfolioRowCache.clear();
+      _lastSparklineKey = '';
+      invalidateValuationCache();
+      syncHeaderAndBadges();
+      flushQueueRender();
+      renderSettingsTab(true);
+      showToast('All local data cleared', 'warning');
+    } catch (err) {
+      console.warn('[storage] Reset all data failed:', err);
+      showToast('Could not reset local data', 'error');
+    }
   });
 
   // Search Modal Events
@@ -2900,61 +4287,127 @@ function wireGlobalEvents() {
     if (e.target.id === 'searchModal') closeSearchModal();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !document.getElementById('searchModal')?.hidden) {
+    const modal = document.getElementById('searchModal');
+    if (!modal || modal.hidden) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
       closeSearchModal();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusables = Array.from(modal.querySelectorAll(MODAL_FOCUSABLE_SELECTOR)).filter(
+        (el) => el.offsetParent !== null
+      );
+      if (!focusables.length) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !modal.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !modal.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
     }
   });
 
   const searchInput = document.getElementById('catalogSearchInput');
   searchInput?.addEventListener('input', (e) => runCatalogSearch(e.target.value));
-  searchInput?.addEventListener('keydown', (e) => {
+  searchInput?.addEventListener('keydown', async (e) => {
     if (e.key === 'Enter') {
-      const resultsEl = document.getElementById('catalogSearchResults');
-      if (resultsEl?._matches?.length) {
-        applyPickedCatalogCard(resultsEl._matches[0]);
-      } else {
-        lookupDirectTcgdexId(searchInput.value);
+      e.preventDefault();
+      try {
+        const resultsEl = document.getElementById('catalogSearchResults');
+        if (resultsEl?._matches?.length) {
+          await applyPickedCatalogCard(resultsEl._matches[0]);
+        } else {
+          await lookupDirectTcgdexId(searchInput.value);
+        }
+      } catch (err) {
+        console.warn('[search] Enter submit failed:', err);
+        showToast('Search lookup failed', 'error');
       }
     }
   });
 
-  document.getElementById('directIdLookupBtn')?.addEventListener('click', () => {
-    lookupDirectTcgdexId(searchInput?.value || '');
+  document.getElementById('directIdLookupBtn')?.addEventListener('click', async () => {
+    try {
+      await lookupDirectTcgdexId(searchInput?.value || '');
+    } catch (err) {
+      console.warn('[search] Direct ID lookup failed:', err);
+      showToast('Direct ID lookup failed', 'error');
+    }
   });
 
   document.getElementById('catalogSearchResults')?.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-pick-idx]');
     if (!btn) return;
-    const idx = parseInt(btn.dataset.pickIdx, 10);
-    const list = e.currentTarget._matches || [];
-    if (list[idx]) {
-      await applyPickedCatalogCard(list[idx]);
+    try {
+      const idx = parseInt(btn.dataset.pickIdx, 10);
+      const list = e.currentTarget._matches || [];
+      if (list[idx]) {
+        await applyPickedCatalogCard(list[idx]);
+      }
+    } catch (err) {
+      console.warn('[search] Pick card failed:', err);
+      showToast('Could not select card', 'error');
     }
   });
 }
 
-// ── Bootstrapping ───────────────────────────────────────────────────────────
+// ── Bootstrapping (Parallel IDB + Lazy Tab Hydration) ───────────────────────
 
 async function bootstrap() {
-  registerServiceWorker();
+  try {
+    registerServiceWorker();
 
-  state.settings = await loadSettings(DEFAULT_SETTINGS);
-  state.portfolio = await getPortfolioItems();
-  state.snapshots = await getSnapshots();
+    // Wire controls & paint initial Scan shell immediately (zero wait on IDB or lazy tabs)
+    initCameraAndInputs();
+    wireGlobalEvents();
+    flushQueueRender();
 
-  initCameraAndInputs();
-  wireGlobalEvents();
-  renderScanQueue();
-  syncHeaderAndBadges();
+    // Kick off FX rate & scanner engine concurrently while IndexedDB hydrates in parallel
+    getEurToUsdRate()
+      .then((rate) => {
+        state.eurToUsd = rate;
+        if (state.activeTab === 'settings') renderSettingsTab();
+        if (state.activeTab === 'portfolio') flushPortfolioRender({ header: true, list: false });
+      })
+      .catch(() => {});
 
-  // Fetch EUR->USD FX rate & boot scanner engine concurrently (non-blocking)
-  getEurToUsdRate()
-    .then((rate) => {
-      state.eurToUsd = rate;
-    })
-    .catch(() => {});
+    bootScannerEngine();
 
-  bootScannerEngine();
+    const [loadedSettings, loadedPortfolio, loadedSnapshots] = await Promise.all([
+      loadSettings(DEFAULT_SETTINGS),
+      getPortfolioItems(),
+      getSnapshots(),
+    ]);
+
+    state.settings = loadedSettings;
+    state.portfolio = loadedPortfolio;
+    state.snapshots = loadedSnapshots;
+    invalidateValuationCache();
+
+    // Sync persisted autoCapture toggle once settings resolve
+    const autoToggle = document.getElementById('autoCaptureToggle');
+    if (autoToggle) autoToggle.checked = Boolean(state.settings.autoCapture);
+    state.camera?.setAutoCapture(Boolean(state.settings.autoCapture));
+
+    syncHeaderAndBadges();
+    if (state.activeTab === 'portfolio') {
+      flushPortfolioRender({ header: true, list: true });
+    } else if (state.activeTab === 'settings') {
+      renderSettingsTab(true);
+    }
+  } catch (err) {
+    console.error('[app] Bootstrap failed:', err);
+    showToast('Could not restore local data — running in session mode', 'error', 4500);
+  }
 }
 
 bootstrap();

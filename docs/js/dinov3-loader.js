@@ -83,6 +83,47 @@ const _progressListeners = new Set();
 const _coeffCache = new Map();
 // Cached 256-entry ImageNet normalization LUTs for default mean/std
 let _defaultNormLut = null;
+// Reusable scratch buffers for zero-GC synchronous bilinear preprocessing
+let _resampleBufA = null;
+let _resampleBufB = null;
+let _extractCanvas = null;
+let _extractCtx = null;
+let _patchAccBuf = null;
+// Free-list pool of CHW Float32Array input tensors (released after session.run() finishes)
+const _tensorPool = [];
+const TENSOR_POOL_MAX = 4;
+
+function getResampleBufA(needed) {
+  if (!_resampleBufA || _resampleBufA.length < needed) {
+    _resampleBufA = new Uint8Array(needed);
+  }
+  return _resampleBufA;
+}
+
+function getResampleBufB(needed) {
+  if (!_resampleBufB || _resampleBufB.length < needed) {
+    _resampleBufB = new Uint8Array(needed);
+  }
+  return _resampleBufB;
+}
+
+function acquireTensorBuf(len) {
+  for (let i = _tensorPool.length - 1; i >= 0; i--) {
+    if (_tensorPool[i].length === len) {
+      const buf = _tensorPool[i];
+      _tensorPool.splice(i, 1);
+      return buf;
+    }
+  }
+  return new Float32Array(len);
+}
+
+function releaseTensorBuf(buf) {
+  if (!buf || !buf.buffer || buf.buffer.byteLength === 0) return;
+  if (_tensorPool.length < TENSOR_POOL_MAX) {
+    _tensorPool.push(buf);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Helpers: URL resolution, sleep, progress dispatch
@@ -211,7 +252,11 @@ async function readCachedBytes(cache, url, minValidBytes = 1) {
   if (!cache) return null;
   try {
     const resp = await cache.match(url);
-    if (!resp || !resp.ok) return null;
+    if (!resp) return null;
+    if (!resp.ok) {
+      await cache.delete(url).catch(() => {});
+      return null;
+    }
     const expectedLenHeader = resp.headers.get('Content-Length');
     const expectedLen = expectedLenHeader ? Number.parseInt(expectedLenHeader, 10) : NaN;
     const buf = await resp.arrayBuffer();
@@ -247,13 +292,53 @@ async function writeCachedBytes(cache, url, bytes) {
   }
 }
 
-async function deleteCachedUrls(cache, urls) {
-  if (!cache) return;
-  await Promise.all(urls.map((u) => cache.delete(u).catch(() => {})));
-}
-
 function isRetryableStatus(status) {
   return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
+function isLikelyNetworkOrWasmFetchError(err) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return true;
+  }
+  const msg = String(err?.message || err || '').toLowerCase();
+  const name = String(err?.name || '').toLowerCase();
+  if (name === 'typeerror' && (msg.includes('fetch') || msg.includes('network') || msg.includes('load failed'))) {
+    return true;
+  }
+  if (
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('network error') ||
+    msg.includes('load failed') ||
+    msg.includes('err_internet_disconnected') ||
+    msg.includes('err_network') ||
+    msg.includes('err_name_not_resolved') ||
+    msg.includes('err_connection') ||
+    msg.includes('offline') ||
+    msg.includes('dynamically imported module') ||
+    msg.includes('importing a module script failed') ||
+    msg.includes('ort-wasm')
+  ) {
+    return true;
+  }
+  if (
+    msg.includes('wasm') &&
+    (
+      msg.includes('fetch') ||
+      msg.includes('http') ||
+      msg.includes('network') ||
+      msg.includes('download') ||
+      msg.includes('magic word') ||
+      msg.includes('webassembly.instantiate') ||
+      msg.includes('webassembly.compile')
+    )
+  ) {
+    return true;
+  }
+  if (msg.includes('no available backend found') && !msg.includes('protobuf') && !msg.includes('model')) {
+    return true;
+  }
+  return false;
 }
 
 async function streamFetchBytesWithRetry(url, onChunk, maxAttempts = MAX_FETCH_ATTEMPTS) {
@@ -263,8 +348,11 @@ async function streamFetchBytesWithRetry(url, onChunk, maxAttempts = MAX_FETCH_A
     try {
       const resp = await fetch(url, { mode: 'cors', credentials: 'omit' });
       if (!resp.ok) {
+        const retryable = isRetryableStatus(resp.status);
         const err = new Error(`HTTP ${resp.status} fetching ${url}`);
-        if (attempt < maxAttempts && isRetryableStatus(resp.status)) {
+        err.status = resp.status;
+        err.retryable = retryable;
+        if (attempt < maxAttempts && retryable) {
           lastErr = err;
           await sleepMs(RETRY_BASE_DELAY_MS * (2 ** (attempt - 1)));
           continue;
@@ -338,6 +426,9 @@ async function streamFetchBytesWithRetry(url, onChunk, maxAttempts = MAX_FETCH_A
 
       return resultBytes;
     } catch (err) {
+      if (err && err.retryable === false) {
+        throw err;
+      }
       lastErr = err;
       if (attempt < maxAttempts) {
         await sleepMs(RETRY_BASE_DELAY_MS * (2 ** (attempt - 1)));
@@ -379,32 +470,45 @@ async function acquireModelArtifacts(cfg, cache, { bypassCache = false, stage = 
       onnxBytes,
       extBytes,
       fromCache: true,
+      onnxFromCache: true,
+      extFromCache: true,
       totalBytes: total,
     };
   }
 
   emitProgress(makeProgressPayload(stage, onnxLoaded + extLoaded, onnxTotal + extTotal));
 
+  const fetchTasks = [];
   if (!onnxBytes) {
-    onnxBytes = await streamFetchBytesWithRetry(onnxUrl, (loaded, fileTotal) => {
-      onnxLoaded = loaded;
-      if (fileTotal > 0) onnxTotal = fileTotal;
-      emitProgress(makeProgressPayload(stage, onnxLoaded + extLoaded, onnxTotal + extTotal));
-    });
-    onnxLoaded = onnxBytes.byteLength;
-    onnxTotal = onnxBytes.byteLength;
-    await writeCachedBytes(cache, onnxUrl, onnxBytes);
+    fetchTasks.push(
+      streamFetchBytesWithRetry(onnxUrl, (loaded, fileTotal) => {
+        onnxLoaded = loaded;
+        if (fileTotal > 0) onnxTotal = fileTotal;
+        emitProgress(makeProgressPayload(stage, onnxLoaded + extLoaded, onnxTotal + extTotal));
+      }).then((bytes) => {
+        onnxBytes = bytes;
+        onnxLoaded = bytes.byteLength;
+        onnxTotal = bytes.byteLength;
+      }),
+    );
   }
 
   if (!extBytes) {
-    extBytes = await streamFetchBytesWithRetry(extUrl, (loaded, fileTotal) => {
-      extLoaded = loaded;
-      if (fileTotal > 0) extTotal = fileTotal;
-      emitProgress(makeProgressPayload(stage, onnxLoaded + extLoaded, onnxTotal + extTotal));
-    });
-    extLoaded = extBytes.byteLength;
-    extTotal = extBytes.byteLength;
-    await writeCachedBytes(cache, extUrl, extBytes);
+    fetchTasks.push(
+      streamFetchBytesWithRetry(extUrl, (loaded, fileTotal) => {
+        extLoaded = loaded;
+        if (fileTotal > 0) extTotal = fileTotal;
+        emitProgress(makeProgressPayload(stage, onnxLoaded + extLoaded, onnxTotal + extTotal));
+      }).then((bytes) => {
+        extBytes = bytes;
+        extLoaded = bytes.byteLength;
+        extTotal = bytes.byteLength;
+      }),
+    );
+  }
+
+  if (fetchTasks.length > 0) {
+    await Promise.all(fetchTasks);
   }
 
   const totalBytes = onnxBytes.byteLength + extBytes.byteLength;
@@ -414,6 +518,8 @@ async function acquireModelArtifacts(cfg, cache, { bypassCache = false, stage = 
     onnxBytes,
     extBytes,
     fromCache: onnxFromCache || extFromCache,
+    onnxFromCache,
+    extFromCache,
     totalBytes,
   };
 }
@@ -509,8 +615,8 @@ export async function loadDinov3Session({ onProgress, modelConfig, cacheName } =
         stage: 'download',
       });
 
-      const createSession = async (onnxBytes, extBytes) => {
-        emitProgress(makeProgressPayload('session', artifacts.totalBytes, artifacts.totalBytes));
+      const createSession = async (onnxBytes, extBytes, totalBytes) => {
+        emitProgress(makeProgressPayload('session', totalBytes, totalBytes));
         return await ort.InferenceSession.create(onnxBytes, {
           executionProviders: ['wasm'],
           graphOptimizationLevel: 'all',
@@ -526,19 +632,28 @@ export async function loadDinov3Session({ onProgress, modelConfig, cacheName } =
       let session;
       let usedCache = artifacts.fromCache;
       try {
-        session = await createSession(artifacts.onnxBytes, artifacts.extBytes);
+        session = await createSession(artifacts.onnxBytes, artifacts.extBytes, artifacts.totalBytes);
       } catch (sessionErr) {
-        if (!artifacts.fromCache) {
+        if (
+          !artifacts.fromCache ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+          isLikelyNetworkOrWasmFetchError(sessionErr)
+        ) {
           throw sessionErr;
         }
-        // Cache corruption recovery: purge cached entries and re-fetch cleanly once.
-        await deleteCachedUrls(cache, [onnxUrl, extUrl]);
-        artifacts = await acquireModelArtifacts(cfg, cache, {
+        // Cache corruption recovery: re-fetch replacements into RAM first, verify createSession()
+        // succeeds, and only then overwrite CacheStorage (never wipe cache before verified replacement).
+        const freshArtifacts = await acquireModelArtifacts(cfg, cache, {
           bypassCache: true,
           stage: 'retry-download',
         });
+        session = await createSession(
+          freshArtifacts.onnxBytes,
+          freshArtifacts.extBytes,
+          freshArtifacts.totalBytes,
+        );
+        artifacts = freshArtifacts;
         usedCache = false;
-        session = await createSession(artifacts.onnxBytes, artifacts.extBytes);
       }
 
       // Guard against disposeDinov3Session() called while load was in-flight.
@@ -547,6 +662,20 @@ export async function loadDinov3Session({ onProgress, modelConfig, cacheName } =
           await session.release().catch(() => {});
         }
         throw new Error('DINOv3 session was disposed while loading');
+      }
+
+      // Persist verified model bytes to CacheStorage only after createSession() succeeds.
+      if (cache) {
+        const writeTasks = [];
+        if (!artifacts.onnxFromCache) {
+          writeTasks.push(writeCachedBytes(cache, onnxUrl, artifacts.onnxBytes));
+        }
+        if (!artifacts.extFromCache) {
+          writeTasks.push(writeCachedBytes(cache, extUrl, artifacts.extBytes));
+        }
+        if (writeTasks.length > 0) {
+          await Promise.all(writeTasks);
+        }
       }
 
       const inputName = session.inputNames?.[0] || 'pixel_values';
@@ -683,14 +812,10 @@ function getBilinearCoeffs8bpc(inSize, outSize) {
   return entry;
 }
 
-function clip8(ss) {
-  const v = ss >> PILLOW_PRECISION_BITS;
-  return v <= 0 ? 0 : (v >= 255 ? 255 : v);
-}
-
-function resampleHorizontalRgb(src, srcW, srcH, srcStride, dstW) {
+function resampleHorizontalRgb(src, srcW, srcH, srcStride, dstW, outBuf = null) {
   const { bounds, kk, ksize } = getBilinearCoeffs8bpc(srcW, dstW);
-  const out = new Uint8Array(srcH * dstW * 3);
+  const needed = srcH * dstW * 3;
+  const out = outBuf && outBuf.length >= needed ? outBuf : new Uint8Array(needed);
   const inRowStride = srcW * srcStride;
   const outRowStride = dstW * 3;
 
@@ -698,8 +823,9 @@ function resampleHorizontalRgb(src, srcW, srcH, srcStride, dstW) {
     const inRowOff = yy * inRowStride;
     const outRowOff = yy * outRowStride;
     for (let xx = 0; xx < dstW; xx++) {
-      const xmin = bounds[xx * 2];
-      const count = bounds[xx * 2 + 1];
+      const bOff = xx << 1;
+      const xmin = bounds[bOff];
+      const count = bounds[bOff + 1];
       const kOff = xx * ksize;
       let ssR = PILLOW_ROUND_BIAS;
       let ssG = PILLOW_ROUND_BIAS;
@@ -712,30 +838,36 @@ function resampleHorizontalRgb(src, srcW, srcH, srcStride, dstW) {
         ssB += src[p + 2] * k;
       }
       const o = outRowOff + xx * 3;
-      out[o] = clip8(ssR);
-      out[o + 1] = clip8(ssG);
-      out[o + 2] = clip8(ssB);
+      const r8 = ssR >> PILLOW_PRECISION_BITS;
+      const g8 = ssG >> PILLOW_PRECISION_BITS;
+      const b8 = ssB >> PILLOW_PRECISION_BITS;
+      out[o] = r8 <= 0 ? 0 : (r8 >= 255 ? 255 : r8);
+      out[o + 1] = g8 <= 0 ? 0 : (g8 >= 255 ? 255 : g8);
+      out[o + 2] = b8 <= 0 ? 0 : (b8 >= 255 ? 255 : b8);
     }
   }
   return out;
 }
 
-function resampleVerticalRgb(src, srcW, srcH, srcStride, dstH) {
+function resampleVerticalRgb(src, srcW, srcH, srcStride, dstH, outBuf = null) {
   const { bounds, kk, ksize } = getBilinearCoeffs8bpc(srcH, dstH);
-  const out = new Uint8Array(dstH * srcW * 3);
+  const needed = dstH * srcW * 3;
+  const out = outBuf && outBuf.length >= needed ? outBuf : new Uint8Array(needed);
   const inRowStride = srcW * srcStride;
   const outRowStride = srcW * 3;
 
   for (let yy = 0; yy < dstH; yy++) {
-    const ymin = bounds[yy * 2];
-    const count = bounds[yy * 2 + 1];
+    const bOff = yy << 1;
+    const ymin = bounds[bOff];
+    const count = bounds[bOff + 1];
     const kOff = yy * ksize;
     const outRowOff = yy * outRowStride;
+    const baseIn = ymin * inRowStride;
     for (let xx = 0; xx < srcW; xx++) {
       let ssR = PILLOW_ROUND_BIAS;
       let ssG = PILLOW_ROUND_BIAS;
       let ssB = PILLOW_ROUND_BIAS;
-      let p = ymin * inRowStride + xx * srcStride;
+      let p = baseIn + xx * srcStride;
       for (let y = 0; y < count; y++, p += inRowStride) {
         const k = kk[kOff + y];
         ssR += src[p] * k;
@@ -743,9 +875,12 @@ function resampleVerticalRgb(src, srcW, srcH, srcStride, dstH) {
         ssB += src[p + 2] * k;
       }
       const o = outRowOff + xx * 3;
-      out[o] = clip8(ssR);
-      out[o + 1] = clip8(ssG);
-      out[o + 2] = clip8(ssB);
+      const r8 = ssR >> PILLOW_PRECISION_BITS;
+      const g8 = ssG >> PILLOW_PRECISION_BITS;
+      const b8 = ssB >> PILLOW_PRECISION_BITS;
+      out[o] = r8 <= 0 ? 0 : (r8 >= 255 ? 255 : r8);
+      out[o + 1] = g8 <= 0 ? 0 : (g8 >= 255 ? 255 : g8);
+      out[o + 2] = b8 <= 0 ? 0 : (b8 >= 255 ? 255 : b8);
     }
   }
   return out;
@@ -819,26 +954,32 @@ function extractPixelsNoScale(source) {
     return { pixels: imgData.data, width: w, height: h, stride: 4 };
   }
 
-  // Case 3: HTMLImageElement, ImageBitmap, HTMLVideoElement — 1:1 native copy only (no scaling)
+  // Case 3: HTMLImageElement, ImageBitmap, HTMLVideoElement — 1:1 native copy via reusable scratch canvas
   const w = (source.videoWidth || source.naturalWidth || source.width || 0) | 0;
   const h = (source.videoHeight || source.naturalHeight || source.height || 0) | 0;
   if (w <= 0 || h <= 0) {
     throw new Error(`Invalid image source dimensions: ${w}x${h}`);
   }
-  let scratch;
-  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
-    scratch = document.createElement('canvas');
-    scratch.width = w;
-    scratch.height = h;
-  } else if (typeof OffscreenCanvas !== 'undefined') {
-    scratch = new OffscreenCanvas(w, h);
+  if (!_extractCanvas) {
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      _extractCanvas = document.createElement('canvas');
+    } else if (typeof OffscreenCanvas !== 'undefined') {
+      _extractCanvas = new OffscreenCanvas(w, h);
+    } else {
+      throw new Error('No Canvas implementation available to read pixel data');
+    }
+    _extractCanvas.width = w;
+    _extractCanvas.height = h;
+    _extractCtx = _extractCanvas.getContext('2d', { willReadFrequently: true });
+  } else if (_extractCanvas.width !== w || _extractCanvas.height !== h) {
+    _extractCanvas.width = w;
+    _extractCanvas.height = h;
   } else {
-    throw new Error('No Canvas implementation available to read pixel data');
+    _extractCtx.clearRect(0, 0, w, h);
   }
-  const ctx = scratch.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(source, 0, 0, w, h);
-  const imgData = ctx.getImageData(0, 0, w, h);
+  _extractCtx.imageSmoothingEnabled = false;
+  _extractCtx.drawImage(source, 0, 0, w, h);
+  const imgData = _extractCtx.getImageData(0, 0, w, h);
   return { pixels: imgData.data, width: w, height: h, stride: 4 };
 }
 
@@ -854,6 +995,7 @@ function extractPixelsNoScale(source) {
  * @param {object} [options]
  * @param {readonly number[]} [options.mean]
  * @param {readonly number[]} [options.std]
+ * @param {Float32Array} [options.outBuffer]
  * @returns {Float32Array} Normalized CHW float32 tensor data of length `3 * inputSize * inputSize`
  */
 export function preprocessBilinearToTensor(
@@ -872,32 +1014,50 @@ export function preprocessBilinearToTensor(
 
   let rgb;
   let rgbStride;
+  const plane = dstSize * dstSize;
 
   if (srcW === dstSize && srcH === dstSize) {
     rgb = pixels;
     rgbStride = srcStride;
   } else if (srcW !== dstSize && srcH === dstSize) {
-    rgb = resampleHorizontalRgb(pixels, srcW, srcH, srcStride, dstSize);
+    rgb = resampleHorizontalRgb(pixels, srcW, srcH, srcStride, dstSize, getResampleBufB(plane * 3));
     rgbStride = 3;
   } else if (srcW === dstSize && srcH !== dstSize) {
-    rgb = resampleVerticalRgb(pixels, srcW, srcH, srcStride, dstSize);
+    rgb = resampleVerticalRgb(pixels, srcW, srcH, srcStride, dstSize, getResampleBufB(plane * 3));
     rgbStride = 3;
   } else {
     // Exact Pillow ImagingResampleInner pass-order rule (src/libImaging/Resample.c)
     const horizontalFirst = !((srcH - dstSize) > 0 && (srcH - dstSize) > (srcW - dstSize) * 2);
     if (horizontalFirst) {
-      const mid = resampleHorizontalRgb(pixels, srcW, srcH, srcStride, dstSize);
-      rgb = resampleVerticalRgb(mid, dstSize, srcH, 3, dstSize);
+      const mid = resampleHorizontalRgb(
+        pixels,
+        srcW,
+        srcH,
+        srcStride,
+        dstSize,
+        getResampleBufA(srcH * dstSize * 3),
+      );
+      rgb = resampleVerticalRgb(mid, dstSize, srcH, 3, dstSize, getResampleBufB(plane * 3));
     } else {
-      const mid = resampleVerticalRgb(pixels, srcW, srcH, srcStride, dstSize);
-      rgb = resampleHorizontalRgb(mid, srcW, dstSize, 3, dstSize);
+      const mid = resampleVerticalRgb(
+        pixels,
+        srcW,
+        srcH,
+        srcStride,
+        dstSize,
+        getResampleBufA(dstSize * srcW * 3),
+      );
+      rgb = resampleHorizontalRgb(mid, srcW, dstSize, 3, dstSize, getResampleBufB(plane * 3));
     }
     rgbStride = 3;
   }
 
   const { lutR, lutG, lutB } = buildNormLuts(mean, std);
-  const plane = dstSize * dstSize;
-  const out = new Float32Array(3 * plane);
+  const outLen = 3 * plane;
+  const optOut = options.outBuffer;
+  const out = (optOut instanceof Float32Array && optOut.length === outLen)
+    ? optOut
+    : new Float32Array(outLen);
   const plane2 = 2 * plane;
 
   for (let i = 0, p = 0; i < plane; i++, p += rgbStride) {
@@ -946,6 +1106,7 @@ export async function embedCardCrop(canvasOrImageData, options = {}) {
   const t0 = performance.now();
 
   let tensorData;
+  let ownsTensorBuf = false;
   const expectedLen = 3 * inputSize * inputSize;
   if (canvasOrImageData instanceof Float32Array) {
     if (canvasOrImageData.length !== expectedLen) {
@@ -953,22 +1114,37 @@ export async function embedCardCrop(canvasOrImageData, options = {}) {
     }
     tensorData = canvasOrImageData;
   } else {
-    tensorData = preprocessBilinearToTensor(canvasOrImageData, inputSize, {
-      mean: cfg.imagenetMean,
-      std: cfg.imagenetStd,
-    });
+    const pooled = acquireTensorBuf(expectedLen);
+    ownsTensorBuf = true;
+    try {
+      tensorData = preprocessBilinearToTensor(canvasOrImageData, inputSize, {
+        mean: cfg.imagenetMean,
+        std: cfg.imagenetStd,
+        outBuffer: pooled,
+      });
+    } catch (err) {
+      releaseTensorBuf(pooled);
+      throw err;
+    }
   }
 
   const tPre = performance.now();
 
   // Serialize session.run() calls so single-threaded ORT-Web WASM never throws
-  // "Session already started" if two callers overlap.
+  // "Session already started" if two callers overlap, and only return pooled
+  // tensorData to _tensorPool after session.run() finishes consuming it.
   const runOp = async () => {
-    const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, inputSize, inputSize]);
-    const tInf0 = performance.now();
-    const outputs = await session.run({ [inputName]: inputTensor }, [outputName]);
-    const tInf1 = performance.now();
-    return { outputs, inferenceMs: tInf1 - tInf0 };
+    try {
+      const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, inputSize, inputSize]);
+      const tInf0 = performance.now();
+      const outputs = await session.run({ [inputName]: inputTensor }, [outputName]);
+      const tInf1 = performance.now();
+      return { outputs, inferenceMs: tInf1 - tInf0 };
+    } finally {
+      if (ownsTensorBuf) {
+        releaseTensorBuf(tensorData);
+      }
+    }
   };
 
   const chained = _inferQueue.then(runOp, runOp);
@@ -1000,7 +1176,12 @@ export async function embedCardCrop(canvasOrImageData, options = {}) {
   }
 
   // 2. Patch mean over tokens [patchTokenStart .. seqLen - 1] (5..200), L2-normalized
-  const patchAcc = new Float64Array(dim);
+  if (!_patchAccBuf || _patchAccBuf.length < dim) {
+    _patchAccBuf = new Float64Array(dim);
+  } else {
+    _patchAccBuf.fill(0, 0, dim);
+  }
+  const patchAcc = _patchAccBuf;
   const numPatches = seqLen - patchTokenStart;
   for (let t = patchTokenStart; t < seqLen; t++) {
     const off = t * dim;

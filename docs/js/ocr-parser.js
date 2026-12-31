@@ -34,6 +34,54 @@ const GALLERY_FRAC_RE = /\b(TG|GG|RC|SV|SH|SL|H)\s*([0-9OoIl|SB]{1,3})\s*[/\\|']
 const STD_FRAC_RE = /(?:^|[^A-Za-z0-9])([0-9OoIl|SB]{1,3})\s*[/\\|']\s*([0-9OoIl|SB]{2,3})(?![A-Za-z0-9])/g;
 const GALLERY_SOLO_RE = /\b(TG|GG|RC|SV)\s*([0-9OoIl|SB]{1,3})\b/i;
 
+// Pre-compiled module-scope regexes (zero per-call compilation in hot parsing/scoring loops)
+const NON_ALNUM_RE = /[^a-z0-9]/g;
+const NEWLINES_RE = /[\r\n]+/g;
+const WHITESPACE_RE = /\s+/g;
+const YEAR_RE = /\b(?:199[5-9]|20[0-3][0-9])\b/g;
+const ORPHAN_DENOM_RE = /[/\\]\s*(?:TG|GG|RC|SV|SH|SL|H|BW|XY|SM|SWSH|SVP)?\s*[0-9OoIl|SB]{1,4}\b/gi;
+const FRAC_TICK_FIX_RE = /(\/\s*)['`!]([0-9]{2}\b)/g;
+const LEADING_NON_ALNUM_RE = /^[^A-Za-z0-9]+/;
+const EVOLVES_FROM_RE = /\bevolves\s+(?:from|rom)\s+[A-Za-z0-9'\-]+/gi;
+const PUT_ON_THE_RE = /\bput\s+[A-Za-z0-9'\-]+\s+on\s+the\b/gi;
+const STAGE_LABEL_RE = /\b[S5]TAGE\s*[0-9Il]?\b/gi;
+const HP_PREFIX_RE = /\bHP\s*\d{2,3}\b/gi;
+const HP_SUFFIX_RE = /\b\d{2,3}\s*HP\b/gi;
+const STANDALONE_NUM_RE = /\b\d{2,4}\b/g;
+const CLEAN_NAME_CHAR_RE = /[^A-Za-z0-9'\-\s\u00e9\u00c9]/g;
+const EDGE_DASH_APOS_RE = /^[-']+|[-']+$/g;
+const TOKEN_SEP_RE = /[^a-z0-9\s]/g;
+const DELTA_RE = /\u03b4/g;
+const GALLERY_PREFIX_RE = /^(?:TG|GG|RC|SV)/;
+const NON_DIGIT_RE = /[^0-9]/g;
+const LEADING_ZEROS_RE = /^0+/;
+
+const NAME_STRIP_BOX = [0.04, 0.02, 0.80, 0.15];
+const SERIAL_FULL_BOX = [0.02, 0.86, 0.98, 0.99];
+const SERIAL_ZONES = [
+  [0.02, 0.90, 0.44, 0.99],
+  [0.60, 0.90, 0.98, 0.99],
+  [0.02, 0.86, 0.48, 0.99],
+  [0.52, 0.86, 0.98, 0.99],
+  SERIAL_FULL_BOX,
+];
+
+// Reusable scratch buffers for Levenshtein DP (eliminates per-call Uint16Array allocations)
+let _levPrev = new Uint16Array(64);
+let _levCurr = new Uint16Array(64);
+
+// Single-entry query caches for tight catalog scoring loops (same OCR query vs thousands of cards)
+let _cachedNameRaw = null;
+let _cachedNameSrc = '';
+let _cachedNameNorm = '';
+let _cachedNameTokens = null;
+
+let _cachedSerialNorm = null;
+let _cachedSerialLocal = null;
+let _cachedSerialPromo = null;
+let _cachedSerialTotal = null;
+let _cachedSerialMeta = null;
+
 const DIGIT_MAP = {
   O: '0', o: '0', Q: '0', D: '0',
   I: '1', l: '1', '|': '1',
@@ -63,14 +111,83 @@ function fixDigits(str) {
   return out;
 }
 
+function countAsciiLetters(str) {
+  let count = 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) count++;
+  }
+  return count;
+}
+
 export function normalizeAlnum(s) {
-  return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!s) return '';
+  const str = typeof s === 'string' ? s : String(s);
+  const len = str.length;
+  let out = '';
+  let cleanStart = 0;
+  for (let i = 0; i < len; i++) {
+    const c = str.charCodeAt(i);
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) continue;
+    if (c >= 128) {
+      return str.toLowerCase().replace(NON_ALNUM_RE, '');
+    }
+    if (i > cleanStart) out += str.slice(cleanStart, i);
+    if (c >= 65 && c <= 90) {
+      out += String.fromCharCode(c + 32);
+    }
+    cleanStart = i + 1;
+  }
+  if (cleanStart === 0) return str;
+  if (cleanStart < len) out += str.slice(cleanStart);
+  return out;
 }
 
 export function stripLeadingZeros(s) {
-  const trimmed = String(s || '').trim();
-  const m = trimmed.match(/^([A-Za-z]*)0*([0-9]+)$/);
-  if (m) return `${m[1].toUpperCase()}${m[2]}`;
+  if (!s) return '';
+  const trimmed = (typeof s === 'string' ? s : String(s)).trim();
+  const len = trimmed.length;
+  if (len === 0) return '';
+
+  let i = 0;
+  let hasLowerAlpha = false;
+  while (i < len) {
+    const c = trimmed.charCodeAt(i);
+    if (c >= 65 && c <= 90) {
+      i++;
+    } else if (c >= 97 && c <= 122) {
+      hasLowerAlpha = true;
+      i++;
+    } else {
+      break;
+    }
+  }
+
+  const alphaEnd = i;
+  if (alphaEnd < len) {
+    let allDigits = true;
+    for (let j = alphaEnd; j < len; j++) {
+      const c = trimmed.charCodeAt(j);
+      if (c < 48 || c > 57) {
+        allDigits = false;
+        break;
+      }
+    }
+    if (allDigits) {
+      let digitStart = alphaEnd;
+      while (digitStart < len - 1 && trimmed.charCodeAt(digitStart) === 48) {
+        digitStart++;
+      }
+      if (!hasLowerAlpha && digitStart === alphaEnd) {
+        return trimmed;
+      }
+      const prefix = alphaEnd > 0
+        ? (hasLowerAlpha ? trimmed.slice(0, alphaEnd).toUpperCase() : trimmed.slice(0, alphaEnd))
+        : '';
+      return prefix + trimmed.slice(digitStart);
+    }
+  }
+
   return trimmed.toUpperCase();
 }
 
@@ -92,10 +209,11 @@ export function parseSerialText(rawText) {
     };
   }
 
-  let cleaned = text.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
-  let cleanedNoYears = cleaned.replace(/\b(?:199[5-9]|20[0-3][0-9])\b/g, ' ');
-  for (const [pat, repl] of PROMO_PREFIX_FIXES) {
-    cleanedNoYears = cleanedNoYears.replace(pat, repl);
+  const cleaned = text.replace(NEWLINES_RE, ' ').replace(WHITESPACE_RE, ' ').trim();
+  let cleanedNoYears = cleaned.replace(YEAR_RE, ' ');
+  for (let i = 0; i < PROMO_PREFIX_FIXES.length; i++) {
+    const fix = PROMO_PREFIX_FIXES[i];
+    cleanedNoYears = cleanedNoYears.replace(fix[0], fix[1]);
   }
 
   // 1. Gallery / subset fraction
@@ -121,10 +239,7 @@ export function parseSerialText(rawText) {
 
   // Strip orphaned denominator fragments after a slash (e.g. '/SV94', '/TG30', '/GG70')
   // so standalone promo/gallery matchers NEVER emit the set denominator as the card number!
-  const cleanedNoDenom = cleanedNoYears.replace(
-    /[/\\]\s*(?:TG|GG|RC|SV|SH|SL|H|BW|XY|SM|SWSH|SVP)?\s*[0-9OoIl|SB]{1,4}\b/gi,
-    ' ',
-  );
+  const cleanedNoDenom = cleanedNoYears.replace(ORPHAN_DENOM_RE, ' ');
 
   // 2. Promo codes (BW38, SWSH123, XY76, SVP 044, SM138, DP51, HGSS01)
   const mPromo = cleanedNoDenom.match(PROMO_CODE_RE);
@@ -148,7 +263,7 @@ export function parseSerialText(rawText) {
   }
 
   // 3. Standard numeric fraction (51/99, 025/193, 102/102, 5l/99 -> 51/99, 205/'65 -> 205/165)
-  const cleanedFrac = cleanedNoYears.replace(/(\/\s*)['`!]([0-9]{2}\b)/g, '$11$2');
+  const cleanedFrac = cleanedNoYears.replace(FRAC_TICK_FIX_RE, '$11$2');
   let bestStd = null;
   STD_FRAC_RE.lastIndex = 0;
   let mStd;
@@ -166,7 +281,7 @@ export function parseSerialText(rawText) {
       if (!bestStd || score > bestStd.score) {
         bestStd = {
           score,
-          rawMatch: mStd[0].replace(/^[^A-Za-z0-9]+/, '').trim(),
+          rawMatch: mStd[0].replace(LEADING_NON_ALNUM_RE, '').trim(),
           numS,
           denI,
         };
@@ -189,7 +304,8 @@ export function parseSerialText(rawText) {
   if (mGSolo) {
     const prefix = mGSolo[1].toUpperCase();
     const numS = fixDigits(mGSolo[2]);
-    if (numS && parseInt(numS, 10) >= 1 && parseInt(numS, 10) <= 200) {
+    const numI = numS ? parseInt(numS, 10) : 0;
+    if (numI >= 1 && numI <= 200) {
       const norm = `${prefix}${numS}`;
       return {
         rawSerial: mGSolo[0].trim(),
@@ -217,26 +333,36 @@ export function parseSerialText(rawText) {
  */
 export function cleanOcrName(rawName) {
   if (!rawName) return '';
-  let text = String(rawName).replace(/[\r\n]+/g, ' ');
+  let text = String(rawName).replace(NEWLINES_RE, ' ');
   // Strip "Evolves from <PrevEvo>" and "Put <Name> on the" so pre-evolution names never hijack card name
-  text = text.replace(/\bevolves\s+(?:from|rom)\s+[A-Za-z0-9'\-]+/gi, ' ');
-  text = text.replace(/\bput\s+[A-Za-z0-9'\-]+\s+on\s+the\b/gi, ' ');
-  text = text.replace(/\b[S5]TAGE\s*[0-9Il]?\b/gi, ' ');
-  text = text.replace(/\bHP\s*\d{2,3}\b/gi, ' ');
-  text = text.replace(/\b\d{2,3}\s*HP\b/gi, ' ');
-  text = text.replace(/\b\d{2,4}\b/g, ' ');
-  text = text.replace(/[^A-Za-z0-9'\-\s\u00e9\u00c9]/g, ' ');
+  text = text.replace(EVOLVES_FROM_RE, ' ');
+  text = text.replace(PUT_ON_THE_RE, ' ');
+  text = text.replace(STAGE_LABEL_RE, ' ');
+  text = text.replace(HP_PREFIX_RE, ' ');
+  text = text.replace(HP_SUFFIX_RE, ' ');
+  text = text.replace(STANDALONE_NUM_RE, ' ');
+  text = text.replace(CLEAN_NAME_CHAR_RE, ' ');
+  const rawTokens = text.split(WHITESPACE_RE);
   const tokens = [];
-  for (const tok of text.split(/\s+/)) {
-    const low = tok.toLowerCase().replace(/^[-']+|[-']+$/g, '');
+  for (let i = 0; i < rawTokens.length; i++) {
+    const tok = rawTokens[i];
+    if (!tok) continue;
+    const low = tok.toLowerCase().replace(EDGE_DASH_APOS_RE, '');
     if (!low) continue;
     if (NAME_NOISE_WORDS.has(low)) continue;
     if (low.length === 1 && low !== 'v' && low !== 'x' && low !== 'n') continue;
     tokens.push(tok);
   }
   const cleaned = tokens.join(' ').trim();
-  const alphaCount = (cleaned.match(/[A-Za-z]/g) || []).length;
-  return alphaCount >= 3 ? cleaned : '';
+  return countAsciiLetters(cleaned) >= 3 ? cleaned : '';
+}
+
+function ensureLevBuffers(need) {
+  if (_levPrev.length < need) {
+    const cap = Math.max(need, _levPrev.length * 2);
+    _levPrev = new Uint16Array(cap);
+    _levCurr = new Uint16Array(cap);
+  }
 }
 
 function levenshtein(a, b) {
@@ -244,8 +370,10 @@ function levenshtein(a, b) {
   const n = b.length;
   if (m === 0) return n;
   if (n === 0) return m;
-  let prev = new Uint16Array(n + 1);
-  let curr = new Uint16Array(n + 1);
+  if (a === b) return 0;
+  ensureLevBuffers(n + 1);
+  let prev = _levPrev;
+  let curr = _levCurr;
   for (let j = 0; j <= n; j++) prev[j] = j;
   for (let i = 1; i <= m; i++) {
     curr[0] = i;
@@ -264,44 +392,108 @@ function levenshtein(a, b) {
   return prev[n];
 }
 
+function levenshteinWindow(short, long, offset, sl) {
+  ensureLevBuffers(sl + 1);
+  let prev = _levPrev;
+  let curr = _levCurr;
+  for (let j = 0; j <= sl; j++) prev[j] = j;
+  for (let i = 1; i <= sl; i++) {
+    curr[0] = i;
+    const ca = short.charCodeAt(i - 1);
+    for (let j = 1; j <= sl; j++) {
+      const cost = ca === long.charCodeAt(offset + j - 1) ? 0 : 1;
+      const del = prev[j] + 1;
+      const ins = curr[j - 1] + 1;
+      const sub = prev[j - 1] + cost;
+      curr[j] = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[sl];
+}
+
 function fuzzRatio(a, b) {
   const total = a.length + b.length;
   if (total === 0) return 0;
   // Indel-like ratio matching RapidFuzz ratio scale closely
   const d = levenshtein(a, b);
-  return Math.max(0, 1 - d / Math.max(a.length, b.length));
+  return Math.max(0, 1 - d / (a.length >= b.length ? a.length : b.length));
 }
 
 function fuzzPartialRatio(a, b) {
   const short = a.length <= b.length ? a : b;
   const long = a.length <= b.length ? b : a;
-  if (!short.length) return 0;
+  const sl = short.length;
+  if (sl === 0) return 0;
   if (long.includes(short)) return 1.0;
   let best = 0;
-  const sl = short.length;
-  for (let i = 0; i <= long.length - sl; i++) {
-    const r = fuzzRatio(short, long.slice(i, i + sl));
+  const limit = long.length - sl;
+  for (let i = 0; i <= limit; i++) {
+    const d = levenshteinWindow(short, long, i, sl);
+    const r = 1 - d / sl;
     if (r > best) best = r;
   }
-  return best;
+  return best > 0 ? best : 0;
 }
 
-function fuzzTokenSetRatio(a, b) {
-  const ta = new Set(a.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean));
-  const tb = new Set(b.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean));
+function tokenizeAlnumSet(str) {
+  const set = new Set();
+  const len = str.length;
+  let tok = '';
+  let tokStart = -1;
+  for (let i = 0; i < len; i++) {
+    const c = str.charCodeAt(i);
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      if (tokStart === -1) tokStart = i;
+    } else if (c >= 65 && c <= 90) {
+      if (tokStart !== -1 && i > tokStart) tok += str.slice(tokStart, i);
+      tok += String.fromCharCode(c + 32);
+      tokStart = i + 1;
+    } else if (c >= 128) {
+      // Non-ASCII fallback guarantees 100% Unicode parity with regex tokenization
+      const parts = str.toLowerCase().replace(TOKEN_SEP_RE, ' ').split(WHITESPACE_RE);
+      const fallbackSet = new Set();
+      for (let j = 0; j < parts.length; j++) {
+        if (parts[j]) fallbackSet.add(parts[j]);
+      }
+      return fallbackSet;
+    } else {
+      if (tokStart !== -1) {
+        if (i > tokStart) tok += str.slice(tokStart, i);
+        if (tok) set.add(tok);
+        tok = '';
+        tokStart = -1;
+      }
+    }
+  }
+  if (tokStart !== -1) {
+    if (len > tokStart) tok += str.slice(tokStart);
+    if (tok) set.add(tok);
+  }
+  return set;
+}
+
+function fuzzTokenSetRatioFromSets(ta, tb) {
   if (!ta.size || !tb.size) return 0;
   const inter = [];
   const diffA = [];
   const diffB = [];
   for (const t of ta) (tb.has(t) ? inter : diffA).push(t);
   for (const t of tb) if (!ta.has(t)) diffB.push(t);
+  if (inter.length > 0 && (diffA.length === 0 || diffB.length === 0)) {
+    return 1.0;
+  }
   inter.sort();
   diffA.sort();
   diffB.sort();
+  if (inter.length === 0) {
+    return fuzzRatio(diffA.join(' '), diffB.join(' '));
+  }
   const s0 = inter.join(' ');
-  const s1 = inter.concat(diffA).join(' ').trim();
-  const s2 = inter.concat(diffB).join(' ').trim();
-  if (!s0) return fuzzRatio(s1, s2);
+  const s1 = `${s0} ${diffA.join(' ')}`;
+  const s2 = `${s0} ${diffB.join(' ')}`;
   return Math.max(fuzzRatio(s0, s1), fuzzRatio(s0, s2), fuzzRatio(s1, s2));
 }
 
@@ -311,19 +503,44 @@ function fuzzTokenSetRatio(a, b) {
  */
 export function scoreOcrName(cleanedOcrName, cardName) {
   if (!cleanedOcrName || cleanedOcrName.length < 2 || !cardName) return 0;
-  const aSrc = String(cleanedOcrName).replace(/\u03b4/g, ' delta ');
-  const bSrc = String(cardName).replace(/\u03b4/g, ' delta ');
-  const a = normalizeAlnum(aSrc);
+  let aSrc;
+  let a;
+  let ta;
+  if (cleanedOcrName === _cachedNameRaw) {
+    aSrc = _cachedNameSrc;
+    a = _cachedNameNorm;
+    ta = _cachedNameTokens;
+  } else {
+    const rawStr = typeof cleanedOcrName === 'string' ? cleanedOcrName : String(cleanedOcrName);
+    aSrc = rawStr.indexOf('\u03b4') !== -1 ? rawStr.replace(DELTA_RE, ' delta ') : rawStr;
+    a = normalizeAlnum(aSrc);
+    ta = null;
+    _cachedNameRaw = cleanedOcrName;
+    _cachedNameSrc = aSrc;
+    _cachedNameNorm = a;
+    _cachedNameTokens = null;
+  }
+
+  const bRaw = typeof cardName === 'string' ? cardName : String(cardName);
+  const bSrc = bRaw.indexOf('\u03b4') !== -1 ? bRaw.replace(DELTA_RE, ' delta ') : bRaw;
   const b = normalizeAlnum(bSrc);
   if (!a || !b || a.length < 2) return 0;
   if (a === b) return 1.0;
 
-  const lenRatio = Math.min(a.length, b.length) / Math.max(a.length, b.length);
+  if (!ta) {
+    ta = tokenizeAlnumSet(aSrc);
+    _cachedNameTokens = ta;
+  }
+  const tb = tokenizeAlnumSet(bSrc);
+
+  const aLen = a.length;
+  const bLen = b.length;
+  const lenRatio = (aLen < bLen ? aLen : bLen) / (aLen > bLen ? aLen : bLen);
   const rFull = fuzzRatio(a, b);
-  const rTokRaw = fuzzTokenSetRatio(aSrc, bSrc);
-  const rTok = b.length > a.length + 2 ? rTokRaw * (0.58 + 0.42 * lenRatio) : rTokRaw * 0.96;
+  const rTokRaw = fuzzTokenSetRatioFromSets(ta, tb);
+  const rTok = bLen > aLen + 2 ? rTokRaw * (0.58 + 0.42 * lenRatio) : rTokRaw * 0.96;
   let rPartAdj = rFull;
-  if (b.length >= 4 && a.length >= 3) {
+  if (bLen >= 4 && aLen >= 3) {
     const rPart = fuzzPartialRatio(a, b);
     rPartAdj = rPart * (0.64 + 0.36 * lenRatio);
   }
@@ -337,36 +554,59 @@ export function scoreOcrName(cleanedOcrName, cardName) {
 export function scoreOcrSerial(parsedSerial, cardLocalId, cardSetId, cardSetOfficial) {
   const normSerial = parsedSerial?.normalizedSerial || '';
   const localPart = parsedSerial?.localPart || '';
+  if (!normSerial || !localPart) return 0;
+
   const promoHint = parsedSerial?.promoSetHint || null;
   const setTotal = parsedSerial?.setTotal ?? null;
 
-  if (!normSerial || !localPart) return 0;
+  let qMeta;
+  if (
+    _cachedSerialMeta &&
+    _cachedSerialNorm === normSerial &&
+    _cachedSerialLocal === localPart &&
+    _cachedSerialPromo === promoHint &&
+    _cachedSerialTotal === setTotal
+  ) {
+    qMeta = _cachedSerialMeta;
+  } else {
+    const qLocalRaw = localPart.trim().toUpperCase();
+    const qLocalNz = stripLeadingZeros(qLocalRaw);
+    const slashIdx = normSerial.indexOf('/');
+    const normLeft = slashIdx === -1 ? normSerial : normSerial.slice(0, slashIdx);
+    const qNormNz = stripLeadingZeros(normLeft);
+    const qIsGallery = GALLERY_PREFIX_RE.test(qLocalRaw);
+    const qDigits = qIsGallery ? qLocalRaw.replace(NON_DIGIT_RE, '').replace(LEADING_ZEROS_RE, '') : '';
+    qMeta = { qLocalRaw, qLocalNz, qNormNz, qIsGallery, qDigits };
+    _cachedSerialNorm = normSerial;
+    _cachedSerialLocal = localPart;
+    _cachedSerialPromo = promoHint;
+    _cachedSerialTotal = setTotal;
+    _cachedSerialMeta = qMeta;
+  }
 
   const cLocalRaw = String(cardLocalId || '').trim().toUpperCase();
   const cLocalNz = stripLeadingZeros(cLocalRaw);
-  const cSet = String(cardSetId || '').trim().toLowerCase();
-
-  const qLocalRaw = localPart.trim().toUpperCase();
-  const qLocalNz = stripLeadingZeros(qLocalRaw);
-  const qNormNz = stripLeadingZeros(normSerial.split('/')[0]);
 
   if (promoHint) {
-    const localMatch = cLocalRaw === qLocalRaw || cLocalNz === qLocalNz || cLocalNz === qNormNz;
+    const cSet = String(cardSetId || '').trim().toLowerCase();
+    const localMatch = cLocalRaw === qMeta.qLocalRaw || cLocalNz === qMeta.qLocalNz || cLocalNz === qMeta.qNormNz;
     const setMatch = cSet === promoHint;
     if (localMatch && setMatch) return 1.0;
     if (localMatch) return 0.85;
-    if (setMatch && Math.abs(cLocalNz.length - qLocalNz.length) <= 1) {
-      if (fuzzRatio(cLocalNz, qLocalNz) >= 0.75) return 0.45;
+    if (setMatch && Math.abs(cLocalNz.length - qMeta.qLocalNz.length) <= 1) {
+      if (fuzzRatio(cLocalNz, qMeta.qLocalNz) >= 0.75) return 0.45;
     }
     return 0;
   }
 
-  let localExact = cLocalRaw === qLocalRaw || cLocalNz === qLocalNz;
-  if (!localExact && /^(TG|GG|RC|SV)/.test(qLocalRaw)) {
-    const qDigits = qLocalRaw.replace(/[^0-9]/g, '').replace(/^0+/, '');
-    const cDigits = cLocalRaw.replace(/[^0-9]/g, '').replace(/^0+/, '');
-    if (qDigits && qDigits === cDigits && (cSet.includes('tg') || cSet.includes('gg') || /^(TG|GG|RC|SV)/.test(cLocalRaw))) {
-      localExact = true;
+  let localExact = cLocalRaw === qMeta.qLocalRaw || cLocalNz === qMeta.qLocalNz;
+  if (!localExact && qMeta.qIsGallery && qMeta.qDigits) {
+    const cDigits = cLocalRaw.replace(NON_DIGIT_RE, '').replace(LEADING_ZEROS_RE, '');
+    if (qMeta.qDigits === cDigits) {
+      const cSet = String(cardSetId || '').trim().toLowerCase();
+      if (cSet.includes('tg') || cSet.includes('gg') || GALLERY_PREFIX_RE.test(cLocalRaw)) {
+        localExact = true;
+      }
     }
   }
 
@@ -378,6 +618,7 @@ export function scoreOcrSerial(parsedSerial, cardLocalId, cardSetId, cardSetOffi
   if (localExact && !totalConflict) return 0.78;
   if (localExact && totalConflict) return 0.25;
   if (totalExact) {
+    const qLocalNz = qMeta.qLocalNz;
     if (cLocalNz.length === qLocalNz.length) {
       let diffs = 0;
       for (let i = 0; i < cLocalNz.length; i++) if (cLocalNz[i] !== qLocalNz[i]) diffs++;
@@ -444,13 +685,24 @@ const MIN_SINGLE_STRIP_CONTRAST = 18;
 
 function isGarbageOcrToken(token, allowSerialPunct = false) {
   const t = String(token || '').trim();
-  if (!t) return true;
+  const len = t.length;
+  if (len === 0) return true;
   if (allowSerialPunct && t === '/') return false;
-  const alnumCount = (t.match(/[A-Za-z0-9\u00e9\u00c9]/g) || []).length;
+  let alnumCount = 0;
+  let allowedCount = 0;
+  for (let i = 0; i < len; i++) {
+    const c = t.charCodeAt(i);
+    const isAsciiAlnum = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57);
+    const isAccentE = c === 233 || c === 201;
+    if (isAsciiAlnum || isAccentE) alnumCount++;
+    if (allowSerialPunct) {
+      if (isAsciiAlnum || c === 47 || c === 45) allowedCount++;
+    } else {
+      if (isAsciiAlnum || isAccentE || c === 39 || c === 45) allowedCount++;
+    }
+  }
   if (alnumCount === 0) return true;
-  const allowedPattern = allowSerialPunct ? /[A-Za-z0-9/\-]/g : /[A-Za-z0-9'\-\u00e9\u00c9]/g;
-  const allowedCount = (t.match(allowedPattern) || []).length;
-  const noiseRatio = (t.length - allowedCount) / t.length;
+  const noiseRatio = (len - allowedCount) / len;
   if (noiseRatio > (allowSerialPunct ? 0.35 : 0.40)) return true;
   return false;
 }
@@ -469,7 +721,8 @@ export function extractConfidentOcrText(
 
   if (Array.isArray(data.words) && data.words.length > 0) {
     const kept = [];
-    for (const w of data.words) {
+    for (let i = 0; i < data.words.length; i++) {
+      const w = data.words[i];
       const conf = Number(w?.confidence ?? -1);
       if (!Number.isFinite(conf) || conf < minWordConf) continue;
       const txt = String(w?.text || '').trim();
@@ -485,10 +738,12 @@ export function extractConfidentOcrText(
   }
   const raw = String(data.text || '').trim();
   if (!raw) return '';
-  const kept = raw
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t && !isGarbageOcrToken(t, allowSerialPunct));
+  const parts = raw.split(WHITESPACE_RE);
+  const kept = [];
+  for (let i = 0; i < parts.length; i++) {
+    const t = parts[i];
+    if (t && !isGarbageOcrToken(t, allowSerialPunct)) kept.push(t);
+  }
   return kept.join(' ').trim();
 }
 
@@ -695,8 +950,8 @@ export async function runCardOcr(cropCanvas, opts = {}) {
   }
 
   // Fast readability check before spinning up Tesseract.js so blurry crops never yield garbage OCR
-  const nameRead = measureStripReadability(ocrSrc, [0.04, 0.02, 0.80, 0.15]);
-  const serialRead = measureStripReadability(ocrSrc, [0.02, 0.86, 0.98, 0.99]);
+  const nameRead = measureStripReadability(ocrSrc, NAME_STRIP_BOX);
+  const serialRead = measureStripReadability(ocrSrc, SERIAL_FULL_BOX);
   const bothTooBlurry =
     nameRead.sharpness < MIN_STRIP_SHARPNESS_BOTH &&
     serialRead.sharpness < MIN_STRIP_SHARPNESS_BOTH;
@@ -723,8 +978,8 @@ export async function runCardOcr(cropCanvas, opts = {}) {
       nameRead.contrast >= MIN_SINGLE_STRIP_CONTRAST;
 
     if (canReadName) {
-      for (const invert of [false, true]) {
-        const strip = makeEnhancedStripCanvas(ocrSrc, [0.04, 0.02, 0.80, 0.15], nameScale, invert);
+      for (let invIdx = 0; invIdx < 2; invIdx++) {
+        const strip = makeEnhancedStripCanvas(ocrSrc, NAME_STRIP_BOX, nameScale, invIdx === 1);
         const res = await worker.recognize(strip);
         const txt = extractConfidentOcrText(res, {
           minWordConf: MIN_WORD_CONFIDENCE,
@@ -733,7 +988,7 @@ export async function runCardOcr(cropCanvas, opts = {}) {
         });
         if (!txt) continue;
         const cl = cleanOcrName(txt);
-        const alphaCount = (cl.match(/[A-Za-z]/g) || []).length;
+        const alphaCount = countAsciiLetters(cl);
         if (alphaCount > bestAlpha) {
           bestAlpha = alphaCount;
           bestRawName = txt;
@@ -744,23 +999,18 @@ export async function runCardOcr(cropCanvas, opts = {}) {
     }
 
     // 2. Serial Strips (tight bottom corners first to avoid flavor text, then wider & full)
-    const serialZones = [
-      [0.02, 0.90, 0.44, 0.99],
-      [0.60, 0.90, 0.98, 0.99],
-      [0.02, 0.86, 0.48, 0.99],
-      [0.52, 0.86, 0.98, 0.99],
-      [0.02, 0.86, 0.98, 0.99],
-    ];
     let bestParsed = parseSerialText('');
     const rawSerials = [];
+    const seenRawSerials = new Set();
     const canReadSerial =
       serialRead.sharpness >= MIN_SINGLE_STRIP_SHARPNESS &&
       serialRead.contrast >= MIN_SINGLE_STRIP_CONTRAST;
 
     if (canReadSerial) {
-      for (const zone of serialZones) {
-        for (const invert of [false, true]) {
-          const strip = makeEnhancedStripCanvas(ocrSrc, zone, serialScale, invert);
+      for (let z = 0; z < SERIAL_ZONES.length; z++) {
+        const zone = SERIAL_ZONES[z];
+        for (let invIdx = 0; invIdx < 2; invIdx++) {
+          const strip = makeEnhancedStripCanvas(ocrSrc, zone, serialScale, invIdx === 1);
           const res = await worker.recognize(strip);
           const txt = extractConfidentOcrText(res, {
             minWordConf: MIN_WORD_CONFIDENCE,
@@ -768,7 +1018,10 @@ export async function runCardOcr(cropCanvas, opts = {}) {
             allowSerialPunct: true,
           });
           if (!txt) continue;
-          rawSerials.push(txt);
+          if (!seenRawSerials.has(txt)) {
+            seenRawSerials.add(txt);
+            rawSerials.push(txt);
+          }
           const parsed = parseSerialText(txt);
           if (parsed.normalizedSerial) {
             const curTier = parsed.setTotal !== null || parsed.promoSetHint ? 2 : 1;
@@ -783,7 +1036,7 @@ export async function runCardOcr(cropCanvas, opts = {}) {
       }
     }
 
-    const rawSerialOut = bestParsed.rawSerial || rawSerials.filter((v, i, a) => a.indexOf(v) === i).join(' | ').slice(0, 60);
+    const rawSerialOut = bestParsed.rawSerial || rawSerials.join(' | ').slice(0, 60);
     return {
       rawName: bestRawName,
       cleanedName: bestCleanName,

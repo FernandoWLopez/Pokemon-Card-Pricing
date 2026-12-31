@@ -7,20 +7,20 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="PokéVault" />
-  <meta name="description" content="Zero-cost mobile Pokémon card scanner, visual condition lab, and live collector portfolio valuation PWA." />
+  <meta name="description" content="Offline Pokémon card scanner, condition lab, and live collector portfolio." />
   <title>PokéVault — Pokémon Card Scanner &amp; Portfolio</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="assets/icon.svg" />
-  <link rel="stylesheet" href="css/styles.css?v=11" />
-  <link rel="stylesheet" href="css/condition-lab.css?v=11" />
-  <link rel="stylesheet" href="css/bubble.css?v=11" />
-  <link rel="stylesheet" href="css/intro.css?v=11" />
   <link rel="preload" href="assets/fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="css/styles.css?v=12" />
+  <link rel="stylesheet" href="css/condition-lab.css?v=12" />
+  <link rel="stylesheet" href="css/bubble.css?v=12" />
+  <link rel="stylesheet" href="css/intro.css?v=12" />
 </head>
 <body data-view="scan">
   <!-- Opening animation: runs before the app so the app never flashes first -->
-  <script src="js/intro.js?v=4"></script>
+  <script src="js/intro.js?v=5"></script>
   <!-- Golden hour scenery: background only, driven by js/bubble-ui.js -->
   <div class="scene" aria-hidden="true">
     <div class="scene-rays"><i></i><i></i><i></i><i></i></div>
@@ -61,19 +61,19 @@
         </nav>
 
         <div class="topbar-right">
-          <button class="engine-pill" id="mobileEnginePill" type="button" title="Scanner Engine Status">
+          <button class="engine-pill" id="mobileEnginePill" type="button" title="Scanner Engine Status" aria-label="Scanner engine status">
             <span class="status-dot" data-engine-dot></span>
             <span data-engine-short>Loading…</span>
           </button>
           <div class="engine-card" id="sidebarEngineCard">
             <span class="status-dot" data-engine-dot></span>
             <div class="engine-card-text">
-              <span class="engine-label" data-engine-label>Initializing index…</span>
-              <span class="engine-sub" data-engine-sub>Loading local card catalog</span>
+              <span class="engine-label" data-engine-label>Loading index…</span>
+              <span class="engine-sub" data-engine-sub>21,453-card local catalog</span>
               <span class="engine-progress-track"><span class="engine-progress-bar" data-engine-bar style="width: 12%"></span></span>
             </div>
           </div>
-          <button class="total-chip" id="mobileTotalChip" type="button" title="Portfolio estimate. Opens Portfolio">
+          <button class="total-chip" id="mobileTotalChip" type="button" title="Portfolio value" aria-label="Open portfolio value">
             <span data-header-total>$0.00 USD</span>
           </button>
         </div>
@@ -106,7 +106,7 @@
                     </svg>
 
                     <div class="ring-hud-top">
-                      <span class="ring-status-pill" id="ringStatusPill" data-ring-state="idle">Tap Start Camera</span>
+                      <span class="ring-status-pill" id="ringStatusPill" data-ring-state="idle" role="status" aria-live="polite">Start Camera</span>
                       <span class="ring-metrics-badge" id="ringMetricsBadge" hidden>Sharp — · Edge —</span>
                     </div>
                   </div>
@@ -115,8 +115,8 @@
                   <div class="camera-fallback" id="cameraFallback">
                     <svg class="fallback-corners" viewBox="0 0 256 358" fill="none" aria-hidden="true"><path d="M3 58V33A30 30 0 0 1 33 3h25M198 3h25a30 30 0 0 1 30 30v25M253 300v25a30 30 0 0 1-30 30h-25M58 355H33a30 30 0 0 1-30-30v-25" stroke-linecap="round"/></svg>
                     <div class="fallback-icon"><svg width="96" height="96" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M16 13l2.6-4.4A3 3 0 0 1 21.2 7h5.6a3 3 0 0 1 2.6 1.6L32 13h5a6 6 0 0 1 6 6v15a6 6 0 0 1-6 6H11a6 6 0 0 1-6-6V19a6 6 0 0 1 6-6z" fill="#fff" stroke="#2f2747" stroke-width="3" stroke-linejoin="round"/><path d="M6.5 27h35v7a4.5 4.5 0 0 1-4.5 4.5H11A4.5 4.5 0 0 1 6.5 34z" fill="#ffd9ae"/><circle cx="24" cy="26" r="9" fill="#8fc7ee" stroke="#2f2747" stroke-width="3"/><circle cx="24" cy="26" r="4" fill="#2f2747"/><circle cx="21.3" cy="23" r="2.2" fill="#fff"/><circle cx="37" cy="19" r="2.3" fill="#f7b02e"/></svg></div>
-                    <h2 class="fallback-title">Ready for a card</h2>
-                    <p class="fallback-msg" data-camera-fallback-msg>Line it up inside the green corners and it scans by itself.</p>
+                    <h2 class="fallback-title">Ready to Scan</h2>
+                    <p class="fallback-msg" data-camera-fallback-msg>Center card in frame.</p>
                     <button class="btn btn-secondary" id="heroUploadBtn" type="button" hidden>Upload Photos</button>
                   </div>
                   <svg class="orb-gloss" viewBox="0 0 200 200" aria-hidden="true">
@@ -131,19 +131,19 @@
                   </svg>
                 </div>
 
-                <button class="orbit orbit-tl" id="torchBtn" type="button" title="Flash" aria-label="Toggle flash" disabled><svg width="32" height="32" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M27 4 10 27c-1 1.4 0 3 1.6 3H21l-3 13c-.4 1.8 1.6 2.7 2.8 1.3L38.5 22c1.1-1.4.1-3.3-1.6-3.3H28l2.2-13C30.5 3.8 28.2 2.5 27 4z" fill="#ffc94a" stroke="#2f2747" stroke-width="3.4" stroke-linejoin="round"/><path d="M25 12l-7.5 10.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg></button>
-                <button class="orbit orbit-tr" id="switchCameraBtn" type="button" title="Switch front or rear camera" aria-label="Switch camera"><svg width="33" height="33" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="7" fill="#8fc7ee" stroke="#2f2747" stroke-width="3.2"/><path d="M7 25A17 17 0 0 1 36 12.5" stroke="#2f2747" stroke-width="4.2" stroke-linecap="round"/><path d="M41 23A17 17 0 0 1 12 35.5" stroke="#2f2747" stroke-width="4.2" stroke-linecap="round"/><path d="M38.5 4.5v9.5H29" fill="#f29a72" stroke="#2f2747" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 43.5V34H19" fill="#f29a72" stroke="#2f2747" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-                <button class="orbit orbit-bl" id="nativeHdCameraBtn" type="button" title="HD photo with your phone's own camera" aria-label="Take an HD photo with your phone's own camera"><svg width="34" height="34" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="5" y="8" width="38" height="32" rx="8" fill="#ffe3bd" stroke="#2f2747" stroke-width="3.2"/><circle cx="33" cy="18" r="4.5" fill="#f7b02e"/><path d="M7 33c5-8 9-10 14-5 3 3 5 1 8-1 4-2.5 8 0 12 5v1a5.5 5.5 0 0 1-5.5 5.5h-23A5.5 5.5 0 0 1 7 33z" fill="#8fb34a"/><path d="M7 32c5-8 9-9 14-4s5 1 8-1 8 0 12 5" stroke="#2f2747" stroke-width="2.8" stroke-linecap="round"/></svg></button>
-                <label class="orbit orbit-br" title="Capture automatically when the card locks inside the ring">
-                  <input type="checkbox" id="autoCaptureToggle" aria-label="Capture automatically" />
+                <button class="orbit orbit-tl" id="torchBtn" type="button" title="Flash" aria-label="Toggle flash" aria-pressed="false" disabled><svg width="32" height="32" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M27 4 10 27c-1 1.4 0 3 1.6 3H21l-3 13c-.4 1.8 1.6 2.7 2.8 1.3L38.5 22c1.1-1.4.1-3.3-1.6-3.3H28l2.2-13C30.5 3.8 28.2 2.5 27 4z" fill="#ffc94a" stroke="#2f2747" stroke-width="3.4" stroke-linejoin="round"/><path d="M25 12l-7.5 10.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg></button>
+                <button class="orbit orbit-tr" id="switchCameraBtn" type="button" title="Switch camera" aria-label="Switch camera"><svg width="33" height="33" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="7" fill="#8fc7ee" stroke="#2f2747" stroke-width="3.2"/><path d="M7 25A17 17 0 0 1 36 12.5" stroke="#2f2747" stroke-width="4.2" stroke-linecap="round"/><path d="M41 23A17 17 0 0 1 12 35.5" stroke="#2f2747" stroke-width="4.2" stroke-linecap="round"/><path d="M38.5 4.5v9.5H29" fill="#f29a72" stroke="#2f2747" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 43.5V34H19" fill="#f29a72" stroke="#2f2747" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <button class="orbit orbit-bl" id="nativeHdCameraBtn" type="button" title="Native HD camera" aria-label="Take HD photo with phone camera"><svg width="34" height="34" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="5" y="8" width="38" height="32" rx="8" fill="#ffe3bd" stroke="#2f2747" stroke-width="3.2"/><circle cx="33" cy="18" r="4.5" fill="#f7b02e"/><path d="M7 33c5-8 9-10 14-5 3 3 5 1 8-1 4-2.5 8 0 12 5v1a5.5 5.5 0 0 1-5.5 5.5h-23A5.5 5.5 0 0 1 7 33z" fill="#8fb34a"/><path d="M7 32c5-8 9-9 14-4s5 1 8-1 8 0 12 5" stroke="#2f2747" stroke-width="2.8" stroke-linecap="round"/></svg></button>
+                <label class="orbit orbit-br" title="Auto-capture on lock">
+                  <input type="checkbox" id="autoCaptureToggle" aria-label="Auto-capture" />
                   <svg width="34" height="34" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="8" y="9" width="23" height="32" rx="6" transform="rotate(-8 19 25)" fill="#fff" stroke="#2f2747" stroke-width="3.2"/><path d="M15 29l5 5 8-11" stroke="#6f9f35" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M38 5c1 6 2.5 7.5 8 8.5-5.5 1-7 2.5-8 8.5-1-6-2.5-7.5-8-8.5 5.5-1 7-2.5 8-8.5z" fill="#ffc94a" stroke="#2f2747" stroke-width="2.6" stroke-linejoin="round"/></svg>
                   <span class="orbit-state" aria-hidden="true"></span>
                 </label>
 
                 <div class="rig-main">
-                  <button class="start-bubble" id="startCameraHeroBtn" type="button"><svg width="50" height="50" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#fff6d8" stroke="#2f2747" stroke-width="3"/><path d="M6.5 27c6.5-8.5 11.5 4 17.5-2s11-8.5 17.5-3" stroke="#f29a2e" stroke-width="4.5" stroke-linecap="round"/><path d="M24 10v4M17.5 12l1.7 3.3M30.5 12l-1.7 3.3" stroke="#c9791f" stroke-width="2.8" stroke-linecap="round"/></svg><span>Start camera</span></button>
-                  <div class="rig-wait" role="status"><i></i><i></i><i></i><span>Getting the camera ready</span></div>
-                  <button class="shutter-btn" id="shutterBtn" type="button" title="Capture Card" aria-label="Capture card photo" disabled><svg width="58" height="58" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#fff6d8" stroke="#2f2747" stroke-width="3"/><path d="M6.5 27c6.5-8.5 11.5 4 17.5-2s11-8.5 17.5-3" stroke="#f29a2e" stroke-width="4.5" stroke-linecap="round"/><path d="M24 10v4M17.5 12l1.7 3.3M30.5 12l-1.7 3.3" stroke="#c9791f" stroke-width="2.8" stroke-linecap="round"/></svg></button>
+                  <button class="start-bubble" id="startCameraHeroBtn" type="button"><svg width="50" height="50" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#fff6d8" stroke="#2f2747" stroke-width="3"/><path d="M6.5 27c6.5-8.5 11.5 4 17.5-2s11-8.5 17.5-3" stroke="#f29a2e" stroke-width="4.5" stroke-linecap="round"/><path d="M24 10v4M17.5 12l1.7 3.3M30.5 12l-1.7 3.3" stroke="#c9791f" stroke-width="2.8" stroke-linecap="round"/></svg><span>Start Camera</span></button>
+                  <div class="rig-wait" role="status"><i></i><i></i><i></i><span>Starting camera…</span></div>
+                  <button class="shutter-btn" id="shutterBtn" type="button" title="Capture" aria-label="Capture card photo" disabled><svg width="58" height="58" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#fff6d8" stroke="#2f2747" stroke-width="3"/><path d="M6.5 27c6.5-8.5 11.5 4 17.5-2s11-8.5 17.5-3" stroke="#f29a2e" stroke-width="4.5" stroke-linecap="round"/><path d="M24 10v4M17.5 12l1.7 3.3M30.5 12l-1.7 3.3" stroke="#c9791f" stroke-width="2.8" stroke-linecap="round"/></svg></button>
                   <button class="stop-bubble" id="toggleCameraBtn" type="button" title="Stop camera" aria-label="Start or stop camera"><span id="toggleCameraLabel">Start</span></button>
                 </div>
               </div>
@@ -161,22 +161,22 @@
               <input type="file" id="batchFileInput" accept="image/*" multiple hidden />
               <input type="file" id="nativeHdCameraInput" accept="image/*" capture="environment" hidden />
               <div class="upload-strip-info">
-                <h2 class="section-title">Add card photos</h2>
-                <p class="section-sub">Drop or paste single cards, or a whole binder page.</p>
+                <h2 class="section-title">Add Photos</h2>
+                <p class="section-sub">Drop or paste cards or binder pages.</p>
               </div>
               <div class="upload-strip-actions">
-                <button class="btn btn-secondary" id="uploadTriggerBtn" type="button"><svg width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M14 38a10 10 0 0 1-1.5-19.9A13 13 0 0 1 37.5 20 9.2 9.2 0 0 1 36 38z" fill="#cfe8fb" stroke="#2f2747" stroke-width="3.2" stroke-linejoin="round"/><path d="M24 43V26M17 32l7-7 7 7" stroke="#2f2747" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload photos</button>
-                <button class="btn btn-secondary" id="manualAddScanBtn" type="button"><svg width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M31 31l11 11" stroke="#2f2747" stroke-width="8" stroke-linecap="round"/><path d="M33 33l8.5 8.5" stroke="#f29a72" stroke-width="3" stroke-linecap="round"/><circle cx="20.5" cy="20.5" r="14" fill="#cfe8fb" stroke="#2f2747" stroke-width="3.2"/><path d="M12 19a9 9 0 0 1 7-7" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/></svg>Search by name</button>
+                <button class="btn btn-secondary" id="uploadTriggerBtn" type="button"><svg width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M14 38a10 10 0 0 1-1.5-19.9A13 13 0 0 1 37.5 20 9.2 9.2 0 0 1 36 38z" fill="#cfe8fb" stroke="#2f2747" stroke-width="3.2" stroke-linejoin="round"/><path d="M24 43V26M17 32l7-7 7 7" stroke="#2f2747" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload Photos</button>
+                <button class="btn btn-secondary" id="manualAddScanBtn" type="button"><svg width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M31 31l11 11" stroke="#2f2747" stroke-width="8" stroke-linecap="round"/><path d="M33 33l8.5 8.5" stroke="#f29a72" stroke-width="3" stroke-linecap="round"/><circle cx="20.5" cy="20.5" r="14" fill="#cfe8fb" stroke="#2f2747" stroke-width="3.2"/><path d="M12 19a9 9 0 0 1 7-7" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/></svg>Search Catalog</button>
               </div>
             </div>
 
             <!-- Scan Review Queue -->
             <div class="scan-queue-col" id="scanQueueSection">
               <div class="section-head">
-                <h2 class="section-title">Scan Review Queue <span class="count-pill" id="queueCountPill">0</span></h2>
+                <h2 class="section-title">Review Queue <span class="count-pill" id="queueCountPill">0</span></h2>
                 <div class="section-actions">
                   <button class="btn btn-primary btn-sm" id="addAllHighConfBtn" type="button" hidden>
-                    Add All High-Conf
+                    Add High-Conf
                   </button>
                   <button class="btn btn-ghost btn-sm" id="clearQueueBtn" type="button" hidden>
                     Clear
@@ -184,9 +184,9 @@
                 </div>
               </div>
 
-              <div id="scanProcessingBanner" class="processing-banner" hidden>
+              <div id="scanProcessingBanner" class="processing-banner" role="status" aria-live="polite" hidden>
                 <span class="spinner"></span>
-                <span id="scanProcessingText">Detecting &amp; identifying cards…</span>
+                <span id="scanProcessingText">Scanning cards…</span>
               </div>
 
               <div class="queue-list" id="scanQueueList"></div>
@@ -198,16 +198,16 @@
         <section class="tab-panel" id="tab-portfolio" role="tabpanel" aria-label="Portfolio Valuation" hidden>
           <!-- Currency Clarity Header Strip -->
           <div class="currency-strip">
-            <span class="badge badge-emerald" id="portfolioCurrencyBadge">All prices in USD · TCGplayer Market</span>
-            <span class="muted-note" id="portfolioCurrencyNote">EU Cardmarket EUR shown separately for reference</span>
+            <span class="badge badge-emerald" id="portfolioCurrencyBadge">USD · TCGplayer Market</span>
+            <span class="muted-note" id="portfolioCurrencyNote">Cardmarket EUR shown for reference</span>
           </div>
 
           <!-- Hero KPI Deck -->
           <div class="kpi-grid" id="portfolioKpiGrid">
             <div class="kpi-card kpi-primary">
-              <span class="kpi-label">Est. Portfolio Market (USD)</span>
+              <span class="kpi-label">Market Value (USD)</span>
               <strong class="kpi-value" id="kpiMarket">$0.00 USD</strong>
-              <span class="kpi-sub" id="kpiMarketSub">NM basis: $0.00 USD</span>
+              <span class="kpi-sub" id="kpiMarketSub">NM: $0.00 USD</span>
             </div>
             <div class="kpi-card">
               <span class="kpi-label">Cash Payout (USD)</span>
@@ -220,9 +220,9 @@
               <span class="kpi-sub" id="kpiCreditSub">LGS Credit · 75%</span>
             </div>
             <div class="kpi-card">
-              <span class="kpi-label">Cards Tracked</span>
+              <span class="kpi-label">Cards</span>
               <strong class="kpi-value" id="kpiCount">0</strong>
-              <span class="kpi-sub" id="kpiCountSub">0 unique prints</span>
+              <span class="kpi-sub" id="kpiCountSub">0 prints</span>
             </div>
           </div>
 
@@ -233,7 +233,7 @@
             <div class="panel-card controls-panel">
               <div class="control-block">
                 <div class="control-label-row">
-                  <span class="control-label">Price Sources &amp; Basis</span>
+                  <span class="control-label">Price Sources</span>
                   <select id="portfolioBasisSelect" class="mini-select" aria-label="Valuation basis mode">
                     <option value="blendedAvg">Blended Avg</option>
                     <option value="blendedMedian">Blended Median</option>
@@ -241,15 +241,15 @@
                     <option value="rangeMax">Range High</option>
                   </select>
                 </div>
-                <div class="pill-group" id="portfolioPlatformPills"></div>
+                <div class="pill-group" id="portfolioPlatformPills" role="group" aria-label="Price Sources"></div>
               </div>
 
               <div class="control-block">
                 <div class="control-label-row">
-                  <span class="control-label">Active Haircut / Payout Preset</span>
+                  <span class="control-label">Payout Preset</span>
                   <span class="control-hint" id="activePresetHint"></span>
                 </div>
-                <div class="pill-group" id="portfolioPresetPills"></div>
+                <div class="pill-group" id="portfolioPresetPills" role="group" aria-label="Payout Preset"></div>
               </div>
             </div>
           </div>
@@ -257,35 +257,35 @@
           <!-- Search / Filter / Export Toolbar -->
           <div class="portfolio-toolbar">
             <div class="toolbar-search-wrap">
-              <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              <input type="search" id="portfolioSearchInput" class="text-input search-input" placeholder="Filter by card, #serial, or set…" />
+              <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="search" id="portfolioSearchInput" class="text-input search-input" placeholder="Filter card, #serial, or set…" aria-label="Filter portfolio by card name, serial, or set" />
             </div>
 
             <div class="toolbar-filters">
               <select id="portfolioCondFilter" class="select-input" aria-label="Filter by condition">
                 <option value="ALL">All Conditions</option>
-                <option value="NM">NM — Near Mint</option>
-                <option value="LP">LP — Lightly Played</option>
-                <option value="MP">MP — Moderately Played</option>
-                <option value="HP">HP — Heavily Played</option>
-                <option value="DMG">DMG — Damaged</option>
+                <option value="NM">NM · Near Mint</option>
+                <option value="LP">LP · Lightly Played</option>
+                <option value="MP">MP · Moderately Played</option>
+                <option value="HP">HP · Heavily Played</option>
+                <option value="DMG">DMG · Damaged</option>
               </select>
 
               <select id="portfolioSortSelect" class="select-input" aria-label="Sort portfolio">
                 <option value="value">Sort: Value</option>
-                <option value="payout">Sort: Active Payout</option>
-                <option value="cash">Sort: Cash Payout</option>
-                <option value="credit">Sort: Store Credit</option>
-                <option value="spread">Sort: Buyout Spread</option>
+                <option value="payout">Sort: Payout</option>
+                <option value="cash">Sort: Cash</option>
+                <option value="credit">Sort: Credit</option>
+                <option value="spread">Sort: Spread</option>
                 <option value="condition">Sort: Condition</option>
                 <option value="set">Sort: Set</option>
                 <option value="name">Sort: Name</option>
-                <option value="addedAt">Sort: Recently Added</option>
+                <option value="addedAt">Sort: Added</option>
               </select>
 
-              <button class="btn btn-ghost btn-sm" id="portfolioSortDirBtn" type="button" title="Toggle ascending / descending" aria-label="Toggle sort order">↓</button>
+              <button class="btn btn-ghost btn-sm" id="portfolioSortDirBtn" type="button" title="Toggle sort order" aria-label="Toggle sort order">↓</button>
 
-              <label class="chip-checkbox" title="Show only cards with TCGplayer > 1.6x Cardmarket buyout spread">
+              <label class="chip-checkbox" title="TCGplayer > 1.6× Cardmarket spread">
                 <input type="checkbox" id="portfolioSpreadOnlyCheck" />
                 <span>⚠ Spread</span>
               </label>
@@ -317,39 +317,39 @@
             <div class="panel-card settings-card">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">Vision &amp; Scanner Engine</h2>
-                  <p class="card-sub">On-device DINOv2-small + pHash + OCR fusion. Runs 100% locally in your browser.</p>
+                  <h2 class="card-title">Vision Engine</h2>
+                  <p class="card-sub">Local DINOv3 ViT-S+/16 (Q4, 19.3 MB) + pHash + OCR · 21,453 cards.</p>
                 </div>
                 <span class="badge" id="settingsEngineModeBadge">Loading</span>
               </div>
 
               <div class="engine-stats-row">
                 <div class="stat-mini">
-                  <span class="stat-mini-label">Indexed Cards</span>
+                  <span class="stat-mini-label">Catalog</span>
                   <strong id="settingsIndexCount">—</strong>
                 </div>
                 <div class="stat-mini">
-                  <span class="stat-mini-label">Vision Model</span>
+                  <span class="stat-mini-label">Model</span>
                   <strong id="settingsModelState">Standby</strong>
                 </div>
                 <div class="stat-mini">
-                  <span class="stat-mini-label">EUR → USD FX</span>
-                  <strong id="settingsFxRate">$1.08</strong>
+                  <span class="stat-mini-label">EUR → USD</span>
+                  <strong id="settingsFxRate">€1 EUR = $1.08 USD</strong>
                 </div>
               </div>
 
               <div class="settings-row">
                 <label class="switch-row">
                   <div>
-                    <strong>OCR Name &amp; Serial Disambiguation</strong>
-                    <div class="muted-note">Reads card # and name strips to resolve look-alike promos (e.g. BW38 vs 51/99).</div>
+                    <strong>OCR Serial &amp; Name</strong>
+                    <div class="muted-note">Splits look-alike reprints (e.g. BW38 vs 51/99).</div>
                   </div>
                   <input type="checkbox" id="settingsUseOcrCheck" checked />
                 </label>
               </div>
 
               <div class="card-actions">
-                <button class="btn btn-primary" id="preloadModelBtn" type="button">Preload Full Vision Model</button>
+                <button class="btn btn-primary" id="preloadModelBtn" type="button">Preload DINOv3 Model</button>
                 <span class="muted-note" id="preloadStatusText"></span>
               </div>
             </div>
@@ -358,13 +358,13 @@
             <div class="panel-card settings-card span-2" id="benchmarksCard">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">Recognition Benchmarks</h2>
-                  <p class="card-sub">Strictly separated <strong>Real-World Wild Photos</strong> vs <strong>Synthetic Stress Suite</strong> from <code>data/benchmark-summary.json</code>.</p>
+                  <h2 class="card-title">Benchmarks</h2>
+                  <p class="card-sub">Real-world wild photos vs synthetic stress.</p>
                 </div>
                 <button class="btn btn-ghost btn-sm" id="reloadBenchmarksBtn" type="button">Reload</button>
               </div>
               <div id="benchmarksContent" class="benchmarks-content">
-                <div class="empty-inline">Loading benchmark metrics…</div>
+                <div class="empty-inline">Loading benchmarks…</div>
               </div>
             </div>
 
@@ -373,7 +373,7 @@
               <div class="card-head">
                 <div>
                   <h2 class="card-title">Condition Multipliers</h2>
-                  <p class="card-sub">Customize ungraded value multipliers applied to the active market basis.</p>
+                  <p class="card-sub">Ungraded % of active market basis.</p>
                 </div>
                 <button class="btn btn-ghost btn-sm" id="resetMultipliersBtn" type="button">Reset</button>
               </div>
@@ -384,8 +384,8 @@
             <div class="panel-card settings-card">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">Advance-Rate &amp; Haircut Presets</h2>
-                  <p class="card-sub">Configure cash, store credit, net online fees, and tiered wholesale payouts.</p>
+                  <h2 class="card-title">Payout Presets</h2>
+                  <p class="card-sub">Cash, credit, online net, and wholesale tiers.</p>
                 </div>
                 <button class="btn btn-ghost btn-sm" id="resetPresetsBtn" type="button">Reset</button>
               </div>
@@ -396,33 +396,33 @@
             <div class="panel-card settings-card">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">Pricing Sources &amp; Optional JustTCG</h2>
-                  <p class="card-sub">Live TCGdex + Cardmarket FX + offline TCGCSV fallback are $0 with zero keys required.</p>
+                  <h2 class="card-title">Pricing &amp; Optional Keys</h2>
+                  <p class="card-sub">TCGdex (USD), Cardmarket (EUR→USD), and offline TCGCSV fallback. Free, no key needed.</p>
                 </div>
               </div>
 
               <div class="control-block">
-                <span class="control-label">Active Valuation Platforms</span>
+                <span class="control-label">Price Sources</span>
                 <div class="checkbox-list" id="settingsPlatformCheckboxes"></div>
               </div>
 
               <div class="control-block divider-top">
-                <label class="control-label" for="justTcgKeyInput">Optional JustTCG Free API Key (localStorage only)</label>
-                <p class="muted-note">Stored strictly on this device, never exported in backups. Adds live condition-specific prices when set.</p>
+                <label class="control-label" for="justTcgKeyInput">JustTCG API Key (local only)</label>
+                <p class="muted-note">Optional. Adds condition-specific prices; never exported.</p>
                 <div class="inline-input-row">
-                  <input type="password" id="justTcgKeyInput" class="text-input" placeholder="Paste JustTCG API key (optional)" autocomplete="off" />
-                  <button class="btn btn-ghost btn-sm" id="toggleJustTcgVisBtn" type="button">Show</button>
+                  <input type="password" id="justTcgKeyInput" class="text-input" placeholder="JustTCG API key" autocomplete="off" />
+                  <button class="btn btn-ghost btn-sm" id="toggleJustTcgVisBtn" type="button" aria-pressed="false">Show</button>
                   <button class="btn btn-secondary btn-sm" id="saveJustTcgKeyBtn" type="button">Save</button>
                   <button class="btn btn-ghost btn-sm" id="clearJustTcgKeyBtn" type="button">Clear</button>
                 </div>
               </div>
 
               <div class="control-block divider-top">
-                <label class="control-label" for="geminiKeyInput">Optional Free Google AI Studio (Gemini) API Key (localStorage only)</label>
-                <p class="muted-note">Stored strictly on this device, never exported in backups. Enables 1-tap Gemini 2.5 Flash Vision rescue on blurry or tough cards.</p>
+                <label class="control-label" for="geminiKeyInput">Gemini API Key (local only)</label>
+                <p class="muted-note">Optional. Uses Gemini 2.5 Flash on blurry shots.</p>
                 <div class="inline-input-row">
-                  <input type="password" id="geminiKeyInput" class="text-input" placeholder="Paste free Gemini API key (optional)" autocomplete="off" />
-                  <button class="btn btn-ghost btn-sm" id="toggleGeminiVisBtn" type="button">Show</button>
+                  <input type="password" id="geminiKeyInput" class="text-input" placeholder="Gemini API key" autocomplete="off" />
+                  <button class="btn btn-ghost btn-sm" id="toggleGeminiVisBtn" type="button" aria-pressed="false">Show</button>
                   <button class="btn btn-secondary btn-sm" id="saveGeminiKeyBtn" type="button">Save</button>
                   <button class="btn btn-ghost btn-sm" id="clearGeminiKeyBtn" type="button">Clear</button>
                 </div>
@@ -433,14 +433,14 @@
             <div class="panel-card settings-card">
               <div class="card-head">
                 <div>
-                  <h2 class="card-title">Data &amp; Cache Management</h2>
-                  <p class="card-sub">All portfolio items, 24h price cache, and history snapshots live locally in IndexedDB.</p>
+                  <h2 class="card-title">Storage &amp; Cache</h2>
+                  <p class="card-sub">Portfolio, 24h price cache, and history stay on this device.</p>
                 </div>
               </div>
               <div class="maintenance-actions">
-                <button class="btn btn-secondary" id="clearPriceCacheBtn" type="button">Clear 24h Price Cache</button>
-                <button class="btn btn-secondary" id="clearSnapshotsBtn" type="button">Clear Value History</button>
-                <button class="btn btn-danger" id="resetAllDataBtn" type="button">Reset All Local Data</button>
+                <button class="btn btn-secondary" id="clearPriceCacheBtn" type="button">Clear Price Cache</button>
+                <button class="btn btn-secondary" id="clearSnapshotsBtn" type="button">Clear History</button>
+                <button class="btn btn-danger" id="resetAllDataBtn" type="button">Reset All Data</button>
               </div>
             </div>
           </div>
@@ -477,19 +477,19 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <div>
-          <h3 id="searchModalTitle" class="modal-title">Search Pokémon Card Catalog</h3>
-          <p class="modal-sub" id="searchModalSub">Search by name, card number (e.g. BW38, 51/99, 199), or set.</p>
+          <h3 id="searchModalTitle" class="modal-title">Search Catalog</h3>
+          <p class="modal-sub" id="searchModalSub">Name, serial (BW38, 51/99), or TCGdex ID.</p>
         </div>
         <button class="icon-btn" id="closeSearchModalBtn" type="button" aria-label="Close search modal">✕</button>
       </div>
       <div class="modal-body">
         <div class="search-modal-bar">
-          <input type="search" id="catalogSearchInput" class="text-input" placeholder="e.g. Zekrom BW38, Charizard 199, bw4-51…" autocomplete="off" />
-          <button class="btn btn-secondary btn-sm" id="directIdLookupBtn" type="button" title="Fetch directly from TCGdex by exact card ID (e.g. bwp-BW38)">
+          <input type="search" id="catalogSearchInput" class="text-input" placeholder="Zekrom BW38, Charizard 199, bw4-51…" autocomplete="off" aria-label="Search card catalog by name, serial, or TCGdex ID" />
+          <button class="btn btn-secondary btn-sm" id="directIdLookupBtn" type="button" title="Fetch TCGdex ID (e.g. bwp-BW38)">
             Lookup ID
           </button>
         </div>
-        <div id="catalogSearchMeta" class="search-modal-meta">Type at least 2 characters to search the offline catalog.</div>
+        <div id="catalogSearchMeta" class="search-modal-meta" role="status" aria-live="polite">Type 2+ characters to search 21,453 cards.</div>
         <div id="catalogSearchResults" class="search-results-list"></div>
       </div>
     </div>
@@ -498,7 +498,7 @@
   <!-- Toast Stack -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script type="module" src="js/bubble-ui.js?v=11"></script>
-  <script type="module" src="js/app.js?v=11"></script>
+  <script type="module" src="js/app.js?v=12"></script>
+  <script type="module" src="js/bubble-ui.js?v=12"></script>
 </body>
 </html>
