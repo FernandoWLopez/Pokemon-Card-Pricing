@@ -5,13 +5,16 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v16';
+const CACHE_NAME = 'pokevault-static-v17';
 const MODEL_CACHE_NAME = 'pokevault-models-v1';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './assets/icon.svg',
+  './assets/apple-touch-icon.png',
+  './assets/icon-192.png',
+  './assets/icon-512.png',
   './assets/fonts/fredoka.woff2',
   './assets/scene-wide.webp',
   './assets/scene-tall.webp',
