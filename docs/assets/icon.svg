@@ -1,30 +1,84 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="PokéVault">
-<defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1128"/><stop offset=".52" stop-color="#162354"/><stop offset="1" stop-color="#1f3370"/></linearGradient>
-<radialGradient id="glow" cx=".5" cy=".46" r=".46"><stop offset="0" stop-color="#3b6ef5" stop-opacity=".42"/><stop offset="1" stop-color="#162354" stop-opacity="0"/></radialGradient>
-<linearGradient id="br" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset=".55" stop-color="#f59e0b"/><stop offset="1" stop-color="#34d399"/></linearGradient>
-<linearGradient id="red" x1=".25" y1="0" x2=".75" y2="1"><stop offset="0" stop-color="#ff5e5e"/><stop offset=".45" stop-color="#e11d2f"/><stop offset="1" stop-color="#9f1239"/></linearGradient>
-<linearGradient id="wht" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".68" stop-color="#e7eef7"/><stop offset="1" stop-color="#c3d0e3"/></linearGradient>
-<clipPath id="tile"><rect width="128" height="128" rx="28"/></clipPath>
-<clipPath id="ball"><circle cx="64" cy="64" r="25.5"/></clipPath>
-</defs>
-<g clip-path="url(#tile)">
-<rect width="128" height="128" fill="url(#bg)"/>
-<rect width="128" height="128" fill="url(#glow)"/>
-<rect x="29" y="16" width="70" height="96" rx="8" fill="#091026" fill-opacity=".35" stroke="#93c5fd" stroke-opacity=".22" stroke-width="1.5"/>
-<path d="M27 36V22a8 8 0 0 1 8-8h14M79 14h14a8 8 0 0 1 8 8v14M101 92v14a8 8 0 0 1-8 8H79M49 114H35a8 8 0 0 1-8-8V92" fill="none" stroke="url(#br)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="64" cy="66.5" r="27" fill="#040817" fill-opacity=".5"/>
-<g clip-path="url(#ball)">
-<rect x="37" y="37" width="54" height="27.5" fill="url(#red)"/>
-<rect x="37" y="63.5" width="54" height="27.5" fill="url(#wht)"/>
-<path d="M44 57a21 21 0 0 1 17-16" fill="none" stroke="#fff" stroke-opacity=".52" stroke-width="3.6" stroke-linecap="round"/>
-<circle cx="48" cy="49" r="2.2" fill="#fff" fill-opacity=".7"/>
-<rect x="37" y="60.5" width="54" height="7" fill="#0b1128"/>
-</g>
-<circle cx="64" cy="64" r="26" fill="none" stroke="#0b1128" stroke-width="4.5"/>
-<circle cx="64" cy="64" r="9.2" fill="#0b1128"/>
-<circle cx="64" cy="64" r="5.6" fill="#f8fafc"/>
-<circle cx="64" cy="64" r="3" fill="#dbe4f0" stroke="#94a3b8" stroke-width=".9"/>
-<circle cx="62.7" cy="62.6" r="1" fill="#fff"/>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="72%">
+      <stop offset="0" stop-color="#1c2747"/>
+      <stop offset="0.62" stop-color="#10172d"/>
+      <stop offset="1" stop-color="#070b18"/>
+    </radialGradient>
+    <radialGradient id="warmGlow" cx="50%" cy="100%" r="48%">
+      <stop offset="0" stop-color="#c97d42" stop-opacity="0.46"/>
+      <stop offset="0.55" stop-color="#5d3f3d" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#0b1021" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="redDome" cx="34%" cy="28%" r="72%">
+      <stop offset="0" stop-color="#ff5a52"/>
+      <stop offset="0.38" stop-color="#e52d30"/>
+      <stop offset="0.82" stop-color="#b41724"/>
+      <stop offset="1" stop-color="#7c0e18"/>
+    </radialGradient>
+    <radialGradient id="pearlDome" cx="46%" cy="32%" r="76%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.58" stop-color="#e1e8f2"/>
+      <stop offset="0.88" stop-color="#b8c6d8"/>
+      <stop offset="1" stop-color="#d2b69e"/>
+    </radialGradient>
+    <linearGradient id="metalRing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8fafc"/>
+      <stop offset="0.48" stop-color="#cbd5e1"/>
+      <stop offset="1" stop-color="#64748b"/>
+    </linearGradient>
+    <radialGradient id="lensGlass" cx="42%" cy="38%" r="58%">
+      <stop offset="0" stop-color="#3a6ea5"/>
+      <stop offset="0.45" stop-color="#14294a"/>
+      <stop offset="0.82" stop-color="#080f1f"/>
+      <stop offset="1" stop-color="#020409"/>
+    </radialGradient>
+    <linearGradient id="goldHi" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3c8"/>
+      <stop offset="1" stop-color="#e6b850"/>
+    </linearGradient>
+    <linearGradient id="goldLo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c48e29"/>
+      <stop offset="1" stop-color="#8a5c14"/>
+    </linearGradient>
+    <clipPath id="orbClip">
+      <circle cx="64" cy="64" r="39"/>
+    </clipPath>
+  </defs>
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <rect width="128" height="128" fill="url(#warmGlow)"/>
+  <!-- Symmetrical faceted brushed-gold rangefinder reticle ticks -->
+  <g transform="translate(64 64)">
+    <g transform="rotate(0)">
+      <polygon points="43,0 45.2,-1.7 53,0" fill="url(#goldHi)"/>
+      <polygon points="43,0 53,0 45.2,1.7" fill="url(#goldLo)"/>
+    </g>
+    <g transform="rotate(90)">
+      <polygon points="43,0 45.2,-1.7 53,0" fill="url(#goldHi)"/>
+      <polygon points="43,0 53,0 45.2,1.7" fill="url(#goldLo)"/>
+    </g>
+    <g transform="rotate(180)">
+      <polygon points="43,0 45.2,-1.7 53,0" fill="url(#goldHi)"/>
+      <polygon points="43,0 53,0 45.2,1.7" fill="url(#goldLo)"/>
+    </g>
+    <g transform="rotate(270)">
+      <polygon points="43,0 45.2,-1.7 53,0" fill="url(#goldHi)"/>
+      <polygon points="43,0 53,0 45.2,1.7" fill="url(#goldLo)"/>
+    </g>
+  </g>
+  <!-- Sculpted twilight glass orb -->
+  <g clip-path="url(#orbClip)">
+    <rect x="24" y="24" width="80" height="40" fill="url(#redDome)"/>
+    <rect x="24" y="64" width="80" height="40" fill="url(#pearlDome)"/>
+    <path d="M34 55C38 41 48 31 61 28" fill="none" stroke="#fff" stroke-opacity="0.46" stroke-width="5.5" stroke-linecap="round"/>
+    <rect x="24" y="60.5" width="80" height="7" fill="#0d1322"/>
+    <rect x="24" y="60.5" width="80" height="1" fill="#ffffff" fill-opacity="0.22"/>
+  </g>
+  <!-- Center recessed sapphire optical lens -->
+  <circle cx="64" cy="64" r="15.5" fill="#0d1322"/>
+  <circle cx="64" cy="64" r="11.5" fill="url(#metalRing)"/>
+  <circle cx="64" cy="64" r="8.2" fill="#0a0f1c"/>
+  <circle cx="64" cy="64" r="6.8" fill="url(#lensGlass)"/>
+  <circle cx="61.8" cy="61.8" r="1.8" fill="#bfe4ff" fill-opacity="0.88"/>
+  <circle cx="65.9" cy="65.6" r="0.9" fill="#ffffff" fill-opacity="0.72"/>
 </svg>

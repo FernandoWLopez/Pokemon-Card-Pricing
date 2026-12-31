@@ -4,7 +4,7 @@
  * Optional JustTCG and Gemini API keys are stored strictly in localStorage (never exported).
  */
 
-import { DEFAULT_SETTINGS } from './portfolio.js?v=13';
+import { DEFAULT_SETTINGS } from './portfolio.js?v=15';
 
 const DB_NAME = 'poke_scanner_pwa_v1';
 const DB_VERSION = 1;
@@ -76,15 +76,94 @@ function sanitizeAddedAt(raw, fallbackIso) {
   return fallbackIso;
 }
 
+const STORAGE_FINISH_ALIASES = {
+  normal: 'normal',
+  nonholo: 'normal',
+  'non-holo': 'normal',
+  standard: 'normal',
+  regular: 'normal',
+  holo: 'holofoil',
+  holofoil: 'holofoil',
+  foil: 'holofoil',
+  'full-art': 'holofoil',
+  fullart: 'holofoil',
+  reverse: 'reverse-holofoil',
+  'reverse-holo': 'reverse-holofoil',
+  reverseholo: 'reverse-holofoil',
+  'reverse-holofoil': 'reverse-holofoil',
+  reverseholofoil: 'reverse-holofoil',
+  pokeball: 'pokeball-holofoil',
+  'pokeball-holo': 'pokeball-holofoil',
+  pokeballholo: 'pokeball-holofoil',
+  'pokeball-holofoil': 'pokeball-holofoil',
+  pokeballholofoil: 'pokeball-holofoil',
+  'poke-ball': 'pokeball-holofoil',
+  'poke-ball-holo': 'pokeball-holofoil',
+  'poke-ball-holofoil': 'pokeball-holofoil',
+  masterball: 'masterball-holofoil',
+  'masterball-holo': 'masterball-holofoil',
+  masterballholo: 'masterball-holofoil',
+  'masterball-holofoil': 'masterball-holofoil',
+  masterballholofoil: 'masterball-holofoil',
+  'master-ball': 'masterball-holofoil',
+  'master-ball-holo': 'masterball-holofoil',
+  'master-ball-holofoil': 'masterball-holofoil',
+  cosmos: 'cosmos-holofoil',
+  'cosmos-holo': 'cosmos-holofoil',
+  cosmosholo: 'cosmos-holofoil',
+  'cosmos-holofoil': 'cosmos-holofoil',
+  cosmosholofoil: 'cosmos-holofoil',
+  shadowless: 'shadowless-holofoil',
+  'shadowless-holo': 'shadowless-holofoil',
+  'shadowless-holofoil': 'shadowless-holofoil',
+  shadowlessholofoil: 'shadowless-holofoil',
+  '1st-edition-shadowless': '1st-edition-shadowless-holofoil',
+  '1st-edition-shadowless-holo': '1st-edition-shadowless-holofoil',
+  '1st-edition-shadowless-holofoil': '1st-edition-shadowless-holofoil',
+  '1steditionshadowlessholofoil': '1st-edition-shadowless-holofoil',
+  '1stedition': '1st-edition',
+  '1st-edition': '1st-edition',
+  'first-edition': '1st-edition',
+  '1st-edition-holofoil': '1st-edition-holofoil',
+  '1st-edition-holo': '1st-edition-holofoil',
+  '1steditionholofoil': '1st-edition-holofoil',
+  'first-edition-holofoil': '1st-edition-holofoil',
+  unlimited: 'unlimited',
+  'unlimited-holofoil': 'unlimited-holofoil',
+  'unlimited-holo': 'unlimited-holofoil',
+  unlimitedholofoil: 'unlimited-holofoil',
+};
+
+function canonicalizeStorageFinish(raw) {
+  const s = String(raw || '')
+    .trim()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-');
+  if (!s) return '';
+  return STORAGE_FINISH_ALIASES[s] || STORAGE_FINISH_ALIASES[s.replace(/-/g, '')] || s;
+}
+
+function sanitizeFinishMask(raw) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? (Math.trunc(n) & 0xff) : 0;
+}
+
 function normalizePortfolioRecord(item, now) {
   const finish =
     typeof item?.finish === 'string' && item.finish.trim().length > 0
-      ? item.finish.trim()
+      ? canonicalizeStorageFinish(item.finish) || 'holofoil'
       : 'holofoil';
   const rawFinishes = Array.isArray(item?.availableFinishes)
-    ? item.availableFinishes
-        .filter((f) => typeof f === 'string' && f.trim().length > 0)
-        .map((f) => f.trim())
+    ? Array.from(
+        new Set(
+          item.availableFinishes
+            .filter((f) => typeof f === 'string' && f.trim().length > 0)
+            .map((f) => canonicalizeStorageFinish(f))
+            .filter(Boolean)
+        )
+      )
     : [];
   const availableFinishes = rawFinishes.length > 0 ? rawFinishes : [finish];
   const uid =
@@ -115,6 +194,7 @@ function normalizePortfolioRecord(item, now) {
     imageBase: item?.imageBase == null ? '' : String(item.imageBase),
     finish,
     availableFinishes,
+    finishMask: sanitizeFinishMask(item?.finishMask),
     condition,
     qty: sanitizeQty(item?.qty),
     notes: item?.notes == null ? '' : String(item.notes),
@@ -134,6 +214,7 @@ function buildMergedPortfolioRecord(match, normalized, rawItem, now) {
     qty: Math.max(1, base.qty + normalized.qty),
     pricing: normalized.pricing || base.pricing,
     availableFinishes: hasExplicitFinishes ? normalized.availableFinishes : base.availableFinishes,
+    finishMask: normalized.finishMask || base.finishMask || 0,
     updatedAt: now,
   };
 }

@@ -311,6 +311,10 @@ export function computeSuggestedFinish(marks, finishMask = 0) {
   if ((mask & FINISH_NORMAL) && !(mask & FINISH_HOLOFOIL)) {
     return 'normal';
   }
+  if ((mask & FINISH_REVERSE_HOLOFOIL) && !(mask & (FINISH_NORMAL | FINISH_HOLOFOIL | FINISH_FULL_ART_OR_ULTRA))) {
+    return 'reverseHolofoil';
+  }
+  if (mask & FINISH_FULL_ART_OR_ULTRA) return 'holofoil';
   if (mask & FINISH_HOLOFOIL) return 'holofoil';
   if (mask & FINISH_NORMAL) return 'normal';
   return 'holofoil';
@@ -3212,6 +3216,7 @@ export function searchCatalog(query, limit = 20, includePocket = false) {
         setName: row[4],
         setOfficial: row[5],
         imageBase: row[6],
+        finishMask: state.finishes ? state.finishes[picked[j]] : 0,
       });
     }
   }

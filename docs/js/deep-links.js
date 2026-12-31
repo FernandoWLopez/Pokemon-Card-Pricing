@@ -26,21 +26,88 @@ const CARDMARKET_SEARCH_PREFIX =
 const QUERY_PREFIX_POKEMON = 'Pokemon';
 const ENCODED_POKEMON_SPACE = 'Pokemon%20';
 
-const EBAY_FINISH_HINTS = Object.freeze(
+const COMBINING_MARKS_RE = /[\u0300-\u036f]/g;
+const NON_ALNUM_RE = /[^a-z0-9]/g;
+
+const SPECIAL_FINISH_HINTS = Object.freeze(
   Object.assign(Object.create(null), {
+    'masterball-holofoil': 'Master Ball',
+    'pokeball-holofoil': 'Poké Ball',
+    'cosmos-holofoil': 'Cosmos Holo',
+    'reverse-holofoil': 'Reverse Holo',
+    'shadowless-holofoil': 'Shadowless',
+    '1st-edition-shadowless-holofoil': '1st Edition Shadowless',
     '1st-edition-holofoil': '1st Edition',
     '1st-edition': '1st Edition',
-    'reverse-holofoil': 'Reverse Holo',
   })
 );
 
-const EBAY_ENCODED_FINISH_SUFFIXES = Object.freeze(
+const SPECIAL_FINISH_COMPACT_ALIASES = Object.freeze(
   Object.assign(Object.create(null), {
-    '1st-edition-holofoil': '%201st%20Edition',
-    '1st-edition': '%201st%20Edition',
-    'reverse-holofoil': '%20Reverse%20Holo',
+    masterball: 'masterball-holofoil',
+    masterballholo: 'masterball-holofoil',
+    masterballholofoil: 'masterball-holofoil',
+    masterballpattern: 'masterball-holofoil',
+    masterballreverse: 'masterball-holofoil',
+    masterballreverseholo: 'masterball-holofoil',
+    masterballreverseholofoil: 'masterball-holofoil',
+    pokeball: 'pokeball-holofoil',
+    pokeballholo: 'pokeball-holofoil',
+    pokeballholofoil: 'pokeball-holofoil',
+    pokeballpattern: 'pokeball-holofoil',
+    pokeballreverse: 'pokeball-holofoil',
+    pokeballreverseholo: 'pokeball-holofoil',
+    pokeballreverseholofoil: 'pokeball-holofoil',
+    cosmos: 'cosmos-holofoil',
+    cosmosholo: 'cosmos-holofoil',
+    cosmosholofoil: 'cosmos-holofoil',
+    reverse: 'reverse-holofoil',
+    reverseholo: 'reverse-holofoil',
+    reverseholofoil: 'reverse-holofoil',
+    shadowless: 'shadowless-holofoil',
+    shadowlessholo: 'shadowless-holofoil',
+    shadowlessholofoil: 'shadowless-holofoil',
+    '1steditionshadowless': '1st-edition-shadowless-holofoil',
+    '1steditionshadowlessholo': '1st-edition-shadowless-holofoil',
+    '1steditionshadowlessholofoil': '1st-edition-shadowless-holofoil',
+    firsteditionshadowless: '1st-edition-shadowless-holofoil',
+    firsteditionshadowlessholo: '1st-edition-shadowless-holofoil',
+    firsteditionshadowlessholofoil: '1st-edition-shadowless-holofoil',
+    '1stedshadowless': '1st-edition-shadowless-holofoil',
+    '1steditionholofoil': '1st-edition-holofoil',
+    firsteditionholofoil: '1st-edition-holofoil',
+    '1stedholo': '1st-edition-holofoil',
+    '1stedition': '1st-edition',
+    firstedition: '1st-edition',
   })
 );
+
+const ENCODED_FINISH_SUFFIXES = Object.freeze(
+  Object.assign(Object.create(null), {
+    'masterball-holofoil': '%20Master%20Ball',
+    'pokeball-holofoil': '%20Pok%C3%A9%20Ball',
+    'cosmos-holofoil': '%20Cosmos%20Holo',
+    'reverse-holofoil': '%20Reverse%20Holo',
+    'shadowless-holofoil': '%20Shadowless',
+    '1st-edition-shadowless-holofoil': '%201st%20Edition%20Shadowless',
+    '1st-edition-holofoil': '%201st%20Edition',
+    '1st-edition': '%201st%20Edition',
+  })
+);
+
+function resolveCanonicalSpecialFinish(finish) {
+  if (typeof finish !== 'string') return '';
+  const trimmed = finish.trim();
+  if (!trimmed) return '';
+  if (SPECIAL_FINISH_HINTS[trimmed]) return trimmed;
+  const lower = trimmed.toLowerCase();
+  if (SPECIAL_FINISH_HINTS[lower]) return lower;
+  const compact = lower
+    .normalize('NFKD')
+    .replace(COMBINING_MARKS_RE, '')
+    .replace(NON_ALNUM_RE, '');
+  return SPECIAL_FINISH_COMPACT_ALIASES[compact] || '';
+}
 
 const EMPTY_OBJECT = Object.freeze({});
 const hasOwn = Object.prototype.hasOwnProperty;
@@ -114,16 +181,20 @@ export function buildTcgplayerUrl({ productId, name, localId, setName } = EMPTY_
 }
 
 export function buildEbaySoldUrl({ name, localId, setName, finish } = EMPTY_OBJECT) {
-  const finishHint = typeof finish === 'string' ? EBAY_FINISH_HINTS[finish] || '' : '';
+  const canonicalSpecial = resolveCanonicalSpecialFinish(finish);
+  const finishHint = canonicalSpecial ? SPECIAL_FINISH_HINTS[canonicalSpecial] || '' : '';
   const body = joinParts(joinParts(cleanPart(name), cleanPart(localId)), cleanPart(setName));
   const withPrefix = body ? `${QUERY_PREFIX_POKEMON} ${body}` : QUERY_PREFIX_POKEMON;
   const q = finishHint ? `${withPrefix} ${finishHint}` : withPrefix;
   return `${EBAY_SOLD_PREFIX}${encodeQueryParam(q)}${EBAY_SOLD_SUFFIX}`;
 }
 
-export function buildPriceChartingUrl({ name, localId, setName } = EMPTY_OBJECT) {
+export function buildPriceChartingUrl({ name, localId, setName, finish } = EMPTY_OBJECT) {
+  const canonicalSpecial = resolveCanonicalSpecialFinish(finish);
+  const finishHint = canonicalSpecial ? SPECIAL_FINISH_HINTS[canonicalSpecial] || '' : '';
   const body = joinParts(joinParts(cleanPart(name), cleanPart(localId)), cleanPart(setName));
-  const q = body ? `${QUERY_PREFIX_POKEMON} ${body}` : QUERY_PREFIX_POKEMON;
+  const withPrefix = body ? `${QUERY_PREFIX_POKEMON} ${body}` : QUERY_PREFIX_POKEMON;
+  const q = finishHint ? `${withPrefix} ${finishHint}` : withPrefix;
   return `${PRICECHARTING_SEARCH_PREFIX}${encodeQueryParam(q)}${PRICECHARTING_SEARCH_SUFFIX}`;
 }
 
@@ -134,19 +205,33 @@ export function buildCardmarketUrl({ name, localId } = EMPTY_OBJECT) {
 
 export function buildDeepLinks(card = EMPTY_OBJECT, pricingBundle = null, finish = null) {
   const safeCard = card || EMPTY_OBJECT;
-  const finishData =
-    finish && pricingBundle?.byFinish && hasOwn.call(pricingBundle.byFinish, finish)
-      ? pricingBundle.byFinish[finish]
-      : null;
-  const rawProductId = finishData?.tcgplayerProductId || pricingBundle?.tcgplayerProductId || null;
-  const numericProductId = parseValidProductId(rawProductId);
+  const resolvedFinish = finish || safeCard.finish || '';
+  const canonicalSpecial = resolveCanonicalSpecialFinish(resolvedFinish);
+  const byFinish = pricingBundle?.byFinish;
+  let finishData = null;
+  if (byFinish && typeof byFinish === 'object') {
+    if (resolvedFinish && hasOwn.call(byFinish, resolvedFinish)) {
+      finishData = byFinish[resolvedFinish];
+    } else if (canonicalSpecial && hasOwn.call(byFinish, canonicalSpecial)) {
+      finishData = byFinish[canonicalSpecial];
+    }
+  }
+  const isSpecialVariant =
+    canonicalSpecial === 'pokeball-holofoil' ||
+    canonicalSpecial === 'masterball-holofoil' ||
+    canonicalSpecial === 'cosmos-holofoil' ||
+    canonicalSpecial === 'shadowless-holofoil' ||
+    canonicalSpecial === '1st-edition-shadowless-holofoil';
+  const numericProductId =
+    parseValidProductId(finishData?.tcgplayerProductId) ||
+    (isSpecialVariant ? 0 : parseValidProductId(pricingBundle?.tcgplayerProductId));
 
   const name = toFieldString(safeCard.name);
   const localId = toFieldString(safeCard.localId);
   const setName = toFieldString(safeCard.setName);
-  const resolvedFinish = finish || safeCard.finish || '';
-  const encodedFinishSuffix =
-    typeof resolvedFinish === 'string' ? EBAY_ENCODED_FINISH_SUFFIXES[resolvedFinish] || '' : '';
+  const encodedFinishSuffix = canonicalSpecial
+    ? ENCODED_FINISH_SUFFIXES[canonicalSpecial] || ''
+    : '';
 
   const cacheKey = `${numericProductId}|${name.length}:${name}|${localId.length}:${localId}|${setName.length}:${setName}|${encodedFinishSuffix}`;
   if (cacheKey === lastCacheKey && lastCacheValue !== null) {
@@ -174,20 +259,20 @@ export function buildDeepLinks(card = EMPTY_OBJECT, pricingBundle = null, finish
       ? `${encodedCardmarket}%20${encodedSetName}`
       : encodedSetName
     : encodedCardmarket;
-  const encodedPc = encodedTcg
+  const encodedBase = encodedTcg
     ? `${ENCODED_POKEMON_SPACE}${encodedTcg}`
     : QUERY_PREFIX_POKEMON;
-  const encodedEbay = encodedFinishSuffix
-    ? `${encodedPc}${encodedFinishSuffix}`
-    : encodedPc;
+  const encodedWithFinish = encodedFinishSuffix
+    ? `${encodedBase}${encodedFinishSuffix}`
+    : encodedBase;
 
   const result = Object.freeze({
     tcgplayer:
       numericProductId > 0
         ? `${TCGPLAYER_PRODUCT_PREFIX}${numericProductId}`
         : `${TCGPLAYER_SEARCH_PREFIX}${encodedTcg}${TCGPLAYER_SEARCH_SUFFIX}`,
-    ebaySold: `${EBAY_SOLD_PREFIX}${encodedEbay}${EBAY_SOLD_SUFFIX}`,
-    priceCharting: `${PRICECHARTING_SEARCH_PREFIX}${encodedPc}${PRICECHARTING_SEARCH_SUFFIX}`,
+    ebaySold: `${EBAY_SOLD_PREFIX}${encodedWithFinish}${EBAY_SOLD_SUFFIX}`,
+    priceCharting: `${PRICECHARTING_SEARCH_PREFIX}${encodedWithFinish}${PRICECHARTING_SEARCH_SUFFIX}`,
     cardmarket: `${CARDMARKET_SEARCH_PREFIX}${encodedCardmarket}`,
   });
 

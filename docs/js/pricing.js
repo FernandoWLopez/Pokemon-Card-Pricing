@@ -20,8 +20,8 @@ import {
   getCachedPricesBatch,
   setCachedPricesBatch,
   getJustTcgApiKey,
-} from './storage.js?v=13';
-import { formatUsd, formatEur, DEFAULT_SETTINGS } from './portfolio.js?v=13';
+} from './storage.js?v=15';
+import { formatUsd, formatEur, DEFAULT_SETTINGS } from './portfolio.js?v=15';
 
 const TCGDEX_CARD_URL = 'https://api.tcgdex.net/v2/en/cards/';
 const FX_URL = 'https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD';
@@ -34,7 +34,7 @@ const FETCH_TIMEOUT_MS = 8000;
 const FALLBACK_FETCH_TIMEOUT_MS = 15000;
 const FALLBACK_EUR_USD = 1.08;
 
-export const PRICING_BUNDLE_VERSION = 2;
+export const PRICING_BUNDLE_VERSION = 3;
 
 // V5/V6 card-finishes.bin.gz bitmask layout (aligned 1:1 with build_finish_bitmask.py & scanner-engine.js)
 const BIT_NORMAL = 1 << 0;
@@ -46,21 +46,32 @@ export const FINISH_LABELS = {
   normal: 'Normal',
   holofoil: 'Holofoil',
   'reverse-holofoil': 'Reverse Holo',
+  'pokeball-holofoil': 'Poké Ball Holo',
+  'masterball-holofoil': 'Master Ball Holo',
+  'cosmos-holofoil': 'Cosmos Holo',
+  'shadowless-holofoil': 'Shadowless Holo',
   '1st-edition-holofoil': '1st Ed. Holo',
+  '1st-edition-shadowless-holofoil': '1st Ed. Shadowless',
   '1st-edition': '1st Edition',
   'unlimited-holofoil': 'Unlimited Holo',
   unlimited: 'Unlimited',
 };
 
-// Standard/Unlimited prints always precede 1st Edition so unscanned or non-stamped cards
-// never default to rare 1st-Edition prices while keeping 1st Edition 1 click away.
+// Standard/Unlimited prints always precede special/1st-Edition prints so unscanned or
+// non-stamped cards never default to rare chase/1st-Edition prices while keeping every
+// real variant 1 click away.
 export const FINISH_PRIORITY = [
   'holofoil',
   'unlimited-holofoil',
   'normal',
   'unlimited',
   'reverse-holofoil',
+  'pokeball-holofoil',
+  'masterball-holofoil',
+  'cosmos-holofoil',
+  'shadowless-holofoil',
   '1st-edition-holofoil',
+  '1st-edition-shadowless-holofoil',
   '1st-edition',
 ];
 
@@ -102,6 +113,35 @@ const FINISH_KEY_ALIASES = {
   reverse: 'reverse-holofoil',
   revholo: 'reverse-holofoil',
   rev: 'reverse-holofoil',
+  pokeball: 'pokeball-holofoil',
+  pokeballholo: 'pokeball-holofoil',
+  pokeballholofoil: 'pokeball-holofoil',
+  pokeballpattern: 'pokeball-holofoil',
+  pokeballreverse: 'pokeball-holofoil',
+  pokeballreverseholo: 'pokeball-holofoil',
+  pokeballreverseholofoil: 'pokeball-holofoil',
+  masterball: 'masterball-holofoil',
+  masterballholo: 'masterball-holofoil',
+  masterballholofoil: 'masterball-holofoil',
+  masterballpattern: 'masterball-holofoil',
+  masterballreverse: 'masterball-holofoil',
+  masterballreverseholo: 'masterball-holofoil',
+  masterballreverseholofoil: 'masterball-holofoil',
+  cosmos: 'cosmos-holofoil',
+  cosmosholo: 'cosmos-holofoil',
+  cosmosholofoil: 'cosmos-holofoil',
+  shadowless: 'shadowless-holofoil',
+  shadowlessholo: 'shadowless-holofoil',
+  shadowlessholofoil: 'shadowless-holofoil',
+  '1steditionshadowless': '1st-edition-shadowless-holofoil',
+  '1steditionshadowlessholo': '1st-edition-shadowless-holofoil',
+  '1steditionshadowlessholofoil': '1st-edition-shadowless-holofoil',
+  firsteditionshadowless: '1st-edition-shadowless-holofoil',
+  firsteditionshadowlessholo: '1st-edition-shadowless-holofoil',
+  firsteditionshadowlessholofoil: '1st-edition-shadowless-holofoil',
+  '1stedshadowless': '1st-edition-shadowless-holofoil',
+  '1stedshadowlessholo': '1st-edition-shadowless-holofoil',
+  '1stedshadowlessholofoil': '1st-edition-shadowless-holofoil',
   '1steditionholofoil': '1st-edition-holofoil',
   firsteditionholofoil: '1st-edition-holofoil',
   '1stedholo': '1st-edition-holofoil',
@@ -527,8 +567,38 @@ export function normalizeFinishKey(rawKey) {
   if (KNOWN_FINISH_KEYS.has(lower)) return lower;
   const dashed = lower.replace(FINISH_SPACE_UNDERSCORE_RE, '-');
   if (KNOWN_FINISH_KEYS.has(dashed)) return dashed;
-  const compact = lower.replace(NON_ALNUM_RE, '');
+  const compact = lower
+    .normalize('NFKD')
+    .replace(COMBINING_MARKS_RE, '')
+    .replace(NON_ALNUM_RE, '');
   return FINISH_KEY_ALIASES[compact] || null;
+}
+
+export function deriveFinishesFromMask(finishMask) {
+  const mask = Number(finishMask) || 0;
+  if (mask <= 0) return ['holofoil'];
+
+  const hasNormal = (mask & BIT_NORMAL) !== 0;
+  const hasHolo = (mask & BIT_HOLOFOIL) !== 0;
+  const hasReverse = (mask & BIT_REVERSE_HOLOFOIL) !== 0;
+  const hasFirstEd = (mask & BIT_FIRST_EDITION) !== 0;
+
+  if (!hasNormal && !hasHolo && !hasReverse) {
+    return ['holofoil'];
+  }
+
+  const finishes = new Set();
+  if (hasHolo) finishes.add('holofoil');
+  if (hasNormal) finishes.add('normal');
+  if (hasReverse) finishes.add('reverse-holofoil');
+  if (hasFirstEd) {
+    if (hasHolo) finishes.add('1st-edition-holofoil');
+    if (hasNormal) finishes.add('1st-edition');
+  }
+
+  return Array.from(finishes).sort(
+    (a, b) => (FINISH_PRIORITY_RANK[a] ?? 99) - (FINISH_PRIORITY_RANK[b] ?? 99)
+  );
 }
 
 function isFirstEditionFinish(finish) {
@@ -537,6 +607,16 @@ function isFirstEditionFinish(finish) {
 
 function isUnlimitedEditionFinish(finish) {
   return finish === 'unlimited-holofoil' || finish === 'unlimited';
+}
+
+function isSpecialVariantFinish(finish) {
+  return (
+    finish === 'pokeball-holofoil' ||
+    finish === 'masterball-holofoil' ||
+    finish === 'cosmos-holofoil' ||
+    finish === 'shadowless-holofoil' ||
+    finish === '1st-edition-shadowless-holofoil'
+  );
 }
 
 export function analyzeTcgplayerOutliers(tcgData) {
@@ -637,6 +717,179 @@ function extractTcgplayerMap(rawTcgplayer) {
   return { map, topProductId };
 }
 
+function parsePositiveId(val) {
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function parseTcgPriceBucket(val, fallbackPid = null) {
+  if (!val || typeof val !== 'object') return null;
+  const market = toPosNum(val.marketPrice);
+  const low = toPosNum(val.lowPrice);
+  const mid = toPosNum(val.midPrice);
+  const high = toPosNum(val.highPrice);
+  const directLow = toPosNum(val.directLowPrice);
+  const pid = parsePositiveId(val.productId) ?? parsePositiveId(fallbackPid);
+  if (market == null && low == null && mid == null) return null;
+  return {
+    tcgplayerMarket: market,
+    tcgplayerLow: low,
+    tcgplayerMid: mid,
+    tcgplayerHigh: high,
+    tcgplayerDirectLow: directLow,
+    tcgplayerProductId: pid,
+  };
+}
+
+function hasCardmarketValues(cm) {
+  return (
+    cm != null &&
+    typeof cm === 'object' &&
+    (toPosNum(cm.trend) != null ||
+      toPosNum(cm.avg30) != null ||
+      toPosNum(cm.low) != null ||
+      toPosNum(cm['trend-holo']) != null ||
+      toPosNum(cm['avg30-holo']) != null ||
+      toPosNum(cm['low-holo']) != null)
+  );
+}
+
+function extractVariantTcgEntry(rawVariantTcg, specialFinish, thirdPartyPid = null) {
+  const fallbackPid = parsePositiveId(thirdPartyPid);
+  if (!rawVariantTcg || typeof rawVariantTcg !== 'object') {
+    return { tcgRec: null, productId: fallbackPid };
+  }
+
+  let discoveredPid = fallbackPid;
+  const preferredKeys = [
+    specialFinish,
+    'holofoil',
+    'reverse-holofoil',
+    'reverseHolofoil',
+    'normal',
+  ];
+
+  for (const key of preferredKeys) {
+    if (!key || !Object.prototype.hasOwnProperty.call(rawVariantTcg, key)) continue;
+    const bucket = rawVariantTcg[key];
+    if (!bucket || typeof bucket !== 'object') continue;
+    const bPid = parsePositiveId(bucket.productId);
+    if (bPid && !discoveredPid) discoveredPid = bPid;
+    const parsed = parseTcgPriceBucket(bucket, discoveredPid);
+    if (parsed) {
+      return { tcgRec: parsed, productId: parsed.tcgplayerProductId ?? discoveredPid };
+    }
+  }
+
+  for (const val of Object.values(rawVariantTcg)) {
+    if (!val || typeof val !== 'object') continue;
+    const bPid = parsePositiveId(val.productId);
+    if (bPid && !discoveredPid) discoveredPid = bPid;
+    const parsed = parseTcgPriceBucket(val, discoveredPid);
+    if (parsed) {
+      return { tcgRec: parsed, productId: parsed.tcgplayerProductId ?? discoveredPid };
+    }
+  }
+
+  return { tcgRec: null, productId: discoveredPid };
+}
+
+export function extractVariantsDetailedPricing(variantsDetailed) {
+  const allEntries = Array.isArray(variantsDetailed)
+    ? variantsDetailed.filter((v) => v && typeof v === 'object')
+    : [];
+  const curated = allEntries.filter((v) => v.variantId !== 'generated');
+  const standardCurated = curated.filter(
+    (v) => !v.size || String(v.size).trim().toLowerCase() === 'standard'
+  );
+  const activeEntries = standardCurated.length > 0 ? standardCurated : curated;
+  const hasCuratedVariantsDetailed = standardCurated.length > 0;
+
+  const variantTcgMap = {};
+  const variantCardmarketMap = {};
+  const variantProductIdMap = {};
+  const curatedSpecialFinishes = [];
+  const seenSpecial = new Set();
+
+  let vdHasPlainReverse = false;
+  let vdHasPlainHolo = false;
+  let vdHasPlainNormal = false;
+  let vdHasNonShadowlessFirstEd = false;
+
+  for (const v of activeEntries) {
+    const foil = typeof v.foil === 'string' ? v.foil.trim().toLowerCase() : '';
+    const subtype = typeof v.subtype === 'string' ? v.subtype.trim().toLowerCase() : '';
+    const type = typeof v.type === 'string' ? v.type.trim().toLowerCase() : '';
+    const hasFirstEdStamp =
+      Array.isArray(v.stamp) &&
+      v.stamp.some((s) => typeof s === 'string' && s.trim().toLowerCase() === '1st-edition');
+
+    if (type === 'reverse' && !foil) {
+      vdHasPlainReverse = true;
+    } else if (type === 'holo' && !foil && subtype !== 'shadowless') {
+      vdHasPlainHolo = true;
+    } else if (type === 'normal' && !foil && subtype !== 'shadowless') {
+      vdHasPlainNormal = true;
+    }
+    if (hasFirstEdStamp && subtype !== 'shadowless') {
+      vdHasNonShadowlessFirstEd = true;
+    }
+
+    let specialFinish = null;
+    if (foil === 'pokeball') {
+      specialFinish = 'pokeball-holofoil';
+    } else if (foil === 'masterball') {
+      specialFinish = 'masterball-holofoil';
+    } else if (foil === 'cosmos') {
+      specialFinish = 'cosmos-holofoil';
+    } else if (subtype === 'shadowless') {
+      const isHoloOrUnset = !type || type === 'holo';
+      if (hasFirstEdStamp) {
+        specialFinish = isHoloOrUnset ? '1st-edition-shadowless-holofoil' : '1st-edition';
+      } else if (isHoloOrUnset) {
+        specialFinish = 'shadowless-holofoil';
+      }
+    }
+
+    if (!specialFinish) continue;
+
+    if (!seenSpecial.has(specialFinish)) {
+      seenSpecial.add(specialFinish);
+      curatedSpecialFinishes.push(specialFinish);
+    }
+
+    const thirdPartyPid = parsePositiveId(v.thirdParty?.tcgplayer);
+    const { tcgRec, productId } = extractVariantTcgEntry(
+      v.pricing?.tcgplayer,
+      specialFinish,
+      thirdPartyPid
+    );
+    if (tcgRec && !variantTcgMap[specialFinish]) {
+      variantTcgMap[specialFinish] = tcgRec;
+    }
+    if (productId && !variantProductIdMap[specialFinish]) {
+      variantProductIdMap[specialFinish] = productId;
+    }
+
+    const rawCm = v.pricing?.cardmarket;
+    if (rawCm && typeof rawCm === 'object' && hasCardmarketValues(rawCm) && !variantCardmarketMap[specialFinish]) {
+      variantCardmarketMap[specialFinish] = rawCm;
+    }
+  }
+
+  return {
+    variantTcgMap,
+    variantCardmarketMap,
+    variantProductIdMap,
+    curatedSpecialFinishes,
+    hasCuratedVariantsDetailed,
+    vdHasPlainReverse,
+    vdHasPlainHolo,
+    vdHasPlainNormal,
+    vdHasNonShadowlessFirstEd,
+  };
+}
+
 function inspectVariantsDetailed(variantsDetailed) {
   const vd = Array.isArray(variantsDetailed)
     ? variantsDetailed.filter((v) => v && typeof v === 'object')
@@ -646,21 +899,72 @@ function inspectVariantsDetailed(variantsDetailed) {
   return { vdFirstEd, vdGeneratedOnly };
 }
 
-function deriveAvailableFinishes(variants, tcgMap, cardmarket, { variantsDetailed = null, finishMask = 0 } = {}) {
+function deriveAvailableFinishes(
+  variants,
+  tcgMap,
+  cardmarket,
+  {
+    variantsDetailed = null,
+    finishMask = 0,
+    curatedSpecialFinishes = null,
+    hasCuratedVariantsDetailed: hasCuratedArg = null,
+    vdHasPlainReverse: vdPlainRevArg = null,
+    vdHasPlainHolo: vdPlainHoloArg = null,
+    vdHasPlainNormal: vdPlainNormArg = null,
+    vdHasNonShadowlessFirstEd: vdNonShadFirstEdArg = null,
+  } = {}
+) {
   const finishes = new Set(Object.keys(tcgMap));
+  const hasLiveTcg = finishes.size > 0;
   const mask = Number(finishMask) || 0;
   const { vdFirstEd, vdGeneratedOnly } = inspectVariantsDetailed(variantsDetailed);
+
+  let hasCurated = hasCuratedArg;
+  let vdHasPlainReverse = vdPlainRevArg;
+  let vdHasPlainHolo = vdPlainHoloArg;
+  let vdHasPlainNormal = vdPlainNormArg;
+  let vdHasNonShadowlessFirstEd = vdNonShadFirstEdArg;
+  let specialFinishes = curatedSpecialFinishes;
+
+  if (
+    hasCurated == null ||
+    vdHasPlainReverse == null ||
+    vdHasPlainHolo == null ||
+    vdHasPlainNormal == null ||
+    vdHasNonShadowlessFirstEd == null ||
+    specialFinishes == null
+  ) {
+    const vdInfo = extractVariantsDetailedPricing(variantsDetailed);
+    if (hasCurated == null) hasCurated = vdInfo.hasCuratedVariantsDetailed;
+    if (vdHasPlainReverse == null) vdHasPlainReverse = vdInfo.vdHasPlainReverse;
+    if (vdHasPlainHolo == null) vdHasPlainHolo = vdInfo.vdHasPlainHolo;
+    if (vdHasPlainNormal == null) vdHasPlainNormal = vdInfo.vdHasPlainNormal;
+    if (vdHasNonShadowlessFirstEd == null) {
+      vdHasNonShadowlessFirstEd = vdInfo.vdHasNonShadowlessFirstEd;
+    }
+    if (specialFinishes == null) specialFinishes = vdInfo.curatedSpecialFinishes;
+  }
+
+  if (Array.isArray(specialFinishes)) {
+    for (const sf of specialFinishes) {
+      if (KNOWN_FINISH_KEYS.has(sf)) finishes.add(sf);
+    }
+  }
+
   const curatedVariants = variants && typeof variants === 'object' && !vdGeneratedOnly ? variants : null;
 
   const hasReverseCm =
     toPosNum(cardmarket?.['trend-holo']) != null || toPosNum(cardmarket?.['avg30-holo']) != null;
 
-  // Reverse Holo: add only when genuinely supported by curated TCGdex variants or V5 finish bitmask
-  const supportsReverse = Boolean(
-    curatedVariants?.reverse ||
-      (!curatedVariants && !vdGeneratedOnly && variants?.reverse) ||
-      (mask & BIT_REVERSE_HOLOFOIL)
-  );
+  // Reverse Holo: when curated variants_detailed exists, trust its explicit plain-reverse
+  // presence so noisy bitmasks never inject bogus reverse options onto EX/IR/SIR holos.
+  const supportsReverse = hasCurated
+    ? Boolean(vdHasPlainReverse)
+    : Boolean(
+        curatedVariants?.reverse ||
+          (!curatedVariants && !vdGeneratedOnly && variants?.reverse) ||
+          (mask & BIT_REVERSE_HOLOFOIL)
+      );
   if (
     supportsReverse &&
     (hasReverseCm || finishes.size === 0 || finishes.has('normal') || finishes.has('holofoil'))
@@ -669,26 +973,31 @@ function deriveAvailableFinishes(variants, tcgMap, cardmarket, { variantsDetaile
   }
 
   // 1st Edition <-> Unlimited clarity when TCGdex omits one edition
-  const hasFirstEd = Boolean(
-    variants?.firstEdition || vdFirstEd || (mask & BIT_FIRST_EDITION)
-  );
+  const hasFirstEd = hasCurated
+    ? Boolean(vdHasNonShadowlessFirstEd)
+    : Boolean(variants?.firstEdition || vdFirstEd || (mask & BIT_FIRST_EDITION));
+
   const isHoloCard = Boolean(
     finishes.has('holofoil') ||
       finishes.has('unlimited-holofoil') ||
       finishes.has('1st-edition-holofoil') ||
       curatedVariants?.holo ||
-      (mask & BIT_HOLOFOIL)
+      (!hasCurated && (mask & BIT_HOLOFOIL))
   );
   const isNormalCard = Boolean(
     finishes.has('normal') ||
       finishes.has('unlimited') ||
       finishes.has('1st-edition') ||
       curatedVariants?.normal ||
-      (mask & BIT_NORMAL)
+      (!hasCurated && (mask & BIT_NORMAL))
   );
 
   if (hasFirstEd) {
-    if (isHoloCard && !finishes.has('1st-edition-holofoil')) {
+    if (
+      isHoloCard &&
+      !finishes.has('1st-edition-holofoil') &&
+      !finishes.has('1st-edition-shadowless-holofoil')
+    ) {
       finishes.add('1st-edition-holofoil');
     }
     if (isNormalCard && !finishes.has('1st-edition')) {
@@ -703,13 +1012,20 @@ function deriveAvailableFinishes(variants, tcgMap, cardmarket, { variantsDetaile
     }
   }
 
-  // Only synthesize base normal/holofoil finishes when TCGplayer gave zero finish keys
+  // When curated variants_detailed exists with zero live TCGplayer entries, surface its plain base finishes
+  if (hasCurated && !hasLiveTcg) {
+    if (vdHasPlainHolo) finishes.add('holofoil');
+    if (vdHasPlainNormal) finishes.add('normal');
+    if (vdHasPlainReverse) finishes.add('reverse-holofoil');
+  }
+
+  // Only synthesize base normal/holofoil finishes when TCGplayer and curated variants gave zero finish keys
   // (prevents synthetic TCGdex placeholders like bwp-BW38 normal:true from polluting promo options)
   if (finishes.size === 0) {
     if (mask > 0) {
-      if (mask & BIT_HOLOFOIL) finishes.add('holofoil');
-      if (mask & BIT_NORMAL) finishes.add('normal');
-      if (mask & BIT_REVERSE_HOLOFOIL) finishes.add('reverse-holofoil');
+      for (const f of deriveFinishesFromMask(mask)) {
+        finishes.add(f);
+      }
     } else if (curatedVariants) {
       if (curatedVariants.holo) finishes.add('holofoil');
       if (curatedVariants.normal) finishes.add('normal');
@@ -739,6 +1055,8 @@ function findSiblingEditionRef(finish, allTcgMap) {
   let candidates = [];
   if (finish === '1st-edition-holofoil') {
     candidates = ['unlimited-holofoil', 'holofoil'];
+  } else if (finish === '1st-edition-shadowless-holofoil') {
+    candidates = ['shadowless-holofoil', 'unlimited-holofoil', 'holofoil'];
   } else if (finish === '1st-edition') {
     candidates = ['unlimited', 'normal'];
   } else if (finish === 'unlimited-holofoil') {
@@ -763,19 +1081,27 @@ function buildFinishRecord(
   eurToUsd,
   fallbackProductId,
   justTcgFinishMap,
-  allTcgMap = null
+  allTcgMap = null,
+  { variantCardmarket = null } = {}
 ) {
   const fx = sanitizeFxRate(eurToUsd);
   const isReverse = finish === 'reverse-holofoil';
   const isFirstEd = isFirstEditionFinish(finish);
+  const isSpecialBall = finish === 'pokeball-holofoil' || finish === 'masterball-holofoil';
+  const isSpecialVariant = isSpecialVariantFinish(finish);
+  const hasDedicatedCm = variantCardmarket != null && hasCardmarketValues(variantCardmarket);
 
   // Cardmarket API semantics:
-  // - `trend`, `avg30`, `low`: primary printing (non-reverse Holo or Normal, predominantly Unlimited)
-  // - `trend-holo`, `avg30-holo`, `low-holo`: Reverse Holo printing ONLY
-  // - Cardmarket summary metrics do NOT separate 1st Edition from Unlimited, so for 1st-Edition
-  //   finishes we NEVER populate `cardmarketTrendUsd` (preventing silent Unlimited-as-1st-Ed
-  //   substitution in portfolio.js and false buyout-spread alerts); instead we expose the blended
-  //   EU figure strictly as labeled reference metadata (`cardmarketBlendedEur` / `cardmarketBlendedUsd`).
+  // - When a variant has its own dedicated Cardmarket object in `variants_detailed`
+  //   (e.g. Poké Ball, Master Ball, Shadowless, 1st Ed. Shadowless, Cosmos), read directly
+  //   from that variant's object (preferring `trend-holo` > `trend` for Poké/Master Ball).
+  // - Otherwise, top-level Cardmarket metrics:
+  //   - `trend`, `avg30`, `low`: primary printing (non-reverse Holo or Normal, predominantly Unlimited)
+  //   - `trend-holo`, `avg30-holo`, `low-holo`: Reverse Holo printing ONLY
+  //   - Cardmarket summary metrics do NOT separate 1st Edition from Unlimited, so for blended
+  //     top-level 1st-Edition finishes we NEVER populate `cardmarketTrendUsd` (preventing silent
+  //     Unlimited-as-1st-Ed substitution in portfolio.js and false buyout-spread alerts); instead we
+  //     expose the blended EU figure strictly as labeled reference metadata.
   let cmTrendEur = null;
   let cmAvg30Eur = null;
   let cmLowEur = null;
@@ -783,10 +1109,25 @@ function buildFinishRecord(
   let cardmarketBlendedUsd = null;
   let cardmarketScope = 'none';
 
-  if (isFirstEd) {
+  if (hasDedicatedCm) {
+    if (isSpecialBall) {
+      cmTrendEur = toPosNum(variantCardmarket['trend-holo']) ?? toPosNum(variantCardmarket.trend);
+      cmAvg30Eur = toPosNum(variantCardmarket['avg30-holo']) ?? toPosNum(variantCardmarket.avg30);
+      cmLowEur = toPosNum(variantCardmarket['low-holo']) ?? toPosNum(variantCardmarket.low);
+    } else {
+      cmTrendEur = toPosNum(variantCardmarket.trend) ?? toPosNum(variantCardmarket['trend-holo']);
+      cmAvg30Eur = toPosNum(variantCardmarket.avg30) ?? toPosNum(variantCardmarket['avg30-holo']);
+      cmLowEur = toPosNum(variantCardmarket.low) ?? toPosNum(variantCardmarket['low-holo']);
+    }
+    cardmarketScope =
+      cmTrendEur != null || cmAvg30Eur != null || cmLowEur != null ? 'variant-dedicated' : 'none';
+  } else if (isFirstEd) {
     cardmarketBlendedEur = toPosNum(cardmarket?.trend);
     cardmarketBlendedUsd = cardmarketBlendedEur != null ? round2(cardmarketBlendedEur * fx) : null;
     cardmarketScope = cardmarketBlendedEur != null ? 'blended-non-edition' : 'none';
+  } else if (isSpecialVariant) {
+    // Never borrow top-level base/unlimited Cardmarket prices for unpriced special variants
+    cardmarketScope = 'none';
   } else if (isReverse) {
     cmTrendEur = toPosNum(cardmarket?.['trend-holo']);
     cmAvg30Eur = toPosNum(cardmarket?.['avg30-holo']);
@@ -822,7 +1163,7 @@ function buildFinishRecord(
 
   let pricingNote = null;
   let siblingEditionRef = null;
-  if (!tcgData && (isFirstEd || isUnlimitedEditionFinish(finish))) {
+  if (!tcgData && !hasDedicatedCm && (isFirstEd || isUnlimitedEditionFinish(finish))) {
     siblingEditionRef = findSiblingEditionRef(finish, allTcgMap);
     const sibPart = siblingEditionRef
       ? ` (${siblingEditionRef.label} ref: ${formatUsd(siblingEditionRef.usd)})`
@@ -884,6 +1225,30 @@ async function fetchCardPricingUncached(card, cardId, { writeCache = true, gen =
   const rawCardmarket = tcgdexData?.pricing?.cardmarket || null;
 
   let { map: tcgMap, topProductId } = extractTcgplayerMap(rawTcgplayer);
+  const {
+    variantTcgMap,
+    variantCardmarketMap,
+    variantProductIdMap,
+    curatedSpecialFinishes,
+    hasCuratedVariantsDetailed,
+    vdHasPlainReverse,
+    vdHasPlainHolo,
+    vdHasPlainNormal,
+    vdHasNonShadowlessFirstEd,
+  } = extractVariantsDetailedPricing(variantsDetailed);
+
+  // Merge dedicated per-variant live TCGplayer pricing (never overwrite already-present live keys)
+  let hasLiveVariantTcg = false;
+  for (const [specialFinish, vRec] of Object.entries(variantTcgMap)) {
+    if (!tcgMap[specialFinish]) {
+      tcgMap[specialFinish] = vRec;
+      hasLiveVariantTcg = true;
+      if (!topProductId && vRec.tcgplayerProductId) {
+        topProductId = vRec.tcgplayerProductId;
+      }
+    }
+  }
+
   let tcgplayerSource = Object.keys(tcgMap).length > 0 ? 'tcgdex-live' : 'none';
   let fallbackMeta = null;
 
@@ -921,8 +1286,12 @@ async function fetchCardPricingUncached(card, cardId, { writeCache = true, gen =
     // (e.g. reverse-holofoil or 1st-edition) that exists on the EXACT SAME TCGplayer product
     // in our local snapshot, fill ONLY the missing finish without overwriting live data.
     const { vdFirstEd, vdGeneratedOnly } = inspectVariantsDetailed(variantsDetailed);
-    const expectsReverse = Boolean((!vdGeneratedOnly && variants?.reverse) || (finishMask & BIT_REVERSE_HOLOFOIL));
-    const expectsFirstEd = Boolean(variants?.firstEdition || vdFirstEd || (finishMask & BIT_FIRST_EDITION));
+    const expectsReverse = hasCuratedVariantsDetailed
+      ? Boolean(vdHasPlainReverse)
+      : Boolean((!vdGeneratedOnly && variants?.reverse) || (finishMask & BIT_REVERSE_HOLOFOIL));
+    const expectsFirstEd = hasCuratedVariantsDetailed
+      ? Boolean(vdHasNonShadowlessFirstEd)
+      : Boolean(variants?.firstEdition || vdFirstEd || (finishMask & BIT_FIRST_EDITION));
     const missingExpected =
       (expectsReverse && !tcgMap['reverse-holofoil']) ||
       (expectsFirstEd && !tcgMap['1st-edition-holofoil'] && !tcgMap['1st-edition']) ||
@@ -965,13 +1334,25 @@ async function fetchCardPricingUncached(card, cardId, { writeCache = true, gen =
     }
   }
 
-  const hasCardmarket =
+  if (hasLiveVariantTcg) {
+    tcgplayerSource = 'tcgdex-live';
+  }
+
+  const hasTopCardmarket =
     rawCardmarket != null &&
     (toPosNum(rawCardmarket.trend) != null ||
       toPosNum(rawCardmarket.avg30) != null ||
       toPosNum(rawCardmarket['trend-holo']) != null ||
       toPosNum(rawCardmarket['avg30-holo']) != null);
-  const cardmarketSource = hasCardmarket ? 'tcgdex-live' : 'none';
+  const hasVariantCardmarket = Object.values(variantCardmarketMap).some(
+    (cm) =>
+      cm != null &&
+      (toPosNum(cm.trend) != null ||
+        toPosNum(cm.avg30) != null ||
+        toPosNum(cm['trend-holo']) != null ||
+        toPosNum(cm['avg30-holo']) != null)
+  );
+  const cardmarketSource = hasTopCardmarket || hasVariantCardmarket ? 'tcgdex-live' : 'none';
 
   // Optional JustTCG condition pricing if user configured an API key
   const justTcgRes = await fetchJustTcgConditions(topProductId);
@@ -980,19 +1361,31 @@ async function fetchCardPricingUncached(card, cardId, { writeCache = true, gen =
     variants,
     tcgMap,
     rawCardmarket,
-    { variantsDetailed, finishMask }
+    {
+      variantsDetailed,
+      finishMask,
+      curatedSpecialFinishes,
+      hasCuratedVariantsDetailed,
+      vdHasPlainReverse,
+      vdHasPlainHolo,
+      vdHasPlainNormal,
+      vdHasNonShadowlessFirstEd,
+    }
   );
 
   const byFinish = {};
   for (const finish of availableFinishes) {
+    const finishFallbackPid =
+      variantProductIdMap[finish] ?? (isSpecialVariantFinish(finish) ? null : topProductId);
     byFinish[finish] = buildFinishRecord(
       finish,
       tcgMap[finish] || null,
       rawCardmarket,
       eurToUsd,
-      topProductId,
+      finishFallbackPid,
       justTcgRes.byFinish,
-      tcgMap
+      tcgMap,
+      { variantCardmarket: variantCardmarketMap[finish] || null }
     );
   }
 

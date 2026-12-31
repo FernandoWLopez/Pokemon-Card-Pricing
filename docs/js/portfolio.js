@@ -13,6 +13,8 @@ const CONDITION_RANK = Object.assign(Object.create(null), {
   DMG: 0,
 });
 
+const COMBINING_MARKS_RE = /[\u0300-\u036f]/g;
+
 const PORTFOLIO_FINISH_ALIASES = Object.assign(Object.create(null), {
   normal: 'normal',
   nonholo: 'normal',
@@ -27,6 +29,35 @@ const PORTFOLIO_FINISH_ALIASES = Object.assign(Object.create(null), {
   reverse: 'reverse-holofoil',
   revholo: 'reverse-holofoil',
   rev: 'reverse-holofoil',
+  pokeball: 'pokeball-holofoil',
+  pokeballholo: 'pokeball-holofoil',
+  pokeballholofoil: 'pokeball-holofoil',
+  pokeballpattern: 'pokeball-holofoil',
+  pokeballreverse: 'pokeball-holofoil',
+  pokeballreverseholo: 'pokeball-holofoil',
+  pokeballreverseholofoil: 'pokeball-holofoil',
+  masterball: 'masterball-holofoil',
+  masterballholo: 'masterball-holofoil',
+  masterballholofoil: 'masterball-holofoil',
+  masterballpattern: 'masterball-holofoil',
+  masterballreverse: 'masterball-holofoil',
+  masterballreverseholo: 'masterball-holofoil',
+  masterballreverseholofoil: 'masterball-holofoil',
+  cosmos: 'cosmos-holofoil',
+  cosmosholo: 'cosmos-holofoil',
+  cosmosholofoil: 'cosmos-holofoil',
+  shadowless: 'shadowless-holofoil',
+  shadowlessholo: 'shadowless-holofoil',
+  shadowlessholofoil: 'shadowless-holofoil',
+  '1steditionshadowless': '1st-edition-shadowless-holofoil',
+  '1steditionshadowlessholo': '1st-edition-shadowless-holofoil',
+  '1steditionshadowlessholofoil': '1st-edition-shadowless-holofoil',
+  firsteditionshadowless: '1st-edition-shadowless-holofoil',
+  firsteditionshadowlessholo: '1st-edition-shadowless-holofoil',
+  firsteditionshadowlessholofoil: '1st-edition-shadowless-holofoil',
+  '1stedshadowless': '1st-edition-shadowless-holofoil',
+  '1stedshadowlessholo': '1st-edition-shadowless-holofoil',
+  '1stedshadowlessholofoil': '1st-edition-shadowless-holofoil',
   '1steditionholofoil': '1st-edition-holofoil',
   firsteditionholofoil: '1st-edition-holofoil',
   '1stedholo': '1st-edition-holofoil',
@@ -58,7 +89,11 @@ function normalizePortfolioFinishKey(rawKey) {
   if (typeof rawKey !== 'string') return null;
   const trimmed = rawKey.trim();
   if (!trimmed) return null;
-  const compact = trimmed.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const compact = trimmed
+    .normalize('NFKD')
+    .replace(COMBINING_MARKS_RE, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
   return PORTFOLIO_FINISH_ALIASES[compact] || trimmed.toLowerCase().replace(/[\s_]+/g, '-');
 }
 
@@ -252,7 +287,9 @@ export function getFinishMetrics(pricingBundle, finish) {
     if (norm) {
       const exactNorm = findByFinishKey(byFinish, norm);
       if (exactNorm) return exactNorm;
-      // Safe non-edition aliases only (never silently map 1st-edition <-> unlimited or reverse <-> holo)
+      // Safe non-edition aliases only (never silently map special variants like
+      // pokeball/masterball/cosmos/shadowless/1st-edition-shadowless, 1st-edition <-> unlimited,
+      // or reverse <-> holo)
       if (norm === 'holofoil') {
         const alt = findByFinishKey(byFinish, 'unlimited-holofoil');
         if (alt) return alt;
@@ -984,8 +1021,8 @@ export function buildSparklineSvg(snapshots, { currentMarket = null, width = 340
   }
   const span = maxVal - minVal > 1 ? maxVal - minVal : 1;
 
-  const padX = 8;
-  const padY = 10;
+  const padX = 10;
+  const padY = 12;
   const innerW = safeW - padX * 2;
   const innerH = safeH - padY * 2;
 
@@ -1035,7 +1072,7 @@ export function buildSparklineSvg(snapshots, { currentMarket = null, width = 340
 
   return `
     <div class="sparkline-box">
-      <div class="sparkline-meta">
+      <div class="sparkline-meta" style="flex-wrap:wrap;gap:4px 12px;">
         <span class="sparkline-title">Value History (${len}d)</span>
         <span class="sparkline-delta ${trendClass}">
           ${delta >= 0 ? '+' : ''}${formatUsd(delta)} (${delta >= 0 ? '+' : ''}${deltaPct.toFixed(1)}%)
@@ -1049,10 +1086,10 @@ export function buildSparklineSvg(snapshots, { currentMarket = null, width = 340
           </linearGradient>
         </defs>
         <path d="${areaPath}" fill="url(#${gradId})" />
-        <path d="${linePath}" fill="none" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="${linePath}" fill="none" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
         <circle cx="${lastX}" cy="${lastY}" r="3.6" fill="${strokeColor}" stroke="#090d16" stroke-width="1.5" />
       </svg>
-      <div class="sparkline-axis">
+      <div class="sparkline-axis" style="flex-wrap:wrap;gap:4px 12px;">
         <span>${safeLabelLeft} · Low ${formatUsd(minVal)}</span>
         <span>High ${formatUsd(maxVal)} · ${safeLabelRight}</span>
       </div>

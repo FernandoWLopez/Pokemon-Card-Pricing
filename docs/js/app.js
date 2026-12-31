@@ -11,14 +11,15 @@ import {
   wireBatchImageInputs,
   analyzeCanvasQuality,
   imageBlobToCanvas,
-} from './camera.js?v=13';
+} from './camera.js?v=15';
 import {
   fetchCardPricing,
   fetchCardPricingBatch,
+  deriveFinishesFromMask,
   formatFinishLabel,
   formatPriceSourceStrip,
   getEurToUsdRate,
-} from './pricing.js?v=13';
+} from './pricing.js?v=15';
 import {
   DEFAULT_SETTINGS,
   PLATFORM_DEFINITIONS,
@@ -26,7 +27,7 @@ import {
   valuateItem,
   evaluatePortfolio,
   buildSparklineSvg,
-} from './portfolio.js?v=13';
+} from './portfolio.js?v=15';
 import {
   getPortfolioItems,
   savePortfolioItem,
@@ -47,8 +48,8 @@ import {
   importPortfolioJSON,
   exportPortfolioCSV,
   generateUid,
-} from './storage.js?v=13';
-import { buildDeepLinks } from './deep-links.js?v=13';
+} from './storage.js?v=15';
+import { buildDeepLinks } from './deep-links.js?v=15';
 
 // Lightweight static tier metadata (matches CONTRACTS.md & condition-guide.js)
 // so initial boot never blocks on loading/parsing condition-guide.js + specimen.js + card-look.js.
@@ -72,7 +73,7 @@ let _conditionGuidePromise = null;
 function loadConditionGuideMod() {
   if (_conditionGuideMod) return Promise.resolve(_conditionGuideMod);
   if (!_conditionGuidePromise) {
-    _conditionGuidePromise = import('./condition-guide.js?v=13')
+    _conditionGuidePromise = import('./condition-guide.js?v=15')
       .then((mod) => {
         _conditionGuideMod = mod;
         return mod;
@@ -352,20 +353,37 @@ const GEMINI_VISION_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
 const REFINE_FINISH_OPTIONS = [
-  { value: 'any', label: 'Any Finish' },
-  { value: 'holofoil', label: 'Holofoil' },
-  { value: 'reverseHolofoil', label: 'Reverse Holofoil' },
-  { value: 'normal', label: 'Non-Holo / Standard' },
-  { value: 'firstEdition', label: '1st Edition' },
-  { value: 'fullArt', label: 'Full Art / Ultra' },
+  { value: 'any', label: 'All prints', bit: 0 },
+  { value: 'holofoil', label: 'Holofoil', bit: 2 },
+  { value: 'reverseHolofoil', label: 'Reverse Holofoil', bit: 4 },
+  { value: 'normal', label: 'Non-Holo / Standard', bit: 1 },
+  { value: 'firstEdition', label: '1st Edition', bit: 8 },
+  { value: 'fullArt', label: 'Full Art / Ultra', bit: 32 },
 ];
 
 const FINISH_HINT_PRICING_MAP = {
-  holofoil: ['holofoil', 'unlimited-holofoil'],
+  holofoil: ['holofoil', 'unlimited-holofoil', 'cosmos-holofoil', 'shadowless-holofoil'],
   reverseholofoil: ['reverse-holofoil', 'reverseHolofoil'],
+  pokeballholofoil: ['pokeball-holofoil'],
+  masterballholofoil: ['masterball-holofoil'],
+  cosmosholofoil: ['cosmos-holofoil'],
+  shadowlessholofoil: ['shadowless-holofoil'],
+  '1steditionshadowlessholofoil': ['1st-edition-shadowless-holofoil'],
   normal: ['normal', 'unlimited'],
-  firstedition: ['1st-edition-holofoil', '1stEditionHolofoil', '1st-edition', '1stEdition'],
-  '1steditionholofoil': ['1st-edition-holofoil', '1stEditionHolofoil', '1st-edition', '1stEdition'],
+  firstedition: [
+    '1st-edition-holofoil',
+    '1stEditionHolofoil',
+    '1st-edition-shadowless-holofoil',
+    '1st-edition',
+    '1stEdition',
+  ],
+  '1steditionholofoil': [
+    '1st-edition-holofoil',
+    '1stEditionHolofoil',
+    '1st-edition-shadowless-holofoil',
+    '1st-edition',
+    '1stEdition',
+  ],
   '1stedition': ['1st-edition', '1stEdition', '1st-edition-holofoil', '1stEditionHolofoil'],
   '1steditionnormal': ['1st-edition', '1stEdition'],
   unlimitedholofoil: ['unlimited-holofoil', 'holofoil'],
@@ -375,6 +393,11 @@ const FINISH_HINT_PRICING_MAP = {
 const FINISH_HINT_DEFAULT_KEY = {
   holofoil: 'holofoil',
   reverseholofoil: 'reverse-holofoil',
+  pokeballholofoil: 'pokeball-holofoil',
+  masterballholofoil: 'masterball-holofoil',
+  cosmosholofoil: 'cosmos-holofoil',
+  shadowlessholofoil: 'shadowless-holofoil',
+  '1steditionshadowlessholofoil': '1st-edition-shadowless-holofoil',
   normal: 'normal',
   firstedition: '1st-edition-holofoil',
   '1steditionholofoil': '1st-edition-holofoil',
@@ -384,6 +407,112 @@ const FINISH_HINT_DEFAULT_KEY = {
   unlimited: 'unlimited',
 };
 
+function deriveInitialFinishes(finishMask, fallbackFinish = 'holofoil') {
+  const derived = typeof deriveFinishesFromMask === 'function' ? deriveFinishesFromMask(finishMask) : null;
+  if (Array.isArray(derived) && derived.length > 0) return derived;
+  return [fallbackFinish || 'holofoil'];
+}
+
+function getCardFinishes(q) {
+  if (q.pricing?.availableFinishes?.length) {
+    return q.pricing.availableFinishes;
+  }
+  const card = q.candidates?.[q.selectedIdx];
+  return deriveInitialFinishes(card?.finishMask, q.finish || 'holofoil');
+}
+
+function getPortfolioItemFinishes(item) {
+  let list = item.pricing?.availableFinishes?.length
+    ? item.pricing.availableFinishes
+    : item.availableFinishes?.length
+      ? item.availableFinishes
+      : item.finishMask
+        ? deriveInitialFinishes(item.finishMask, item.finish || 'holofoil')
+        : [item.finish || 'holofoil'];
+  if (item.finish && !list.includes(item.finish)) {
+    list = [item.finish, ...list];
+  }
+  return list;
+}
+
+function formatFinishOptionLabel(finish, pricing, isSingle = false) {
+  let label = formatFinishLabel(finish);
+  const rec = pricing?.byFinish?.[finish];
+  const priceCandidates = [rec?.effectiveMarketUsd, rec?.tcgplayerMarket, rec?.cardmarketTrendUsd];
+  let unitPrice = null;
+  for (let i = 0; i < priceCandidates.length; i++) {
+    const raw = priceCandidates[i];
+    if (raw != null && raw !== '' && typeof raw !== 'boolean') {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n > 0) {
+        unitPrice = n;
+        break;
+      }
+    }
+  }
+  if (unitPrice != null) {
+    label = `${label} — ${formatUsd(unitPrice)}`;
+  }
+  if (isSingle && pricing) {
+    return `${label} (Only print)`;
+  }
+  return label;
+}
+
+function getRefineFinishOptions(q) {
+  const cands = Array.isArray(q?.candidates) ? q.candidates : [];
+  const baseCands = Array.isArray(q?.baseCandidates) ? q.baseCandidates : [];
+  const selected = cands[q?.selectedIdx ?? 0] || null;
+  const baseTop = baseCands[0] || null;
+  const anchor = selected || baseTop;
+
+  const anchorName = String(anchor?.name || '').trim().toLowerCase();
+  const anchorSetId = String(anchor?.setId || '').trim().toLowerCase();
+  const baseTopName = String(baseTop?.name || '').trim().toLowerCase();
+  const baseTopSetId = String(baseTop?.setId || '').trim().toLowerCase();
+
+  let topScore = 0;
+  for (const list of [cands, baseCands]) {
+    for (const c of list) {
+      const sc = Number(c?.score);
+      if (Number.isFinite(sc) && sc > topScore) topScore = sc;
+    }
+  }
+
+  let unionMask = 0;
+  if (selected) unionMask |= Number(selected.finishMask) || 0;
+  if (baseTop) unionMask |= Number(baseTop.finishMask) || 0;
+
+  for (const list of [cands, baseCands]) {
+    for (const c of list) {
+      if (!c) continue;
+      const mask = Number(c.finishMask) || 0;
+      if (!mask) continue;
+      const sc = Number(c.score);
+      const cName = String(c.name || '').trim().toLowerCase();
+      const cSetId = String(c.setId || '').trim().toLowerCase();
+      const competitive =
+        (Number.isFinite(sc) && topScore - sc <= 0.15) ||
+        (anchorName && cName === anchorName) ||
+        (baseTopName && cName === baseTopName) ||
+        (anchorSetId && cSetId === anchorSetId) ||
+        (baseTopSetId && cSetId === baseTopSetId);
+      if (competitive) {
+        unionMask |= mask;
+      }
+    }
+  }
+
+  if (unionMask === 0) {
+    return REFINE_FINISH_OPTIONS;
+  }
+
+  const activeVal = String(q?.refineFinish || 'any');
+  return REFINE_FINISH_OPTIONS.filter(
+    (opt) => opt.value === 'any' || opt.value === activeVal || (unionMask & opt.bit) !== 0
+  );
+}
+
 function resolvePricingFinish(finishHint, availableFinishes = null) {
   const raw = String(finishHint || '').trim();
   if (!raw || raw.toLowerCase() === 'any') return null;
@@ -391,7 +520,11 @@ function resolvePricingFinish(finishHint, availableFinishes = null) {
   const list = Array.isArray(availableFinishes) && availableFinishes.length ? availableFinishes : null;
   if (list && list.includes(raw)) return raw;
 
-  const norm = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const norm = raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
   const candidates = FINISH_HINT_PRICING_MAP[norm] || null;
   if (list) {
     if (candidates) {
@@ -399,7 +532,14 @@ function resolvePricingFinish(finishHint, availableFinishes = null) {
         if (list.includes(key)) return key;
       }
     }
-    const normMatch = list.find((f) => String(f).toLowerCase().replace(/[^a-z0-9]/g, '') === norm);
+    const normMatch = list.find(
+      (f) =>
+        String(f)
+          .normalize('NFKD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '') === norm
+    );
     return normMatch || null;
   }
 
@@ -473,20 +613,20 @@ function releaseCropCanvas(c) {
 }
 
 function cardImageUrl(imageBase, size = 'low') {
-  if (!imageBase || typeof imageBase !== 'string') return 'assets/icon.svg';
+  if (!imageBase || typeof imageBase !== 'string') return 'assets/icon.svg?v=2';
   imageBase = imageBase.trim();
-  if (!imageBase || /[\s"'<>\\]/.test(imageBase)) return 'assets/icon.svg';
+  if (!imageBase || /[\s"'<>\\]/.test(imageBase)) return 'assets/icon.svg?v=2';
   if (imageBase.startsWith('assets/')) {
     if (!/^assets\/[A-Za-z0-9._/-]+$/.test(imageBase) || imageBase.includes('..')) {
-      return 'assets/icon.svg';
+      return 'assets/icon.svg?v=2';
     }
     if (/\.svg$/i.test(imageBase)) return imageBase;
   } else {
     try {
       const parsed = new URL(imageBase);
-      if (parsed.protocol !== 'https:') return 'assets/icon.svg';
+      if (parsed.protocol !== 'https:') return 'assets/icon.svg?v=2';
     } catch {
-      return 'assets/icon.svg';
+      return 'assets/icon.svg?v=2';
     }
   }
   if (/\.(?:webp|png|jpe?g|avif)$/i.test(imageBase)) {
@@ -585,17 +725,25 @@ function updateEngineUI(info) {
 
   const label =
     mode === 'full-ready'
-      ? 'DINOv3 + OCR Ready'
+      ? 'Scanner Ready'
       : mode === 'phash-ready'
         ? nextModelFailed
-          ? 'Offline Fast Mode'
+          ? 'Fast Offline'
           : `Loading Model (${pct}%)…`
         : mode === 'error'
           ? 'Offline / Manual'
           : 'Loading Scanner…';
 
   const settingsModeLabel =
-    mode === 'full-ready' ? 'DINOv3 ViT-S+/16 + OCR' : label;
+    mode === 'full-ready'
+      ? 'Ready'
+      : mode === 'phash-ready'
+        ? nextModelFailed
+          ? 'Fast Offline'
+          : 'Loading…'
+        : mode === 'error'
+          ? 'Offline'
+          : 'Loading…';
 
   const shortLabel =
     mode === 'full-ready'
@@ -634,16 +782,16 @@ function updateEngineUI(info) {
     setTextIfChanged(
       modelStateEl,
       mode === 'full-ready'
-        ? 'DINOv3 ViT-S+/16 (Q4)'
+        ? 'Ready'
         : nextModelFailed
-          ? 'Offline (pHash)'
+          ? 'Fast Offline'
           : mode === 'phash-ready'
-            ? `Downloading DINOv3 (${pct}%)`
+            ? `Downloading (${pct}%)`
             : 'Standby'
     );
   }
 
-  // Handle any scans queued while DINOv3 ViT-S+/16 WASM was downloading
+  // Handle any scans queued while the vision model was downloading
   const hasPending = state.scanQueue.some((q) => q.pendingModel);
   if (hasPending) {
     if (nextModelReady) {
@@ -651,7 +799,7 @@ function updateEngineUI(info) {
     } else if (nextModelFailed && !prevModelFailed) {
       scheduleQueueRender();
     } else if (!nextModelFailed && !isVisionModelUnavailable()) {
-      const waitMsg = `Waiting for DINOv3 (${getModelProgressPct()}%)…`;
+      const waitMsg = `Waiting for scanner model (${getModelProgressPct()}%)…`;
       for (const q of state.scanQueue) {
         if (!q.pendingModel || q.identifying) continue;
         const entry = queueCardCache.get(q.qid);
@@ -708,6 +856,12 @@ async function bootScannerEngine() {
 // ── Tab Navigation ──────────────────────────────────────────────────────────
 
 function switchTab(tabName) {
+  try {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  } catch {
+    window.scrollTo(0, 0);
+  }
+
   state.activeTab = tabName;
 
   document.querySelectorAll('.tab-panel').forEach((panel) => {
@@ -734,7 +888,10 @@ function switchTab(tabName) {
     mountConditionLabIfNeeded();
   } else if (tabName === 'settings') {
     renderSettingsTab();
-    renderBenchmarksSection();
+    const benchDrawer = document.getElementById('settingsBenchmarksDrawer');
+    if (!benchDrawer || benchDrawer.open) {
+      renderBenchmarksSection();
+    }
   }
 }
 
@@ -820,7 +977,7 @@ function syncHeaderAndBadges() {
   });
   const sparkPanel = document.getElementById('portfolioSparkline') || document.querySelector('.sparkline-panel');
   if (sparkPanel) {
-    sparkPanel.classList.toggle('is-empty', state.portfolio.length === 0 && state.snapshots.length === 0);
+    sparkPanel.classList.toggle('is-empty', !(state.portfolio.length > 0 && state.snapshots.length > 0));
   }
   syncMobileControlsToggle();
 }
@@ -832,6 +989,7 @@ function initCameraAndInputs() {
   const overlayEl = document.getElementById('ringOverlay');
   const statusPillEl = document.getElementById('ringStatusPill');
   const metricsBadgeEl = document.getElementById('ringMetricsBadge');
+  const confirmBannerEl = document.getElementById('captureConfirmBanner');
   const torchBtnEl = document.getElementById('torchBtn');
   const switchBtnEl = document.getElementById('switchCameraBtn');
   const shutterBtnEl = document.getElementById('shutterBtn');
@@ -882,17 +1040,14 @@ function initCameraAndInputs() {
         },
       ]);
     },
-    onStateChange: ({ active, metrics, zoom }) => {
+    onStateChange: ({ active, quality, message, metrics, zoom }) => {
       syncCameraButtonState();
       syncCameraZoomUI(active, zoom);
+      if (confirmBannerEl) {
+        confirmBannerEl.hidden = !(active && quality === 'captured');
+      }
       if (metricsBadgeEl) {
-        if (active && metrics) {
-          metricsBadgeEl.hidden = false;
-          const blurTag = metrics.isBlurry ? ' · Blurry' : '';
-          metricsBadgeEl.textContent = `Sharp ${metrics.sharpness} · Edge ${metrics.edgeContrast} · Glare ${Math.round(metrics.glareRatio * 100)}%${blurTag}`;
-        } else {
-          metricsBadgeEl.hidden = true;
-        }
+        metricsBadgeEl.hidden = true;
       }
     },
   });
@@ -1069,7 +1224,9 @@ async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
     latest.cropCanvas = null;
 
     const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
-    const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, null);
+    const topCard = candidates[0] || null;
+    const maskFinishes = deriveInitialFinishes(topCard?.finishMask, 'holofoil');
+    const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, maskFinishes) || maskFinishes[0];
     latest.lastScanResult = idRes || null;
     latest.baseCandidates = candidates.slice();
     latest.baseLookAlikeWarning = Boolean(idRes?.lookAlikeWarning);
@@ -1277,7 +1434,9 @@ async function processInputImages(imageItems) {
           }
 
           const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
-          const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, null);
+          const topCard = candidates[0] || null;
+          const maskFinishes = deriveInitialFinishes(topCard?.finishMask, 'holofoil');
+          const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, maskFinishes) || maskFinishes[0];
           const qItem = {
             qid: generateUid(),
             identifyGen: 0,
@@ -1304,7 +1463,7 @@ async function processInputImages(imageItems) {
             qualityMetrics: cropQuality,
             quality: idRes?.quality || cropQuality || null,
             timingsMs: idRes?.timingsMs || null,
-            finish: initialFinish || 'holofoil',
+            finish: initialFinish,
             condition: 'NM',
             qty: 1,
             pricing: null,
@@ -1436,6 +1595,8 @@ async function runGeminiRescueForQueueItem(qid) {
     window.setTimeout(() => {
       const inp = document.getElementById('geminiKeyInput');
       if (inp) {
+        const drawer = inp.closest('details');
+        if (drawer) drawer.open = true;
         inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
         inp.focus();
       }
@@ -1523,6 +1684,7 @@ async function runGeminiRescueForQueueItem(qid) {
       latest.lookAlikeReason = null;
       latest.refinedActive = false;
       latest.userChangedFinish = false;
+      latest.finish = deriveInitialFinishes(match.finishMask, 'holofoil')[0];
       latest.pricing = null;
       latest.pricingLoading = true;
       flushQueueRender();
@@ -1665,7 +1827,10 @@ async function applyRefineToQueueItem(qid) {
   }
 
   const explicitFinish = finish && finish !== 'any' ? finish : null;
-  const availFinishes = !cardChanged ? qItem.pricing?.availableFinishes : null;
+  const nextCard = nextCandidates[0] || null;
+  const availFinishes = !cardChanged
+    ? qItem.pricing?.availableFinishes || deriveInitialFinishes(nextCard?.finishMask, qItem.finish)
+    : deriveInitialFinishes(nextCard?.finishMask, 'holofoil');
   const syncedExplicit = explicitFinish ? resolvePricingFinish(explicitFinish, availFinishes) : null;
   const syncedSuggested = res.suggestedFinish
     ? resolvePricingFinish(res.suggestedFinish, availFinishes)
@@ -1678,6 +1843,7 @@ async function applyRefineToQueueItem(qid) {
     qItem.finish = syncedSuggested;
     qItem.userChangedFinish = false;
   } else if (cardChanged) {
+    qItem.finish = availFinishes[0];
     qItem.userChangedFinish = false;
   }
 
@@ -1715,14 +1881,15 @@ async function resetRefineForQueueItem(qid) {
   qItem.suggestedFinish = qItem.lastScanResult?.suggestedFinish || null;
   qItem.userChangedFinish = false;
 
-  const baseFinish = resolvePricingFinish(
-    qItem.suggestedFinish,
-    !cardChanged ? qItem.pricing?.availableFinishes : null
-  );
+  const restoredCard = restored[0] || null;
+  const restoredAvail = !cardChanged
+    ? qItem.pricing?.availableFinishes || deriveInitialFinishes(restoredCard?.finishMask, qItem.finish)
+    : deriveInitialFinishes(restoredCard?.finishMask, 'holofoil');
+  const baseFinish = resolvePricingFinish(qItem.suggestedFinish, restoredAvail);
   if (baseFinish) {
     qItem.finish = baseFinish;
   } else if (cardChanged) {
-    qItem.finish = 'holofoil';
+    qItem.finish = restoredAvail[0];
   } else if (qItem.pricing?.defaultFinish) {
     qItem.finish = qItem.pricing.defaultFinish;
   }
@@ -1824,10 +1991,10 @@ function renderBlurWarningHtml(q) {
   if (!isBlurry) return '';
   const ocrSkipNote = q.ocr?.skippedLowSharpness ? ' (OCR skipped)' : '';
   return `
-    <div class="lookalike-banner" data-blur-warning role="alert" style="background:#ffe3df;border-color:rgba(200,55,45,0.42);color:#7d1712;">
+    <div class="lookalike-banner blur-warning-banner" data-blur-warning role="alert">
       <span>📷</span>
       <div>
-        <strong style="color:#a3211a;">Blurry photo</strong> — pull back 2–4 in &amp; retake, or tap <strong>Gemini Rescue</strong>.${esc(ocrSkipNote)}
+        <strong>Blurry photo</strong> — pull back 2–4 in &amp; retake, or tap <strong>Gemini Rescue</strong>.${esc(ocrSkipNote)}
       </div>
     </div>
   `;
@@ -1855,7 +2022,7 @@ function renderGeminiButtonHtml(q) {
   `;
 }
 
-function renderRefineMatchHtml(q) {
+function renderRefineMatchHtml(q, refineOptions = getRefineFinishOptions(q)) {
   if (!q.lastScanResult || typeof state.scannerMod?.refineCardMatch !== 'function') return '';
   const serialVal = String(q.refineSerial || '');
   const finishVal = String(q.refineFinish || 'any');
@@ -1863,12 +2030,12 @@ function renderRefineMatchHtml(q) {
   const summaryText = q.refinedActive ? formatRefineSummary(serialVal, finishVal) : '';
 
   return `
-    <div data-refine-bar style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:rgba(148,163,184,0.06);border:1px solid var(--border-subtle);">
-      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;">
+    <div class="refine-bar" data-refine-bar>
+      <div class="refine-bar-head">
         <span class="field-label">Refine Match</span>
         <span data-qslot="refine-status">${summaryText ? `<span class="badge badge-emerald" data-refine-status>Refined by: ${esc(summaryText)}</span>` : ''}</span>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+      <div class="refine-bar-controls">
         <input
           type="text"
           class="text-input"
@@ -1877,18 +2044,18 @@ function renderRefineMatchHtml(q) {
           placeholder="Serial # e.g. 51/99, BW38"
           aria-label="Refine by card serial number"
           value="${esc(serialVal)}"
-          style="flex:1 1 130px;min-width:0;min-height:32px;padding:5px 9px;font-size:0.84rem;"
         />
         <select
           class="select-input"
           data-qaction="refine-finish"
           data-qid="${esc(q.qid)}"
           aria-label="Refine by card finish"
-          style="flex:1 1 125px;min-width:0;min-height:32px;padding:5px 8px;font-size:0.84rem;"
         >
-          ${REFINE_FINISH_OPTIONS.map(
-            (opt) => `<option value="${esc(opt.value)}" ${opt.value === finishVal ? 'selected' : ''}>${esc(opt.label)}</option>`
-          ).join('')}
+          ${refineOptions
+            .map(
+              (opt) => `<option value="${esc(opt.value)}" ${opt.value === finishVal ? 'selected' : ''}>${esc(opt.label)}</option>`
+            )
+            .join('')}
         </select>
         <button
           class="btn btn-secondary btn-sm"
@@ -1912,7 +2079,15 @@ function buildMatchedCardViewData(q) {
   const card = q.candidates[q.selectedIdx];
   const scorePct = Math.round((card.score ?? 1) * 100);
   const confCls = confidenceClass(card.score ?? 1);
-  const finishes = q.pricing?.availableFinishes?.length ? q.pricing.availableFinishes : [q.finish || 'holofoil'];
+  const finishes = getCardFinishes(q);
+  const selectedFinish = finishes.includes(q.finish) ? q.finish : finishes[0];
+  const isSingleFinish = Boolean(q.pricing && finishes.length === 1);
+  const finishOptions = finishes.map((f) => ({
+    value: f,
+    label: formatFinishOptionLabel(f, q.pricing, isSingleFinish),
+  }));
+  const finishLabelsKey = finishOptions.map((o) => `${o.value}=${o.label}`).join('|');
+  const finishesKey = `${finishes.join('|')}::${finishLabelsKey}`;
   const condDef = getConditionByCode(q.condition) || CONDITIONS[0];
   const condPct = Math.round((state.settings.conditionMultipliers[condDef.code] ?? 1) * 100);
 
@@ -1922,47 +2097,36 @@ function buildMatchedCardViewData(q) {
     localId: card.localId,
     setId: card.setId,
     setName: card.setName,
-    finish: q.finish,
+    finish: selectedFinish,
     condition: q.condition,
     qty: q.qty,
     pricing: q.pricing,
   };
   const val = valuateItem(virtualItem, state.settings);
-  const links = buildDeepLinks(card, q.pricing, q.finish);
-  const priceSourceLine = formatPriceSourceStrip(q.pricing, q.finish, state.settings, {
+  const links = buildDeepLinks(card, q.pricing, selectedFinish);
+  const rawPriceSourceLine = formatPriceSourceStrip(q.pricing, selectedFinish, state.settings, {
     loading: q.pricingLoading,
     condition: q.condition,
   });
+  const isDinov3 = String(q.mode || '').toLowerCase().includes('dinov3');
+  const engineTag = isDinov3 ? ' · DINOv3' : '';
+  const priceSourceLine = isDinov3 ? `${rawPriceSourceLine} · DINOv3` : rawPriceSourceLine;
 
-  const ocrTag = q.ocr?.normalizedSerial
-    ? `<span class="badge">OCR #${esc(q.ocr.normalizedSerial)}</span>`
-    : q.ocr?.skippedLowSharpness
-      ? `<span class="badge badge-amber" title="OCR skipped on blurry image">OCR Skipped</span>`
-      : '';
-  const timingTag =
+  const matchBadge =
     q.mode === 'gemini-rescue'
-      ? `<span class="badge badge-emerald">Gemini Vision</span>`
-      : q.timingsMs?.total
-        ? `<span class="badge">${Math.round(q.timingsMs.total)}ms · ${esc(q.mode)}</span>`
-        : '';
-  const sourceBadge =
-    q.pricing?.sources?.tcgplayer === 'tcgcsv-fallback'
-      ? `<span class="badge badge-amber" title="Offline TCGCSV fallback (USD)">TCGCSV Fallback (USD)</span>`
-      : q.pricing?.sources?.tcgplayer === 'tcgdex-live'
-        ? `<span class="badge badge-emerald">TCGplayer Live (USD)</span>`
-        : '';
+      ? `<span class="badge badge-emerald">Gemini Match</span>`
+      : `<span class="badge ${confCls}">${scorePct}% match</span>`;
   const hasSpreadRatio = val.spreadRatio != null && Number.isFinite(Number(val.spreadRatio));
-  const ratioTxt = hasSpreadRatio ? `${esc(val.spreadRatio)}×` : 'Spread';
   const spreadTitle = hasSpreadRatio
     ? `TCGplayer Market is ${val.spreadRatio}× Cardmarket USD Trend`
     : 'TCGplayer Market significantly exceeds Cardmarket USD Trend';
   const spreadBadge = val.spreadWarning
-    ? `<span class="badge badge-danger" title="${esc(spreadTitle)}">⚠ ${hasSpreadRatio ? `Spread ${ratioTxt}` : 'Spread'}</span>`
+    ? `<span class="badge badge-danger" title="${esc(spreadTitle)}">⚠ Spread</span>`
     : '';
   const buyoutBadge = val.buyoutWarning
     ? `<span class="badge badge-danger" title="${esc(val.outlierReason || 'Possible buyout or active listing spike on TCGplayer')}">⚠ Buyout</span>`
     : '';
-  const badgesHtml = `<span class="badge ${confCls}">${scorePct}% match</span>${ocrTag}${timingTag}${sourceBadge}${spreadBadge}${buyoutBadge}`;
+  const badgesHtml = `${matchBadge}${buyoutBadge}${spreadBadge}`;
 
   const altPillsHtml =
     q.candidates.length > 1
@@ -1992,6 +2156,8 @@ function buildMatchedCardViewData(q) {
 
   const blurHtml = renderBlurWarningHtml(q);
   const canRefine = Boolean(q.lastScanResult && typeof state.scannerMod?.refineCardMatch === 'function');
+  const refineOptions = canRefine ? getRefineFinishOptions(q) : [];
+  const refineOptionsKey = refineOptions.map((o) => `${o.value}=${o.label}`).join('|');
   const serialVal = String(q.refineSerial || '');
   const finishVal = String(q.refineFinish || 'any');
   const canResetRefine = Boolean(q.refinedActive || serialVal.trim() || finishVal !== 'any');
@@ -2002,8 +2168,13 @@ function buildMatchedCardViewData(q) {
     matchSrc: cardImageUrl(card.imageBase, 'low'),
     serialText: formatSerial(card.localId, card.setOfficial),
     setLabel: card.setName || card.setId || '',
+    engineTag,
     finishes,
-    finishesKey: finishes.join('|'),
+    selectedFinish,
+    isSingleFinish,
+    finishOptions,
+    finishLabelsKey,
+    finishesKey,
     condDef,
     condLabel: `${condDef.code} (${condPct}%)`,
     val,
@@ -2015,6 +2186,8 @@ function buildMatchedCardViewData(q) {
     lookAlikeHtml,
     blurHtml,
     canRefine,
+    refineOptions,
+    refineOptionsKey,
     serialVal,
     finishVal,
     canResetRefine,
@@ -2034,14 +2207,14 @@ function createQueueCardEntry(q, kind) {
     const unavailable = isVisionModelUnavailable();
     const pct = getModelProgressPct();
     const statusText = q.identifying
-      ? 'Running DINOv3 ViT-S+/16…'
+      ? 'Identifying card…'
       : unavailable
-        ? 'DINOv3 unavailable offline. Use Fast Offline Match or pick manually.'
-        : `Waiting for DINOv3 (${pct}%)…`;
+        ? 'Model unavailable offline. Use Fast Offline Match or pick manually.'
+        : `Waiting for scanner model (${pct}%)…`;
     const blurHtml = renderBlurWarningHtml(q);
     const pendingBadgeHtml = unavailable
       ? `<button class="btn btn-secondary btn-sm" type="button" data-qaction="run-fast-offline" data-qid="${esc(q.qid)}" ${q.identifying ? 'disabled' : ''}>Fast Offline Match</button>`
-      : `<span class="badge badge-amber">Queued · DINOv3 ViT-S+/16</span>`;
+      : `<span class="badge badge-amber">Queued · Waiting for Model</span>`;
     tpl.innerHTML = `
       <article class="review-card" data-qid="${esc(q.qid)}" data-pending-model="true" data-card-kind="pending">
         <div class="review-card-top">
@@ -2054,8 +2227,8 @@ function createQueueCardEntry(q, kind) {
               <h3 class="review-card-name" data-pending-model-msg>${esc(statusText)}</h3>
               <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}" title="Dismiss" aria-label="Dismiss queued card">✕</button>
             </div>
-            <p class="review-card-set">Queued — DINOv3 ViT-S+/16 runs automatically once loaded.</p>
-            <div class="review-badges" style="margin-top:8px;">
+            <p class="review-card-set">Queued — identifies automatically once the vision model loads.</p>
+            <div class="review-badges">
               <span data-qslot="pending-mode">${pendingBadgeHtml}</span>
               ${renderGeminiButtonHtml(q)}
               <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Manual Search</button>
@@ -2117,7 +2290,7 @@ function createQueueCardEntry(q, kind) {
 
   // kind === 'matched'
   const d = buildMatchedCardViewData(q);
-  const refineHtml = d.canRefine ? renderRefineMatchHtml(q) : '';
+  const refineHtml = d.canRefine ? renderRefineMatchHtml(q, d.refineOptions) : '';
   tpl.innerHTML = `
     <article class="review-card" data-qid="${esc(q.qid)}" data-card-kind="matched">
       <div class="review-card-top">
@@ -2127,7 +2300,7 @@ function createQueueCardEntry(q, kind) {
             <span class="thumb-tag">Scan</span>
           </div>
           <div class="thumb-box">
-            <img data-q="match-thumb" src="${esc(d.matchSrc)}" alt="${esc(d.card.name)}" onerror="this.src='assets/icon.svg'" />
+            <img data-q="match-thumb" src="${esc(d.matchSrc)}" alt="${esc(d.card.name)}" onerror="this.src='assets/icon.svg?v=2'" />
             <span class="thumb-tag">Match</span>
           </div>
         </div>
@@ -2136,7 +2309,7 @@ function createQueueCardEntry(q, kind) {
           <div class="review-header-row">
             <div>
               <h3 class="review-card-name"><span data-q="name">${esc(d.card.name)}</span> <span class="muted-note" data-q="serial">${esc(d.serialText)}</span></h3>
-              <div class="review-card-set"><span data-q="set">${esc(d.setLabel)}</span> · <code data-q="card-id">${esc(d.card.id)}</code></div>
+              <div class="review-card-set"><span data-q="set">${esc(d.setLabel)}</span> · <code data-q="card-id">${esc(d.card.id)}</code><span class="muted-note" data-q="engine-tag">${esc(d.engineTag)}</span></div>
             </div>
             <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}" title="Dismiss" aria-label="Dismiss ${esc(d.card.name)}">✕</button>
           </div>
@@ -2153,10 +2326,10 @@ function createQueueCardEntry(q, kind) {
       <div class="review-controls-grid">
         <div class="field-group">
           <label class="field-label" for="finish-${esc(q.qid)}">Finish</label>
-          <select id="finish-${esc(q.qid)}" class="select-input" data-qaction="change-finish" data-qid="${esc(q.qid)}">
-            ${d.finishes
+          <select id="finish-${esc(q.qid)}" class="select-input${d.isSingleFinish ? ' is-single-finish' : ''}" data-qaction="change-finish" data-qid="${esc(q.qid)}">
+            ${d.finishOptions
               .map(
-                (f) => `<option value="${esc(f)}" ${f === q.finish ? 'selected' : ''}>${esc(formatFinishLabel(f))}</option>`
+                (opt) => `<option value="${esc(opt.value)}" ${opt.value === d.selectedFinish ? 'selected' : ''}>${esc(opt.label)}</option>`
               )
               .join('')}
           </select>
@@ -2165,11 +2338,11 @@ function createQueueCardEntry(q, kind) {
         <div class="field-group">
           <span class="field-label">Condition</span>
           <button class="cond-btn" type="button" data-qaction="compare-cond" data-qid="${esc(q.qid)}" title="Compare condition" aria-label="Compare condition, currently ${esc(d.condDef.label)}">
-            <span style="display:inline-flex;align-items:center;gap:6px;">
+            <span class="cond-btn-inner">
               <span class="cond-dot" data-q="cond-dot" style="background:${esc(d.condDef.color)}"></span>
               <span data-q="cond-label">${esc(d.condLabel)}</span>
             </span>
-            <span style="color:var(--text-secondary)">Lab ▸</span>
+            <span class="cond-btn-cue">Lab ▸</span>
           </button>
         </div>
 
@@ -2202,7 +2375,7 @@ function createQueueCardEntry(q, kind) {
         </div>
       </div>
 
-      <div class="muted-note" data-price-source-strip style="font-size:0.84rem;line-height:1.4;padding:6px 9px;border-radius:8px;background:rgba(90,70,130,0.08);border:1px solid var(--border-subtle);">
+      <div class="muted-note price-source-strip" data-price-source-strip>
         ${esc(d.priceSourceLine)}
       </div>
 
@@ -2243,6 +2416,7 @@ function createQueueCardEntry(q, kind) {
       lookAlikeHtml: d.lookAlikeHtml,
       altPillsHtml: d.altPillsHtml,
       canRefine: d.canRefine,
+      refineOptionsKey: d.refineOptionsKey,
       refineSummary: d.refineSummary,
       finishesKey: d.finishesKey,
       condColor: d.condDef.color,
@@ -2254,6 +2428,7 @@ function createQueueCardEntry(q, kind) {
       serialEl: el.querySelector('[data-q="serial"]'),
       setEl: el.querySelector('[data-q="set"]'),
       cardIdEl: el.querySelector('[data-q="card-id"]'),
+      engineTagEl: el.querySelector('[data-q="engine-tag"]'),
       badgesSlot: el.querySelector('[data-qslot="badges"]'),
       blurSlot,
       lookAlikeSlot,
@@ -2290,17 +2465,17 @@ function patchQueueCardEntry(entry, q) {
     const unavailable = isVisionModelUnavailable();
     const pct = getModelProgressPct();
     const statusText = q.identifying
-      ? 'Running DINOv3 ViT-S+/16…'
+      ? 'Identifying card…'
       : unavailable
-        ? 'DINOv3 unavailable offline. Use Fast Offline Match or pick manually.'
-        : `Waiting for DINOv3 (${pct}%)…`;
+        ? 'Model unavailable offline. Use Fast Offline Match or pick manually.'
+        : `Waiting for scanner model (${pct}%)…`;
     setTextIfChanged(refs.statusEl, statusText);
     if (unavailable !== sigs.unavailable) {
       sigs.unavailable = unavailable;
       if (refs.modeSlot) {
         refs.modeSlot.innerHTML = unavailable
           ? `<button class="btn btn-secondary btn-sm" type="button" data-qaction="run-fast-offline" data-qid="${esc(q.qid)}" ${q.identifying ? 'disabled' : ''}>Fast Offline Match</button>`
-          : `<span class="badge badge-amber">Queued · DINOv3 ViT-S+/16</span>`;
+          : `<span class="badge badge-amber">Queued · Waiting for Model</span>`;
       }
     } else if (unavailable && refs.modeSlot) {
       const fastBtn = refs.modeSlot.querySelector('[data-qaction="run-fast-offline"]');
@@ -2351,6 +2526,7 @@ function patchQueueCardEntry(entry, q) {
     setTextIfChanged(refs.cardIdEl, d.card.id);
     if (refs.dismissBtn) refs.dismissBtn.setAttribute('aria-label', `Dismiss ${d.card.name}`);
   }
+  setTextIfChanged(refs.engineTagEl, d.engineTag);
   if (d.badgesHtml !== sigs.badgesHtml && refs.badgesSlot) {
     sigs.badgesHtml = d.badgesHtml;
     refs.badgesSlot.innerHTML = d.badgesHtml;
@@ -2371,11 +2547,12 @@ function patchQueueCardEntry(entry, q) {
     refs.altsSlot.hidden = !d.altPillsHtml;
   }
 
-  // Refine bar: mount once, then patch status/value/disabled cleanly in-place (preserving input focus!)
+  // Refine bar: mount once, then patch status/options/value/disabled cleanly in-place (preserving input focus!)
   if (d.canRefine !== sigs.canRefine && refs.refineSlot) {
     sigs.canRefine = d.canRefine;
+    sigs.refineOptionsKey = d.refineOptionsKey;
     sigs.refineSummary = d.refineSummary;
-    refs.refineSlot.innerHTML = d.canRefine ? renderRefineMatchHtml(q) : '';
+    refs.refineSlot.innerHTML = d.canRefine ? renderRefineMatchHtml(q, d.refineOptions) : '';
     refs.refineSlot.hidden = !d.canRefine;
     refs.refineStatusSlot = refs.refineSlot.querySelector('[data-qslot="refine-status"]');
     refs.refineSerialInput = refs.refineSlot.querySelector('[data-qaction="refine-serial"]');
@@ -2395,8 +2572,16 @@ function patchQueueCardEntry(entry, q) {
     ) {
       refs.refineSerialInput.value = d.serialVal;
     }
-    if (refs.refineFinishSelect && refs.refineFinishSelect.value !== d.finishVal) {
-      refs.refineFinishSelect.value = d.finishVal;
+    if (refs.refineFinishSelect) {
+      if (d.refineOptionsKey !== sigs.refineOptionsKey) {
+        sigs.refineOptionsKey = d.refineOptionsKey;
+        refs.refineFinishSelect.innerHTML = d.refineOptions
+          .map((opt) => `<option value="${esc(opt.value)}">${esc(opt.label)}</option>`)
+          .join('');
+      }
+      if (refs.refineFinishSelect.value !== d.finishVal) {
+        refs.refineFinishSelect.value = d.finishVal;
+      }
     }
     if (refs.refineClearBtn) {
       refs.refineClearBtn.disabled = !d.canResetRefine;
@@ -2405,14 +2590,15 @@ function patchQueueCardEntry(entry, q) {
 
   // Finish select
   if (refs.finishSelect) {
+    refs.finishSelect.classList.toggle('is-single-finish', d.isSingleFinish);
     if (d.finishesKey !== sigs.finishesKey) {
       sigs.finishesKey = d.finishesKey;
-      refs.finishSelect.innerHTML = d.finishes
-        .map((f) => `<option value="${esc(f)}">${esc(formatFinishLabel(f))}</option>`)
+      refs.finishSelect.innerHTML = d.finishOptions
+        .map((opt) => `<option value="${esc(opt.value)}">${esc(opt.label)}</option>`)
         .join('');
     }
-    if (refs.finishSelect.value !== q.finish) {
-      refs.finishSelect.value = q.finish;
+    if (refs.finishSelect.value !== d.selectedFinish) {
+      refs.finishSelect.value = d.selectedFinish;
     }
   }
 
@@ -2466,6 +2652,8 @@ async function commitQueueItemToPortfolio(qid, { skipReload = false, silent = fa
   if (cachedAddBtn) cachedAddBtn.disabled = true;
 
   try {
+    const availFinishes = getCardFinishes(q);
+    const chosenFinish = availFinishes.includes(q.finish) ? q.finish : availFinishes[0];
     await addOrMergePortfolioItem({
       cardId: card.id,
       name: card.name,
@@ -2474,8 +2662,9 @@ async function commitQueueItemToPortfolio(qid, { skipReload = false, silent = fa
       setName: card.setName,
       setOfficial: card.setOfficial ?? null,
       imageBase: card.imageBase || '',
-      finish: q.finish,
-      availableFinishes: q.pricing?.availableFinishes?.length ? q.pricing.availableFinishes : [q.finish],
+      finishMask: card.finishMask ?? 0,
+      finish: chosenFinish,
+      availableFinishes: availFinishes.length ? availFinishes : [chosenFinish],
       condition: q.condition,
       qty: q.qty,
       pricing: q.pricing,
@@ -2561,18 +2750,6 @@ async function reloadPortfolioAndSnapshot() {
       cardCount: summary.totalCards,
       uniqueCount: summary.uniqueCards,
     });
-  } else {
-    const existingSnaps = await getSnapshots();
-    const today = new Date().toISOString().slice(0, 10);
-    if (existingSnaps.some((s) => s.date === today)) {
-      await recordSnapshot({
-        marketTotal: 0,
-        cashTotal: 0,
-        creditTotal: 0,
-        cardCount: 0,
-        uniqueCount: 0,
-      });
-    }
   }
   state.snapshots = await getSnapshots();
   syncHeaderAndBadges();
@@ -2646,17 +2823,25 @@ function renderPortfolioHeader(summary) {
     `${summary.uniqueCards} ${summary.uniqueCards === 1 ? 'print' : 'prints'}${summary.spreadWarningCount ? ` · ⚠ ${summary.spreadWarningCount} spread` : ''}`
   );
 
-  // Sparkline (rebuild only when snapshots or rounded market total changed)
+  // Sparkline (only show when portfolio has cards and at least one snapshot)
   const sparkEl = document.getElementById('portfolioSparkline') || document.querySelector('.sparkline-panel');
   if (sparkEl) {
-    sparkEl.classList.toggle('is-empty', state.portfolio.length === 0 && state.snapshots.length === 0);
-    const lastSnap = state.snapshots[state.snapshots.length - 1];
-    const sparkKey = `${state.snapshots.length}|${lastSnap?.date || ''}|${lastSnap?.marketTotal ?? ''}|${Math.round(summary.totalCondAdj * 100)}`;
-    if (sparkKey !== _lastSparklineKey) {
-      _lastSparklineKey = sparkKey;
-      sparkEl.innerHTML = buildSparklineSvg(state.snapshots, {
-        currentMarket: summary.totalCondAdj,
-      });
+    const showSparkline = state.portfolio.length > 0 && state.snapshots.length > 0;
+    sparkEl.classList.toggle('is-empty', !showSparkline);
+    if (!showSparkline) {
+      if (_lastSparklineKey !== 'empty') {
+        _lastSparklineKey = 'empty';
+        sparkEl.innerHTML = '';
+      }
+    } else {
+      const lastSnap = state.snapshots[state.snapshots.length - 1];
+      const sparkKey = `1|${state.snapshots.length}|${lastSnap?.date || ''}|${lastSnap?.marketTotal ?? ''}|${Math.round(summary.totalCondAdj * 100)}`;
+      if (sparkKey !== _lastSparklineKey) {
+        _lastSparklineKey = sparkKey;
+        sparkEl.innerHTML = buildSparklineSvg(state.snapshots, {
+          currentMarket: summary.totalCondAdj,
+        });
+      }
     }
   }
 
@@ -2726,12 +2911,18 @@ function getActivePlatformsKey() {
 }
 
 function getPortfolioRowSigs(item, val, activePresetShort, platKey) {
-  const finishes = item.availableFinishes?.length ? item.availableFinishes : [item.finish || 'holofoil'];
-  const finishesKey = finishes.join('|');
+  const finishes = getPortfolioItemFinishes(item);
+  const isSingleFinish = Boolean(item.pricing && finishes.length === 1);
+  const finishOptions = finishes.map((f) => ({
+    value: f,
+    label: formatFinishOptionLabel(f, item.pricing, isSingleFinish),
+  }));
+  const finishLabelsKey = finishOptions.map((o) => `${o.value}=${o.label}`).join('|');
+  const finishesKey = `${finishes.join('|')}::${finishLabelsKey}`;
   const chipsSig = `${val.spreadWarning ? (val.spreadRatio ?? 'spread') : ''}|${val.buyoutWarning ? 1 : 0}|${val.sources?.tcgplayer || ''}|${val.usedJustTcgCondition ? 1 : 0}`;
-  const dataSig = `${item.finish}|${item.condition}|${val.qty}|${finishesKey}|${chipsSig}|${item.pricing?.updatedAt || ''}|${item.updatedAt || ''}|${item.pricing?.eurToUsd || ''}|${val.buyoutWarning ? 1 : 0}|${platKey}`;
+  const dataSig = `${item.finish}|${item.condition}|${val.qty}|${finishesKey}|${isSingleFinish ? 1 : 0}|${chipsSig}|${item.pricing?.updatedAt || ''}|${item.updatedAt || ''}|${item.pricing?.eurToUsd || ''}|${val.buyoutWarning ? 1 : 0}|${platKey}`;
   const priceSig = `${val.hasPrice ? 1 : 0}|${Math.round(val.totalCondAdj * 100)}|${Math.round(val.totalActivePayout * 100)}|${Math.round(val.totalCredit * 100)}|${activePresetShort}`;
-  return { finishes, finishesKey, chipsSig, dataSig, priceSig };
+  return { finishes, finishOptions, isSingleFinish, finishesKey, chipsSig, dataSig, priceSig };
 }
 
 function buildPortfolioChipsHtml(val) {
@@ -2755,7 +2946,7 @@ function buildPortfolioChipsHtml(val) {
   return `${spreadChip}${buyoutChip}${srcChip}`;
 }
 
-function buildPortfolioRowHtml(item, val, activePresetShort, finishes) {
+function buildPortfolioRowHtml(item, val, activePresetShort, sigs) {
   const condDef = getConditionByCode(item.condition) || CONDITIONS[0];
   const links = buildDeepLinks(item, item.pricing, item.finish);
   const priceSourceLine = formatPriceSourceStrip(item.pricing, item.finish, state.settings, {
@@ -2765,17 +2956,17 @@ function buildPortfolioRowHtml(item, val, activePresetShort, finishes) {
 
   return `
     <article class="portfolio-item-card" data-uid="${esc(item.uid)}">
-      <img class="pf-thumb" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg'" loading="lazy" decoding="async" />
+      <img class="pf-thumb" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg?v=2'" loading="lazy" decoding="async" />
 
       <div class="pf-identity">
         <div class="pf-name">
           <span>${esc(item.name)}</span>
           <span class="muted-note">${esc(formatSerial(item.localId, item.setOfficial))}</span>
-          <span data-pf="chips" style="display:contents;">${buildPortfolioChipsHtml(val)}</span>
+          <span class="pf-chips" data-pf="chips">${buildPortfolioChipsHtml(val)}</span>
         </div>
         <div class="pf-set">${esc(item.setName || item.setId)} · <code>${esc(item.cardId)}</code></div>
-        <div class="muted-note" data-price-source-strip style="line-height:1.35;margin-top:4px;">${esc(priceSourceLine)}</div>
-        <div class="deep-links-row" style="margin-top:6px;">
+        <div class="muted-note price-source-strip" data-price-source-strip>${esc(priceSourceLine)}</div>
+        <div class="deep-links-row">
           <a class="deep-link" data-pf-link="tcgplayer" href="${esc(links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
           <a class="deep-link" data-pf-link="ebay" href="${esc(links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
           <a class="deep-link" data-pf-link="pc" href="${esc(links.priceCharting)}" target="_blank" rel="noopener noreferrer">PriceCharting ↗</a>
@@ -2783,9 +2974,9 @@ function buildPortfolioRowHtml(item, val, activePresetShort, finishes) {
       </div>
 
       <div class="pf-inline-controls">
-        <select class="mini-select" data-pfaction="finish" data-uid="${esc(item.uid)}" aria-label="Finish">
-          ${finishes
-            .map((f) => `<option value="${esc(f)}" ${f === item.finish ? 'selected' : ''}>${esc(formatFinishLabel(f))}</option>`)
+        <select class="mini-select${sigs.isSingleFinish ? ' is-single-finish' : ''}" data-pfaction="finish" data-uid="${esc(item.uid)}" aria-label="Finish">
+          ${sigs.finishOptions
+            .map((opt) => `<option value="${esc(opt.value)}" ${opt.value === item.finish ? 'selected' : ''}>${esc(opt.label)}</option>`)
             .join('')}
         </select>
 
@@ -2794,7 +2985,7 @@ function buildPortfolioRowHtml(item, val, activePresetShort, finishes) {
           <span data-pf="cond-code">${esc(condDef.code)}</span>
         </button>
 
-        <div class="qty-stepper" style="height:30px;">
+        <div class="qty-stepper">
           <button type="button" data-pfaction="qty-dec" data-uid="${esc(item.uid)}" aria-label="Decrease quantity">−</button>
           <span data-pf="qty">${val.qty}</span>
           <button type="button" data-pfaction="qty-inc" data-uid="${esc(item.uid)}" aria-label="Increase quantity">+</button>
@@ -2877,10 +3068,11 @@ function patchPortfolioRowEntry(entry, item, val, activePresetShort, sigs) {
       refs.chipsSlot.innerHTML = buildPortfolioChipsHtml(val);
     }
     if (refs.finishSel) {
+      refs.finishSel.classList.toggle('is-single-finish', sigs.isSingleFinish);
       if (entry.finishesKey !== sigs.finishesKey) {
         entry.finishesKey = sigs.finishesKey;
-        refs.finishSel.innerHTML = sigs.finishes
-          .map((f) => `<option value="${esc(f)}">${esc(formatFinishLabel(f))}</option>`)
+        refs.finishSel.innerHTML = sigs.finishOptions
+          .map((opt) => `<option value="${esc(opt.value)}">${esc(opt.label)}</option>`)
           .join('');
       }
       if (refs.finishSel.value !== item.finish) {
@@ -2923,7 +3115,7 @@ function renderPortfolioList(enriched) {
         <div class="empty-state-card">
           <h3>No cards yet</h3>
           <p>Scan cards or add from catalog to track value and payouts.</p>
-          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+          <div class="empty-state-actions">
             <button class="btn btn-primary btn-sm" type="button" data-action="go-scan">Open Scanner</button>
             <button class="btn btn-secondary btn-sm" type="button" data-action="open-manual-add">+ Add Card</button>
           </div>
@@ -2967,7 +3159,7 @@ function renderPortfolioList(enriched) {
     rowSigs[i] = sigs;
     if (!portfolioRowCache.has(item.uid)) {
       missingMeta.push({ uid: item.uid, sigs });
-      missingHtml.push(buildPortfolioRowHtml(item, val, activePresetShort, sigs.finishes));
+      missingHtml.push(buildPortfolioRowHtml(item, val, activePresetShort, sigs));
     }
   }
 
@@ -3026,6 +3218,7 @@ async function refreshAllPortfolioPrices() {
         name: item.name,
         localId: item.localId,
         setName: item.setName,
+        finishMask: item.finishMask ?? 0,
       });
     }
     if (btn) {
@@ -3045,10 +3238,17 @@ async function refreshAllPortfolioPrices() {
       const bundle = bundles.get(liveItem.cardId);
       if (!bundle) continue;
       try {
+        const nextFinishes = bundle.availableFinishes?.length ? bundle.availableFinishes : liveItem.availableFinishes;
+        const nextFinish =
+          Array.isArray(nextFinishes) && nextFinishes.length > 0 && !nextFinishes.includes(liveItem.finish)
+            ? resolvePricingFinish(liveItem.finish, nextFinishes) || bundle.defaultFinish || nextFinishes[0]
+            : liveItem.finish;
         await savePortfolioItem({
           ...liveItem,
+          finishMask: liveItem.finishMask ?? 0,
+          finish: nextFinish,
           pricing: bundle,
-          availableFinishes: bundle.availableFinishes?.length ? bundle.availableFinishes : liveItem.availableFinishes,
+          availableFinishes: nextFinishes,
         });
         okCount += 1;
       } catch (err) {
@@ -3470,7 +3670,7 @@ function runCatalogSearch(rawQuery) {
     .map(
       (c, idx) => `
       <button class="search-result-btn" type="button" data-pick-idx="${idx}">
-        <img src="${esc(cardImageUrl(c.imageBase, 'low'))}" alt="" onerror="this.src='assets/icon.svg'" loading="lazy" />
+        <img src="${esc(cardImageUrl(c.imageBase, 'low'))}" alt="" onerror="this.src='assets/icon.svg?v=2'" loading="lazy" />
         <div>
           <div class="search-result-title">${esc(c.name)} <span class="muted-note">${esc(formatSerial(c.localId, c.setOfficial))}</span></div>
           <div class="search-result-sub">${esc(c.setName || c.setId)} · <code>${esc(c.id)}</code></div>
@@ -3542,6 +3742,7 @@ async function applyPickedCatalogCard(card) {
       qItem.identifying = false;
       qItem.refinedActive = false;
       qItem.userChangedFinish = false;
+      qItem.finish = deriveInitialFinishes(card.finishMask, 'holofoil')[0];
       qItem.pricing = null;
       qItem.pricingLoading = true;
       flushQueueRender();
@@ -3575,7 +3776,7 @@ async function applyPickedCatalogCard(card) {
       ocr: null,
       mode: 'manual',
       timingsMs: null,
-      finish: 'holofoil',
+      finish: deriveInitialFinishes(card.finishMask, 'holofoil')[0],
       condition: 'NM',
       qty: 1,
       pricing: null,
@@ -3595,6 +3796,7 @@ async function applyPickedCatalogCard(card) {
       bundle = null;
     }
     try {
+      const fallbackFinishes = deriveInitialFinishes(card.finishMask, 'holofoil');
       await addOrMergePortfolioItem({
         cardId: card.id,
         name: card.name,
@@ -3603,8 +3805,9 @@ async function applyPickedCatalogCard(card) {
         setName: card.setName,
         setOfficial: card.setOfficial ?? null,
         imageBase: card.imageBase || '',
-        finish: bundle?.defaultFinish || 'holofoil',
-        availableFinishes: bundle?.availableFinishes?.length ? bundle.availableFinishes : ['holofoil'],
+        finishMask: card.finishMask ?? 0,
+        finish: bundle?.defaultFinish || fallbackFinishes[0],
+        availableFinishes: bundle?.availableFinishes?.length ? bundle.availableFinishes : fallbackFinishes,
         condition: 'NM',
         qty: 1,
         pricing: bundle,
@@ -3689,6 +3892,7 @@ function wireGlobalEvents() {
           qItem.pricing = null;
           qItem.pricingLoading = true;
           qItem.userChangedFinish = false;
+          qItem.finish = deriveInitialFinishes(qItem.candidates[altIdx].finishMask, 'holofoil')[0];
           flushQueueRender();
           await loadPricingForQueueItem(qid);
         }
@@ -4016,15 +4220,28 @@ function wireGlobalEvents() {
         showToast(`Refreshing ${item.name}…`);
         try {
           const bundle = await fetchCardPricing(
-            { id: item.cardId, name: item.name, localId: item.localId, setName: item.setName },
+            {
+              id: item.cardId,
+              name: item.name,
+              localId: item.localId,
+              setName: item.setName,
+              finishMask: item.finishMask ?? 0,
+            },
             { forceRefresh: true }
           );
           const live = state.portfolio.find((p) => p.uid === uid);
           if (live) {
+            const nextFinishes = bundle.availableFinishes?.length ? bundle.availableFinishes : live.availableFinishes;
+            const nextFinish =
+              Array.isArray(nextFinishes) && nextFinishes.length > 0 && !nextFinishes.includes(live.finish)
+                ? resolvePricingFinish(live.finish, nextFinishes) || bundle.defaultFinish || nextFinishes[0]
+                : live.finish;
             await savePortfolioItem({
               ...live,
+              finishMask: live.finishMask ?? 0,
+              finish: nextFinish,
               pricing: bundle,
-              availableFinishes: bundle.availableFinishes?.length ? bundle.availableFinishes : live.availableFinishes,
+              availableFinishes: nextFinishes,
             });
             await reloadPortfolioAndSnapshot();
           }
@@ -4059,6 +4276,11 @@ function wireGlobalEvents() {
   });
 
   // Settings & Benchmarks Events
+  document.getElementById('settingsBenchmarksDrawer')?.addEventListener('toggle', (e) => {
+    if (e.currentTarget.open) {
+      renderBenchmarksSection();
+    }
+  });
   document.getElementById('reloadBenchmarksBtn')?.addEventListener('click', () => {
     renderBenchmarksSection({ force: true });
   });
@@ -4086,7 +4308,7 @@ function wireGlobalEvents() {
       return;
     }
     btn.disabled = true;
-    statusText.textContent = 'Loading DINOv3 ViT-S+/16 Q4 (19.3 MB)…';
+    statusText.textContent = 'Loading vision model…';
     try {
       const res = await state.scannerMod.initScanner((info) => {
         updateEngineUI(info);
@@ -4094,13 +4316,13 @@ function wireGlobalEvents() {
       });
       const modSt = state.scannerMod.getScannerStatus?.() || {};
       if (res?.modelReady || modSt.modelReady) {
-        statusText.textContent = 'DINOv3 ViT-S+/16 ready.';
-        showToast('DINOv3 ViT-S+/16 ready', 'success');
+        statusText.textContent = 'Vision model ready.';
+        showToast('Vision model ready', 'success');
       } else if (modSt.modelLoading) {
-        statusText.textContent = 'Downloading DINOv3 ViT-S+/16 in background…';
+        statusText.textContent = 'Downloading vision model in background…';
       } else {
-        statusText.textContent = 'DINOv3 unavailable offline — using fast mode.';
-        showToast('DINOv3 unavailable offline — using fast mode', 'warning');
+        statusText.textContent = 'Model unavailable offline — using fast mode.';
+        showToast('Model unavailable offline — using fast mode', 'warning');
       }
     } catch (err) {
       statusText.textContent = `Preload failed: ${err?.message || 'error'}`;

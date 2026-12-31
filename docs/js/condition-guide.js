@@ -728,27 +728,36 @@ export function renderConditionLab(containerEl, opts = {}) {
       </section>
     </div>
 
-    <section class="cl-notes">
-      <div class="cl-panel is-pass"><h3 class="cl-h3" data-role="passes-title"></h3><ul data-role="passes-list"></ul></div>
-      <div class="cl-panel is-fail"><h3 class="cl-h3">Drops tier</h3><ul data-role="disqualifies-list"></ul></div>
+    <section class="cl-panel cl-rules-card cl-notes" aria-label="Tier criteria">
+      <div class="cl-rules-col is-pass">
+        <h3 class="cl-h3" data-role="passes-title"></h3>
+        <ul data-role="passes-list"></ul>
+      </div>
+      <div class="cl-rules-col is-fail">
+        <h3 class="cl-h3">Drops tier</h3>
+        <ul data-role="disqualifies-list"></ul>
+      </div>
     </section>
 
     <!-- Checklist -->
-    <section class="cl-panel" data-role="wizard-section">
-      <div class="cl-row">
+    <section class="cl-panel cl-wizard-panel" data-role="wizard-section">
+      <div class="cl-row cl-wizard-head">
         <div><h3 class="cl-h3">Grade your card</h3><p class="cl-subtitle">Check visible flaws — rounds conservatively.</p></div>
         <button type="button" class="cl-btn cl-btn-sm" data-role="wizard-reset">Clear</button>
       </div>
       <div class="cl-wizard-cats">
         ${WIZARD_CATEGORIES.map((cat) => `
-          <fieldset class="cl-wizard-cat"><legend>${escapeHtml(cat.title)}</legend>
-            ${cat.items.map((item) => `
-              <label class="cl-check-item" style="--tier:${getConditionByCode(item.cap).color}" data-check-wrap="${item.id}">
-                <input type="checkbox" value="${item.id}" data-check-input="${item.id}" />
-                <span class="cl-check-text"><span>${escapeHtml(item.label)}</span><small>${escapeHtml(item.hint)}</small></span>
-                <span class="cl-check-cap">${item.cap}</span>
-              </label>`).join('')}
-          </fieldset>`).join('')}
+          <div class="cl-wizard-cat" role="group" aria-labelledby="${uid}-cat-${cat.id}">
+            <h4 id="${uid}-cat-${cat.id}" class="cl-wizard-cat-title">${escapeHtml(cat.title)}</h4>
+            <div class="cl-check-list">
+              ${cat.items.map((item) => `
+                <label class="cl-check-item" style="--tier:${getConditionByCode(item.cap).color}" data-check-wrap="${item.id}">
+                  <input type="checkbox" value="${item.id}" data-check-input="${item.id}" />
+                  <span class="cl-check-text"><span>${escapeHtml(item.label)}</span><small>${escapeHtml(item.hint)}</small></span>
+                  <span class="cl-check-cap">${item.cap}</span>
+                </label>`).join('')}
+            </div>
+          </div>`).join('')}
       </div>
       <div class="cl-wizard-result" data-role="wizard-result" role="status" aria-live="polite">
         <div class="cl-rec-badge" data-role="rec-badge"><span data-role="rec-code">NM</span><small data-role="rec-mult">100%</small></div>
@@ -758,9 +767,11 @@ export function renderConditionLab(containerEl, opts = {}) {
     </section>
 
     <!-- Condition limits table -->
-    <section class="cl-panel">
-      <h3 class="cl-h3">Condition limits</h3>
-      <p class="cl-subtitle">Max per tier (<a href="${LIMITS_SOURCE}" target="_blank" rel="noopener noreferrer">TCGplayer standard</a>).</p>
+    <section class="cl-panel cl-limits-panel">
+      <div class="cl-section-head">
+        <h3 class="cl-h3">Condition limits</h3>
+        <p class="cl-subtitle">Max per tier (<a href="${LIMITS_SOURCE}" target="_blank" rel="noopener noreferrer">TCGplayer standard</a>).</p>
+      </div>
       <div class="cl-matrix-scroll">
         <table class="cl-matrix">
           <thead><tr><th scope="col">Flaw</th>${CONDITIONS.map((c) => `<th scope="col" data-matrix-col="${c.code}"><button type="button" class="cl-matrix-tier-btn" data-matrix-tier="${c.code}" style="--tier:${c.color}" aria-label="Select ${escapeHtml(c.label)} (${c.code})" aria-pressed="false">${c.code}</button></th>`).join('')}</tr></thead>
@@ -1319,9 +1330,14 @@ export function renderConditionLab(containerEl, opts = {}) {
   }
 
   function updatePhotoTransform() {
-    const maxPan = Math.max(0, (state.photoZoom - 1) * 140);
-    state.photoPanX = Math.max(-maxPan, Math.min(maxPan, state.photoPanX));
-    state.photoPanY = Math.max(-maxPan, Math.min(maxPan, state.photoPanY));
+    const zoomed = state.photoZoom > 1.01;
+    const vw = els.photoViewport?.clientWidth || 280;
+    const vh = els.photoViewport?.clientHeight || 390;
+    const maxPanX = Math.max(0, (state.photoZoom - 1) * vw * 0.5);
+    const maxPanY = Math.max(0, (state.photoZoom - 1) * vh * 0.5);
+    state.photoPanX = Math.max(-maxPanX, Math.min(maxPanX, state.photoPanX));
+    state.photoPanY = Math.max(-maxPanY, Math.min(maxPanY, state.photoPanY));
+    els.photoViewport?.classList.toggle('is-zoomed', zoomed);
     els.photoImg.style.transform =
       `translate3d(calc(-50% + ${state.photoPanX.toFixed(1)}px), calc(-50% + ${state.photoPanY.toFixed(1)}px), 0) scale(${state.photoZoom.toFixed(2)})`;
     els.zoomSlider.value = String(state.photoZoom);
