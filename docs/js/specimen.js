@@ -348,7 +348,7 @@ const FOILS = {
   sheen: [150, 150, '<path d="M0,150L150,0H110L0,110zM150,60V20L20,150h40z" opacity=".55"/><path d="M150,150v-40l-40,40z" opacity=".8"/>'],
   web: [80, 80, '<path d="M0,20q20,-18 40,0t40,0M0,60q20,18 40,0t40,0M20,0q18,20 0,40t0,40M60,0q-18,20 0,40t0,40" fill="none" stroke="#fff" stroke-width="3.5"/>'],
   line: [22, 40, '<rect width="5" height="40" opacity=".75"/><rect x="11" width="2" height="40" opacity=".6"/>'],
-  mirror: [200, 200, '<path d="M0,0h60L0,60zM200,200h-90l90-90zM120,0h50L0,170v-50z" opacity=".32"/>'],
+  mirror: [200, 200, '<path d="M0,0h60L0,60zM200,0v60L60,200H0zM112,0h22L0,134v-22zM200,112v22l-66,66h-22z" opacity=".32"/>'],
   etch: [36, 36, '<path d="M0,9q9,-9 18,0t18,0M0,18q9,-9 18,0t18,0M0,27q9,-9 18,0t18,0M0,36q9,-9 18,0t18,0" fill="none" stroke="#fff" stroke-width="1.7"/>'],
 };
 const AREA = {
