@@ -5,7 +5,7 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v8';
+const CACHE_NAME = 'pokevault-static-v9';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -14,13 +14,13 @@ const CORE_ASSETS = [
   './assets/fonts/fredoka.woff2',
   './assets/scene-wide.webp',
   './assets/scene-tall.webp',
-  './css/styles.css?v=8',
-  './css/condition-lab.css?v=8',
-  './css/bubble.css?v=8',
-  './css/intro.css?v=8',
+  './css/styles.css?v=9',
+  './css/condition-lab.css?v=9',
+  './css/bubble.css?v=9',
+  './css/intro.css?v=9',
   './js/intro.js?v=4',
-  './js/bubble-ui.js?v=8',
-  './js/app.js?v=8',
+  './js/bubble-ui.js?v=9',
+  './js/app.js?v=9',
   './js/camera.js',
   './js/pricing.js',
   './js/portfolio.js',

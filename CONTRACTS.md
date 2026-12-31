@@ -17,7 +17,7 @@ This document defines the exact binary formats, JSON schemas, JS module exports,
 
 | Lane | Role | Owns |
 |---|---|---|
-| Subagent 1 | Vision & Index Architect | `ml/*`, `docs/js/quad-detector.js`, `docs/js/ocr-parser.js`, `docs/js/scanner-engine.js`, `docs/data/index-manifest.json`, `docs/data/cards-meta.json.gz`, `docs/data/embeddings-int8.bin.gz`, `docs/data/phash-index.bin.gz` |
+| Subagent 1 | Vision & Index Architect | `ml/*`, `docs/js/quad-detector.js`, `docs/js/ocr-parser.js`, `docs/js/scanner-engine.js`, `docs/data/index-manifest.json`, `docs/data/cards-meta.json.gz`, `docs/data/embeddings-int8.bin.gz`, `docs/data/phash-index.bin.gz`, `docs/data/card-finishes.bin.gz` |
 | Subagent 2 | Wild Photo Benchmark Engineer | `benchmarks/*` (`METHODOLOGY.md`, `fetch_wild_photos.py`, `generate_stress_suite.py`, `evaluate.py`, `ground_truth.json`, `reports/*`) |
 | Subagent 3 | Mobile PWA & Portfolio Engineer | `docs/index.html`, `docs/manifest.json`, `docs/sw.js`, `docs/css/styles.css`, `docs/js/app.js`, `docs/js/camera.js`, `docs/js/pricing.js`, `docs/js/portfolio.js`, `docs/js/storage.js`, `docs/js/deep-links.js`, `scripts/sync_fallback_prices.py`, `.github/workflows/refresh-data.yml`, `docs/data/tcgcsv-fallback.json.gz` |
 | Subagent 4 | Condition Lab & QA Auditor | `docs/js/condition-guide.js`, `docs/css/condition-lab.css`, `tests/*`, `AUDIT_REPORT.md` |
@@ -131,6 +131,11 @@ Displayed inside the PWA's "Benchmarks & Settings" tab. Strictly separates `real
 }
 ```
 
+### 7. `docs/data/card-finishes.bin.gz`
+Gzipped raw binary `Uint8Array` of length `count` bytes (1 byte per card, aligned 1:1 by row index with `cards-meta.json.gz`).
+- Each byte is a compact bitmask encoding the card's known finish/variant availability (normal, holofoil, reverseHolofoil, firstEdition, fullArt/ultra, etc., with the exact bit layout declared in `docs/data/index-manifest.json`).
+- Loaded lazily alongside the card index so `identifyCard()` (via `suggestedFinish`) and `refineCardMatch()` can filter and re-rank candidate finishes 100% offline with zero extra network calls.
+
 ---
 
 ## Shared JavaScript Module Interfaces
@@ -180,13 +185,46 @@ export async function detectCardsInImage(source, options = {}) {}
  *   }>,
  *   lookAlikeWarning: boolean,
  *   lookAlikeReason: string|null,
+ *   suggestedFinish: string|null, // additive V5 finish suggestion (e.g. 'holofoil'|'reverseHolofoil'|'normal'|'1stEditionHolofoil')
+ *   _shortlist?: Array<object>,   // additive V5 cached candidate pool used by refineCardMatch()
  *   ocr: { rawName: string, rawSerial: string, normalizedSerial: string, setTotal: number|null },
  *   mode: 'dinov2+phash+ocr'|'dinov2+phash'|'phash-only',
  *   timingsMs: { total: number, embed: number, ocr: number, rank: number }
  * }>}
  */
 export async function identifyCard(cropCanvas, options = {}) {}
+
+/**
+ * Refines an existing identifyCard() result using a user-entered serial number,
+ * finish filter, and/or optional set hint without re-running DINOv2 inference.
+ * Consumers should guard `if (scannerMod?.refineCardMatch)` for backward compatibility
+ * with cached older engine builds.
+ * @param {object} scanResult - Full result object returned by identifyCard()
+ * @param {{
+ *   serial?: string,    // e.g. '51/99', 'BW38', '13', 'SL1', '223/197'
+ *   finish?: 'any'|'holofoil'|'reverseHolofoil'|'normal'|'firstEdition'|'fullArt',
+ *   setHint?: string,
+ *   topK?: number
+ * }} [options]
+ * @returns {{
+ *   candidates: Array<object>,
+ *   refinedBy: { serial: string, finish: string, setHint: string },
+ *   suggestedFinish: string|null,
+ *   lookAlikeWarning: boolean,
+ *   lookAlikeReason: string|null
+ * }}
+ */
+export function refineCardMatch(scanResult, options = {}) {}
 ```
+
+### Scan Review Queue Refine Hooks (`docs/js/app.js` — Preserved for UI Redesigns)
+Each identified `.review-card` inside `#scanQueueList` renders a compact Refine Match bar (when `q.lastScanResult` and `scannerMod.refineCardMatch` are available) using only existing `docs/css/styles.css` classes (`.field-label`, `.text-input`, `.select-input`, `.btn`, `.btn-secondary`, `.btn-ghost`, `.btn-sm`, `.badge`, `.badge-emerald`) and these preserved `data-*` hooks (each action element carries `data-qid`):
+- `data-refine-bar` — outer wrapper for the Refine Match controls
+- `data-refine-status` — subtle status pill shown when `refinedActive` is true (e.g. `Refined by: BW38 · Holofoil`)
+- `data-qaction="refine-serial"` — `<input type="text">` for card serial (`input` syncs state without re-rendering; `Enter` triggers refine)
+- `data-qaction="refine-finish"` — `<select>` with options `any`, `holofoil`, `reverseHolofoil`, `normal`, `firstEdition`, `fullArt` (`change` triggers refine immediately)
+- `data-qaction="refine-apply"` — `<button type="button">` to apply serial/finish refinement
+- `data-qaction="refine-clear"` — `<button type="button">` to reset to original `baseCandidates` and clear refine inputs
 
 ### `docs/js/condition-guide.js`
 ```js

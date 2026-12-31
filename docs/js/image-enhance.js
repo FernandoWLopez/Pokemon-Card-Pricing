@@ -18,6 +18,10 @@ export const QUALITY_THRESHOLDS = Object.freeze({
   glareKneeCeiling: 240.0,
   castDiffMin: 65.0,
   castMinP99Max: 155.0,
+  goldP99RMin: 195.0,
+  goldP99GMin: 165.0,
+  goldP99BMax: 155.0,
+  goldWarmExcessMin: 28.0,
 });
 
 // Exact white-noise variance transfer factors (matches ml/enhance.py verbatim)
@@ -318,9 +322,27 @@ export function enhanceForRecognition(source, quality = null, options = {}) {
   const [p1B, p99B] = histPercentilesRgbaChannel(d, n, 2, 1, 99);
   const castDiff = Math.abs(p99R - p99B);
   const minP99 = Math.min(p99R, p99G, p99B);
-  const needCast =
+  const rawNeedCast =
     castDiff >= QUALITY_THRESHOLDS.castDiffMin &&
     minP99 <= QUALITY_THRESHOLDS.castMinP99Max;
+
+  // Gold/Yellow/Metallic guard: genuine warm gold/yellow card stock has high R & G
+  // highlights with low B and strong warm excess ((R+G)/2 - B); do NOT stretch B toward silver!
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    sumR += d[p];
+    sumG += d[p + 1];
+    sumB += d[p + 2];
+  }
+  const warmExcess = n > 0 ? (((sumR + sumG) * 0.5 - sumB) / n) : 0.0;
+  const isGoldPalette =
+    p99R >= QUALITY_THRESHOLDS.goldP99RMin &&
+    p99G >= QUALITY_THRESHOLDS.goldP99GMin &&
+    p99B < QUALITY_THRESHOLDS.goldP99BMax &&
+    warmExcess > QUALITY_THRESHOLDS.goldWarmExcessMin;
+  const needCast = rawNeedCast && !isGoldPalette;
 
   if (!needGlare && !needDark && !needCast && !deblurMild) {
     return srcCanvas;
@@ -344,29 +366,56 @@ export function enhanceForRecognition(source, quality = null, options = {}) {
     }
   }
 
-  // 2. Gentle 1%..99% clipped per-channel stretch blended with original
+  // 2. Gentle 1%..99% exposure / white-balance lift (blended 0.38..0.50):
+  //    - True non-gold lighting cast: per-channel R/G/B stretch
+  //    - Dim-room / dark card without true cast (or gold palette): uniform luminance-preserving
+  //      RGB scalar range scaling so hue ratios (R:G:B) stay intact
   if (needDark || needCast) {
     const alpha = needDark ? 0.50 : 0.38;
     const invAlpha = 1.0 - alpha;
-    const spanR = Math.max(40.0, p99R - p1R);
-    const spanG = Math.max(40.0, p99G - p1G);
-    const spanB = Math.max(40.0, p99B - p1B);
 
-    for (let i = 0; i < n; i++) {
-      const nr = Math.max(0, Math.min(1, (rArr[i] - p1R) / spanR));
-      const ng = Math.max(0, Math.min(1, (gArr[i] - p1G) / spanG));
-      const nb = Math.max(0, Math.min(1, (bArr[i] - p1B) / spanB));
-      let rv = invAlpha * rArr[i] + alpha * (4.0 + nr * 244.0);
-      let gv = invAlpha * gArr[i] + alpha * (4.0 + ng * 244.0);
-      let bv = invAlpha * bArr[i] + alpha * (4.0 + nb * 244.0);
-      if (needGlare) {
-        rv = applyGlareSoftKneeValue(rv);
-        gv = applyGlareSoftKneeValue(gv);
-        bv = applyGlareSoftKneeValue(bv);
+    if (needCast) {
+      const spanR = Math.max(40.0, p99R - p1R);
+      const spanG = Math.max(40.0, p99G - p1G);
+      const spanB = Math.max(40.0, p99B - p1B);
+
+      for (let i = 0; i < n; i++) {
+        const nr = Math.max(0, Math.min(1, (rArr[i] - p1R) / spanR));
+        const ng = Math.max(0, Math.min(1, (gArr[i] - p1G) / spanG));
+        const nb = Math.max(0, Math.min(1, (bArr[i] - p1B) / spanB));
+        let rv = invAlpha * rArr[i] + alpha * (4.0 + nr * 244.0);
+        let gv = invAlpha * gArr[i] + alpha * (4.0 + ng * 244.0);
+        let bv = invAlpha * bArr[i] + alpha * (4.0 + nb * 244.0);
+        if (needGlare) {
+          rv = applyGlareSoftKneeValue(rv);
+          gv = applyGlareSoftKneeValue(gv);
+          bv = applyGlareSoftKneeValue(bv);
+        }
+        rArr[i] = rv;
+        gArr[i] = gv;
+        bArr[i] = bv;
       }
-      rArr[i] = rv;
-      gArr[i] = gv;
-      bArr[i] = bv;
+    } else {
+      const uLo = Math.min(p1R, p1G, p1B);
+      const uHi = Math.max(p99R, p99G, p99B);
+      const uSpan = Math.max(40.0, uHi - uLo);
+
+      for (let i = 0; i < n; i++) {
+        const nr = Math.max(0, Math.min(1, (rArr[i] - uLo) / uSpan));
+        const ng = Math.max(0, Math.min(1, (gArr[i] - uLo) / uSpan));
+        const nb = Math.max(0, Math.min(1, (bArr[i] - uLo) / uSpan));
+        let rv = invAlpha * rArr[i] + alpha * (4.0 + nr * 244.0);
+        let gv = invAlpha * gArr[i] + alpha * (4.0 + ng * 244.0);
+        let bv = invAlpha * bArr[i] + alpha * (4.0 + nb * 244.0);
+        if (needGlare) {
+          rv = applyGlareSoftKneeValue(rv);
+          gv = applyGlareSoftKneeValue(gv);
+          bv = applyGlareSoftKneeValue(bv);
+        }
+        rArr[i] = rv;
+        gArr[i] = gv;
+        bArr[i] = bv;
+      }
     }
   }
 

@@ -380,6 +380,10 @@ body:not([data-view="scan"]) .scene-veil { opacity: 0.86; }
 .badge-amber { background: #ffe3ac; color: #6b4100; }
 .badge-danger { background: #ffd5cf; color: #8e1b14; }
 .accent-text, .wf-val.emerald, .control-hint, .sparkline-delta.positive { color: #456f17; }
+/* Refine Match bar (V5): its template sets small inline sizes for the old look */
+[data-refine-bar] { padding: 13px !important; border: 0 !important; border-radius: 20px !important; background: #6f5c9e17 !important; gap: 9px !important; }
+[data-refine-bar] :is(.text-input, .select-input) { min-height: 46px !important; padding: 0 14px !important; font-size: 1rem !important; }
+[data-refine-bar] .btn { flex: 1 1 110px; }
 .lookalike-banner { border: 0; border-radius: 20px; background: #ffe9bd; color: #5f3a00; font-size: 0.92rem; }
 .lookalike-banner strong { color: #5f3a00; }
 .thumb-box, .pf-thumb { border-radius: 9px; }

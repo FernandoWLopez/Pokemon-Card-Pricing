@@ -74,7 +74,388 @@ _BASE_NAME_SUFFIX_RE = re.compile(
     r"(?:[\s\-]+(?:ex|gx|vmax|vstar|v-union|v|break|prime|legend|lv\.?\s*x|star|δ|delta|prism\s*star|tag\s*team))+\s*$",
     re.IGNORECASE,
 )
+_SPECIES_POSSESSIVE_RE = re.compile(r"^.+?['\u2019]s\s+", re.IGNORECASE)
+_SPECIES_PREFIX_RE = re.compile(
+    r"^(?:mega|m|primal|shining|dark|light|radiant|alolan|galarian|hisuian|paldean|"
+    r"flying|surfing|detective|armored|origin\s+forme|shadow\s+rider|ice\s+rider|"
+    r"rapid\s+strike|single\s+strike|fusion\s+strike)\s+",
+    re.IGNORECASE,
+)
+_SPECIES_SUFFIX_RE = re.compile(
+    r"(?:[\s\-]+(?:ex|gx|vmax|vstar|v-union|v|break|prime|legend|lv\.?\s*x|star|"
+    r"\u2606|\u25c7|\u03b4|delta|prism\s*star|tag\s*team|x|y|gl|fb|e4|sp|g|c|4))+\s*$",
+    re.IGNORECASE,
+)
 _UPSIDE_DOWN_CUE_RE = re.compile(r"(?:\bdH\b|lepeds|8Jeu3|qOVN|ezoz|T35V|39VLS)", re.IGNORECASE)
+
+# V5 Contextual sibling surfacing constants (100% dual-parity with docs/js/scanner-engine.js)
+SIBLING_WEAK_VISUAL_GAP = 0.08
+SIBLING_WEAK_SCORE_GAP = 0.06
+SIBLING_MAX_RELATED = 6
+
+# V5 Card finish bitmask flags (1 byte per card in docs/data/card-finishes.bin.gz)
+FINISH_NORMAL = 1
+FINISH_HOLOFOIL = 2
+FINISH_REVERSE_HOLOFOIL = 4
+FINISH_FIRST_EDITION = 8
+FINISH_PROMO = 16
+FINISH_FULL_ART_OR_ULTRA = 32
+
+_REFINE_DIGIT_TRANS = str.maketrans({"O": "0", "o": "0", "Q": "0", "I": "1", "l": "1", "|": "1"})
+_REFINE_SUBSET_FRAC_RE = re.compile(
+    r"^(TG|GG|RC|SV|SH|SL|AR|RT|H)\s*([0-9OoIl|]{1,3})\s*[/\\]\s*(TG|GG|RC|SV|SH|SL|AR|RT|H)?\s*([0-9OoIl|]{1,3})$",
+    re.IGNORECASE,
+)
+_REFINE_PROMO_RE = re.compile(
+    r"^(SWSH|HGSS|SVP|BW|XY|SM|DP|MEP)\s*(?:-|EN|EM|CN)?\s*([0-9OoIl|]{1,4})(?:\s*[/\\]\s*([0-9OoIl|]{1,3}))?$",
+    re.IGNORECASE,
+)
+_REFINE_SUBSET_SOLO_RE = re.compile(
+    r"^(TG|GG|RC|SV|SH|SL|AR|RT|H)\s*-?\s*([0-9OoIl|]{1,3})$",
+    re.IGNORECASE,
+)
+_REFINE_STD_FRAC_RE = re.compile(r"^([0-9OoIl|]{1,4})\s*[/\\]\s*([0-9OoIl|]{1,4})$")
+_REFINE_NUM_ONLY_RE = re.compile(r"^([0-9OoIl|]{1,4})$")
+_REFINE_PROMO_SET_MAP = {
+    "BW": "bwp",
+    "SWSH": "swshp",
+    "XY": "xyp",
+    "SM": "smp",
+    "SVP": "svp",
+    "DP": "dpp",
+    "HGSS": "hgssp",
+    "MEP": "mep",
+}
+_FINISH_ALIASES = {
+    "": "any",
+    "any": "any",
+    "all": "any",
+    "auto": "any",
+    "holo": "holofoil",
+    "holofoil": "holofoil",
+    "foil": "holofoil",
+    "unlimitedholo": "holofoil",
+    "unlimitedholofoil": "holofoil",
+    "reverse": "reverseHolofoil",
+    "reverseholo": "reverseHolofoil",
+    "reverseholofoil": "reverseHolofoil",
+    "rev": "reverseHolofoil",
+    "revholo": "reverseHolofoil",
+    "normal": "normal",
+    "nonholo": "normal",
+    "nonfoil": "normal",
+    "standard": "normal",
+    "regular": "normal",
+    "unlimited": "normal",
+    "1st": "firstEdition",
+    "1sted": "firstEdition",
+    "1stedition": "firstEdition",
+    "first": "firstEdition",
+    "firstedition": "firstEdition",
+    "1steditionholofoil": "firstEdition",
+    "1steditionnormal": "firstEdition",
+    "fullart": "fullArt",
+    "ultra": "fullArt",
+    "ultrarare": "fullArt",
+    "fullartorultra": "fullArt",
+    "sir": "fullArt",
+    "ir": "fullArt",
+    "sar": "fullArt",
+    "altart": "fullArt",
+    "secret": "fullArt",
+    "secretrare": "fullArt",
+}
+
+
+def compute_suggested_finish(marks: dict[str, Any] | None, finish_mask: int = 0) -> str:
+    """Compute smart default finish from vintage marks + 1-byte card finish bitmask."""
+    mask = int(finish_mask or 0)
+    if marks and marks.get("firstEdition"):
+        return "1stEditionHolofoil" if (mask & FINISH_HOLOFOIL) else "1stEditionNormal"
+    if marks and marks.get("ecardReading") == "bars" and (mask & FINISH_REVERSE_HOLOFOIL):
+        return "reverseHolofoil"
+    if (mask & FINISH_HOLOFOIL) and not (mask & FINISH_NORMAL):
+        return "holofoil"
+    if (mask & FINISH_NORMAL) and not (mask & FINISH_HOLOFOIL):
+        return "normal"
+    if mask & FINISH_HOLOFOIL:
+        return "holofoil"
+    if mask & FINISH_NORMAL:
+        return "normal"
+    return "holofoil"
+
+
+def _normalize_finish(raw_finish: str | None) -> str:
+    key = re.sub(r"[\s_\-]+", "", str(raw_finish or "").strip().lower())
+    return _FINISH_ALIASES.get(key, "any")
+
+
+def _fix_refine_digits(s: str) -> str:
+    return re.sub(r"[^0-9]", "", (s or "").translate(_REFINE_DIGIT_TRANS))
+
+
+def _parse_refine_serial(raw_serial: str | None) -> dict[str, Any]:
+    """Parse user-typed or OCR full/partial serial for instant refine_card_match()."""
+    empty = {
+        "rawSerial": "",
+        "normalizedSerial": "",
+        "localPart": "",
+        "promoSetHint": None,
+        "setTotal": None,
+        "isPartial": False,
+    }
+    raw = str(raw_serial or "").strip()
+    if not raw:
+        return empty
+    cleaned = re.sub(r"^[\s#]+", "", raw).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if not cleaned:
+        return empty
+
+    # 1. Alphanumeric subset/gallery fraction (TG05/TG30, SL1/95, SL1/SL11, RC21/RC25, SV10/SV94, H1/H32)
+    m = _REFINE_SUBSET_FRAC_RE.match(cleaned)
+    if m:
+        prefix = m.group(1).upper()
+        num_s = _fix_refine_digits(m.group(2))
+        den_prefix = (m.group(3) or "").upper()
+        den_s = _fix_refine_digits(m.group(4))
+        if num_s and den_s and int(num_s) >= 1 and int(den_s) >= 1:
+            local_part = f"{prefix}{num_s}"
+            den_display = f"{den_prefix}{den_s}" if den_prefix else str(int(den_s))
+            return {
+                "rawSerial": cleaned,
+                "normalizedSerial": f"{local_part}/{den_display}",
+                "localPart": local_part,
+                "promoSetHint": None,
+                "setTotal": int(den_s),
+                "isPartial": False,
+            }
+
+    # 2. Known promo code (BW38, SWSH123, SVP 044, XY76, SM138, DP51, HGSS01, MEP001)
+    m = _REFINE_PROMO_RE.match(cleaned)
+    if m:
+        prefix = m.group(1).upper()
+        num_s = _fix_refine_digits(m.group(2))
+        den_s = _fix_refine_digits(m.group(3)) if m.group(3) else ""
+        if num_s and int(num_s) >= 1:
+            code = f"{prefix}{num_s}"
+            norm = f"{code}/{int(den_s)}" if (den_s and int(den_s) >= 1) else code
+            local_part = num_s if prefix == "SVP" else code
+            return {
+                "rawSerial": cleaned,
+                "normalizedSerial": norm,
+                "localPart": local_part,
+                "promoSetHint": _REFINE_PROMO_SET_MAP.get(prefix),
+                "setTotal": int(den_s) if (den_s and int(den_s) >= 1) else None,
+                "isPartial": False,
+            }
+
+    # 3. Standalone subset/gallery code (SL1, TG05, GG45, RC21, SV10, SH1, AR1, RT1, H1)
+    m = _REFINE_SUBSET_SOLO_RE.match(cleaned)
+    if m:
+        prefix = m.group(1).upper()
+        num_s = _fix_refine_digits(m.group(2))
+        if num_s and int(num_s) >= 1:
+            code = f"{prefix}{num_s}"
+            return {
+                "rawSerial": cleaned,
+                "normalizedSerial": code,
+                "localPart": code,
+                "promoSetHint": None,
+                "setTotal": None,
+                "isPartial": False,
+            }
+
+    # 4. Standard numeric fraction (51/99, 058/132, 223/197, O58/l32)
+    m = _REFINE_STD_FRAC_RE.match(cleaned)
+    if m:
+        num_s = _fix_refine_digits(m.group(1))
+        den_s = _fix_refine_digits(m.group(2))
+        if num_s and den_s and int(num_s) >= 1 and int(den_s) >= 1:
+            den_i = int(den_s)
+            return {
+                "rawSerial": cleaned,
+                "normalizedSerial": f"{num_s}/{den_i}",
+                "localPart": num_s,
+                "promoSetHint": None,
+                "setTotal": den_i,
+                "isPartial": False,
+            }
+
+    # 5. Partial bare numeric localId (13, 013, #13, O13, l3)
+    m = _REFINE_NUM_ONLY_RE.match(cleaned)
+    if m:
+        num_s = _fix_refine_digits(m.group(1))
+        if num_s and int(num_s) >= 1:
+            return {
+                "rawSerial": cleaned,
+                "normalizedSerial": num_s,
+                "localPart": num_s,
+                "promoSetHint": None,
+                "setTotal": None,
+                "isPartial": True,
+            }
+
+    # 6. Fallback to full OCR serial parser (handles BVV38, noisy phrases, etc.)
+    fallback = parse_serial_text(cleaned)
+    if fallback.get("normalizedSerial"):
+        return {**fallback, "isPartial": False}
+    return empty
+
+
+def _fast_strip_zeros(s: str) -> str:
+    """Fast zero-stripper matching strip_leading_zeros() without regex on numeric IDs."""
+    u = (s or "").strip().upper()
+    if u and u.isdigit():
+        return u.lstrip("0") or "0"
+    return strip_leading_zeros(u)
+
+
+def _score_refine_serial(
+    parsed: dict[str, Any],
+    card_local_id: str,
+    card_set_id: str,
+    card_set_official: int | None,
+) -> tuple[float, bool]:
+    """Return `(match_score_0_1, exact_raw_local_match)` for refine_card_match()."""
+    norm_serial = parsed.get("normalizedSerial") or ""
+    local_part = parsed.get("localPart") or ""
+    promo_hint = parsed.get("promoSetHint")
+    set_total = parsed.get("setTotal")
+    if not norm_serial or not local_part:
+        return 0.0, False
+
+    c_local_raw = str(card_local_id or "").strip().upper()
+    c_local_nz = _fast_strip_zeros(c_local_raw)
+    c_set = str(card_set_id or "").strip().lower()
+
+    q_local_raw = parsed.get("_qLocalRaw")
+    if q_local_raw is None:
+        q_local_raw = local_part.strip().upper()
+        q_local_nz = _fast_strip_zeros(q_local_raw)
+        q_norm_nz = _fast_strip_zeros(norm_serial.split("/")[0])
+        has_alpha = any(ch.isalpha() for ch in q_local_nz)
+        is_gal = q_local_raw.startswith(("TG", "GG", "RC", "SV"))
+        q_digits = re.sub(r"[^0-9]", "", q_local_raw).lstrip("0") if is_gal else ""
+        parsed["_qLocalRaw"] = q_local_raw
+        parsed["_qLocalNz"] = q_local_nz
+        parsed["_qNormNz"] = q_norm_nz
+        parsed["_hasAlpha"] = has_alpha
+        parsed["_isGal"] = is_gal
+        parsed["_qDigits"] = q_digits
+    else:
+        q_local_nz = parsed["_qLocalNz"]
+        q_norm_nz = parsed["_qNormNz"]
+        has_alpha = parsed["_hasAlpha"]
+        is_gal = parsed["_isGal"]
+        q_digits = parsed["_qDigits"]
+
+    exact_raw = c_local_raw == q_local_raw
+
+    if promo_hint:
+        local_match = exact_raw or (c_local_nz == q_local_nz) or (c_local_nz == q_norm_nz)
+        set_match = c_set == promo_hint
+        if local_match and set_match:
+            return 1.0, exact_raw
+        if local_match:
+            return 0.90, exact_raw
+        return 0.0, False
+
+    local_exact = exact_raw or (c_local_nz == q_local_nz)
+    if not local_exact and is_gal and q_digits:
+        c_digits = re.sub(r"[^0-9]", "", c_local_raw).lstrip("0")
+        if q_digits == c_digits and (
+            "tg" in c_set or "gg" in c_set or c_local_raw.startswith(("TG", "GG", "RC", "SV"))
+        ):
+            local_exact = True
+
+    total_exact = (
+        set_total is not None
+        and card_set_official is not None
+        and int(set_total) == int(card_set_official)
+    )
+    total_conflict = (
+        set_total is not None
+        and card_set_official is not None
+        and int(set_total) != int(card_set_official)
+    )
+
+    if has_alpha:
+        if local_exact and total_exact:
+            return 1.0, exact_raw
+        if local_exact:
+            return 0.96, exact_raw
+        return 0.0, False
+
+    if set_total is not None:
+        if local_exact and total_exact:
+            return 1.0, exact_raw
+        if local_exact and not total_conflict:
+            return 0.82, exact_raw
+        if local_exact and total_conflict:
+            return 0.20, False
+        if total_exact:
+            return 0.10, False
+        return 0.0, False
+
+    # Partial numeric serial (e.g. "13" or "013")
+    if local_exact:
+        return 0.90, exact_raw
+    return 0.0, False
+
+
+def _finish_refine_delta(norm_finish: str, mask: int) -> float:
+    """Exact V5 finish filter/boost delta from 1-byte finish bitmask."""
+    if norm_finish == "holofoil":
+        if (mask & FINISH_HOLOFOIL) and not (mask & FINISH_NORMAL):
+            return 0.32
+        if mask & FINISH_HOLOFOIL:
+            return 0.16
+        if mask & FINISH_NORMAL:
+            return -0.22
+        return -0.10
+    if norm_finish == "normal":
+        if (mask & FINISH_NORMAL) and not (mask & FINISH_HOLOFOIL):
+            return 0.32
+        if mask & FINISH_NORMAL:
+            return 0.16
+        return -0.25
+    if norm_finish == "reverseHolofoil":
+        return 0.28 if (mask & FINISH_REVERSE_HOLOFOIL) else -0.22
+    if norm_finish == "firstEdition":
+        return 0.28 if (mask & FINISH_FIRST_EDITION) else -0.22
+    if norm_finish == "fullArt":
+        return 0.30 if (mask & FINISH_FULL_ART_OR_ULTRA) else -0.20
+    return 0.0
+
+
+def _score_set_hint(clean_set_hint: str, card_set_id: str, card_set_name: str) -> float:
+    if not clean_set_hint:
+        return 0.0
+    h_low = clean_set_hint.lower()
+    sid_low = str(card_set_id or "").strip().lower()
+    sname_low = str(card_set_name or "").strip().lower()
+    if sid_low == h_low or sname_low == h_low:
+        return 0.25
+    h_alnum = normalize_alnum(clean_set_hint)
+    if not h_alnum:
+        return 0.0
+    sid_alnum = normalize_alnum(sid_low)
+    sname_alnum = normalize_alnum(sname_low)
+    if sid_alnum == h_alnum or sname_alnum == h_alnum:
+        return 0.25
+    if len(h_alnum) >= 4 and h_alnum in sname_alnum:
+        return 0.18
+    return 0.0
+
+
+def _compress_refine_score(raw_score: float) -> float:
+    """Strictly monotone compression of refined scores into [0, 0.998] (preserves exact rank order)."""
+    if raw_score <= 0.0:
+        return 0.0
+    if raw_score <= 0.94:
+        return raw_score
+    return 0.94 + 0.058 * (1.0 - math.exp(-(raw_score - 0.94) * 2.2))
 
 
 def has_upside_down_cue(raw_serial: str) -> bool:
@@ -85,7 +466,10 @@ def _whole_species_overlap(base_a: str, name_b: str) -> bool:
     """Return True if species base_a (len>=4) appears as a whole word inside name_b."""
     if len(base_a) < 4:
         return False
-    tokens = re.findall(r"[a-z0-9]+", (name_b or "").lower())
+    low_b = (name_b or "").lower()
+    if base_a not in low_b:
+        return False
+    tokens = re.findall(r"[a-z0-9]+", low_b)
     return base_a in tokens
 
 
@@ -100,6 +484,32 @@ def base_pokemon_name(name: str) -> str:
     """Normalize a card name to its base species/character for look-alike detection."""
     s = (name or "").strip()
     s = _BASE_NAME_SUFFIX_RE.sub("", s).strip()
+    return normalize_alnum(s)
+
+
+def species_root_name(name: str) -> str:
+    """Normalize a card name to its core species root for contextual sibling matching.
+
+    Strips owner possessives (Misty's, Blaine's, Team Rocket's), variant prefixes
+    (Mega, M, Shining, Dark, Light, Radiant, regional/form prefixes), and mechanical/form
+    suffixes (ex, EX, GX, V, VMAX, VSTAR, X, Y, LV.X, δ, ☆, etc.) so variants like
+    `Mega Charizard X ex` / `Mega Charizard Y ex` / `M Charizard EX` / `Charizard EX`
+    and `Magikarp` / `Shining Magikarp` / `Misty's Magikarp` share the same root token.
+    """
+    s = str(name or "").strip()
+    if not s:
+        return ""
+    s = _SPECIES_POSSESSIVE_RE.sub("", s).strip()
+    for _ in range(3):
+        nxt = _SPECIES_PREFIX_RE.sub("", s).strip()
+        if not nxt or nxt == s:
+            break
+        s = nxt
+    for _ in range(4):
+        nxt = _SPECIES_SUFFIX_RE.sub("", s).strip()
+        if not nxt or nxt == s:
+            break
+        s = nxt
     return normalize_alnum(s)
 
 
@@ -206,6 +616,9 @@ class CardRecognizer:
         # 4. 28-byte multi-zone pHash + 2x2 color index
         self.phash_index: np.ndarray = self._load_phash()
 
+        # 4b. Optional V5 1-byte per-card finish bitmask (docs/data/card-finishes.bin.gz)
+        self.finishes: np.ndarray | None = self._load_finishes()
+
         # 5. Optional V2/V3 Contrastive Blur/Webcam Residual Adapter (supports env POKEVAULT_ADAPTER_PATH)
         self.adapter_weights: dict[str, Any] | None = None
         self.adapter_path: Path | None = None
@@ -237,24 +650,34 @@ class CardRecognizer:
         self._phys_mask: np.ndarray = ~self.is_pocket_mask
         self._all_mask: np.ndarray = np.ones(self.count, dtype=np.bool_)
 
-        # Build fast serial lookup maps (OCR rescue) & species map (reprint twin detection)
+        # Build fast serial lookup maps (OCR rescue & V5 instant refine) & species maps (twin + sibling surfacing)
         self._id_to_idx: dict[str, int] = {}
         self._species_lookup: dict[str, list[int]] = {}
+        self._root_species_lookup: dict[str, list[int]] = {}
         self._serial_lookup: dict[str, list[int]] = {}
+        self._local_id_lookup: dict[str, list[int]] = {}
+        self._base_names: list[str] = [""] * self.count
+        self._root_names: list[str] = [""] * self.count
         for idx, row in enumerate(self.meta):
             self._id_to_idx[row[0]] = idx
-            if not self.is_pocket_mask[idx]:
-                bname = base_pokemon_name(row[1])
-                if len(bname) >= 3:
-                    self._species_lookup.setdefault(bname, []).append(idx)
+            bname = base_pokemon_name(row[1])
+            rname = species_root_name(row[1])
+            self._base_names[idx] = bname
+            self._root_names[idx] = rname
+            if not self.is_pocket_mask[idx] and len(bname) >= 3:
+                self._species_lookup.setdefault(bname, []).append(idx)
+            if rname:
+                self._root_species_lookup.setdefault(rname, []).append(idx)
             lid_nz = strip_leading_zeros(str(row[2]))
             set_id = str(row[3]).lower()
             set_off = row[5]
             if set_off is not None:
                 self._serial_lookup.setdefault(f"{lid_nz}/{set_off}", []).append(idx)
             self._serial_lookup.setdefault(f"{set_id}:{lid_nz}", []).append(idx)
-            if lid_nz and any(ch.isalpha() for ch in lid_nz):
-                self._serial_lookup.setdefault(lid_nz, []).append(idx)
+            if lid_nz:
+                self._local_id_lookup.setdefault(lid_nz, []).append(idx)
+                if any(ch.isalpha() for ch in lid_nz):
+                    self._serial_lookup.setdefault(lid_nz, []).append(idx)
 
         self._model_path = Path(model_path) if model_path else (MODEL_DIR / ONNX_VARIANT)
         self._intra_threads = intra_threads
@@ -286,6 +709,21 @@ class CardRecognizer:
         with gzip.open(self.data_dir / "phash-index.bin.gz", "rb") as f:
             buf = f.read()
         return np.frombuffer(buf, dtype=np.uint8).reshape((self.count, PHASH_BYTES))
+
+    def _load_finishes(self) -> np.ndarray | None:
+        """Load optional 1-byte per-card finish bitmask (returns None gracefully if absent)."""
+        finishes_rel = (self.manifest.get("files") or {}).get("cardFinishes") or "card-finishes.bin.gz"
+        finishes_path = self.data_dir / Path(str(finishes_rel)).name
+        if not finishes_path.exists():
+            return None
+        try:
+            raw = finishes_path.read_bytes()
+            buf = gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+            if len(buf) != self.count:
+                return None
+            return np.frombuffer(buf, dtype=np.uint8).copy()
+        except Exception:
+            return None
 
     def _get_session(self) -> ort.InferenceSession:
         if self._ort_session is None:
@@ -695,6 +1133,7 @@ class CardRecognizer:
                     "setOfficial": row[5],
                     "imageBase": row[6],
                     "score": round(float(final_score), 5),
+                    "finishMask": int(self.finishes[idx]) if self.finishes is not None else 0,
                     "signals": {
                         "visual": round(vis_s, 5),
                         "sharp": round(float(max(0.0, min(1.0, s_sharp[idx]))), 5),
@@ -722,6 +1161,7 @@ class CardRecognizer:
 
         out: dict[str, Any] = {
             "candidates": candidates,
+            "_shortlist": scored[:60],
             "lookAlikeWarning": look_alike_warning,
             "lookAlikeReason": look_alike_reason,
             "quality": quality,
@@ -761,6 +1201,7 @@ class CardRecognizer:
                 "has_name": has_name,
                 "cleaned_name": cleaned_name,
                 "ocr_full": ocr_full,
+                "force_phash_only": force_phash_only,
             }
         return out
 
@@ -922,6 +1363,7 @@ class CardRecognizer:
             "setOfficial": row[5],
             "imageBase": row[6],
             "score": round(float(final_score), 5),
+            "finishMask": int(self.finishes[idx]) if self.finishes is not None else 0,
             "signals": {
                 "visual": round(vis_s, 5),
                 "sharp": round(float(max(0.0, min(1.0, ctx["s_sharp"][idx]))), 5),
@@ -1569,6 +2011,26 @@ class CardRecognizer:
 
         res["verifier"] = verifier_meta
 
+        # Retain lightweight Top-60 shortlist (with any CRNN/verifier updates synced) before slicing to top_k
+        raw_shortlist = res.pop("_shortlist", None) or []
+        merged_shortlist: list[dict[str, Any]] = []
+        seen_sl: set[str] = set()
+        for c in res["candidates"]:
+            cid = c["id"]
+            if cid in seen_sl:
+                continue
+            seen_sl.add(cid)
+            merged_shortlist.append({**c, "signals": dict(c.get("signals") or {})})
+        for c in raw_shortlist:
+            if len(merged_shortlist) >= 60:
+                break
+            cid = c["id"]
+            if cid in seen_sl:
+                continue
+            seen_sl.add(cid)
+            merged_shortlist.append({**c, "signals": dict(c.get("signals") or {})})
+        res["_shortlist"] = merged_shortlist[:60]
+
         # Final slice to requested top_k before marks detection
         res["candidates"] = res["candidates"][: max(1, k)]
 
@@ -1604,7 +2066,605 @@ class CardRecognizer:
                 "ecardBottom": 0.0,
                 "ecardLeft": 0.0,
             }
+
+        top_mask = int(res["candidates"][0].get("finishMask", 0)) if res["candidates"] else 0
+        res["suggestedFinish"] = compute_suggested_finish(res.get("marks"), top_mask)
+
+        # V5 Contextual Sibling Surfacing (never modifies Top-1; replaces weak unrelated slots 1..top_k-1)
+        self.inject_contextual_siblings(
+            res,
+            top_k=k,
+            rank_ctx=rank_ctx,
+            include_pocket=not exclude_pocket,
+        )
         return res
+
+    def inject_contextual_siblings(
+        self,
+        scan_result: dict[str, Any],
+        top_k: int | None = None,
+        rank_ctx: dict[str, Any] | None = None,
+        include_pocket: bool | None = None,
+    ) -> dict[str, Any]:
+        """Surface same-species/reprint siblings in `relatedSiblings` (Top-6) and weak slots `candidates[1..top_k-1]`.
+
+        Invariants (100% dual-parity with docs/js/scanner-engine.js `injectContextualSiblings`):
+        - NEVER changes `candidates[0]` (Top-1) or its score/fields (only adds `matchContext: "top"`).
+        - NEVER reorders or displaces strong visual runners-up (`cand.visual >= c0.visual - 0.08` or
+          `cand.score >= c0.score - 0.06`).
+        - Replaces only weak unrelated slots (`cand.visual < c0.visual - 0.08` and
+          `cand.score < c0.score - 0.06`) with the highest-scoring contextual siblings not already present.
+        - Ensures zero duplicate IDs in `candidates` and `len(candidates) <= top_k`.
+        - Zero extra model inference (`< 1 ms` using pre-computed query visual scores or catalog dot-products).
+        """
+        if not isinstance(scan_result, dict):
+            return scan_result
+
+        orig_cands = list(scan_result.get("candidates") or [])
+        if not orig_cands:
+            scan_result["relatedSiblings"] = []
+            return scan_result
+
+        k = max(1, int(top_k)) if top_k is not None else max(1, len(orig_cands))
+        exclude_pocket = (
+            (not bool(include_pocket))
+            if include_pocket is not None
+            else bool(self.config.get("excludePocketByDefault", True))
+        )
+
+        # Preserve Top-1 intact (only additive matchContext tag)
+        c0 = orig_cands[0]
+        c0["matchContext"] = "top"
+        c0_id = str(c0.get("id") or "")
+        c0_name = str(c0.get("name") or "")
+        c0_sigs = c0.get("signals") if isinstance(c0.get("signals"), dict) else {}
+        c0_vis = float(c0_sigs.get("visual", 0.0) or 0.0)
+        c0_score = float(c0.get("score", 0.0) or 0.0)
+
+        # Deduplicate initial candidates[0..k-1] while keeping c0 at index 0
+        work: list[dict[str, Any]] = [c0]
+        work_seen: set[str] = {c0_id} if c0_id else set()
+        for cand in orig_cands[1:]:
+            if len(work) >= k:
+                break
+            if not isinstance(cand, dict):
+                continue
+            cid = str(cand.get("id") or "")
+            if cid and cid in work_seen:
+                continue
+            if cid:
+                work_seen.add(cid)
+            work.append(cand)
+
+        root0 = species_root_name(c0_name)
+        norm_name0 = normalize_alnum(c0_name)
+        if not root0:
+            for i in range(1, len(work)):
+                work[i]["matchContext"] = "visual"
+            scan_result["candidates"] = work
+            scan_result["relatedSiblings"] = []
+            return scan_result
+
+        # Build fast lookup of already-scored candidates/shortlist (first-seen preserves CRNN/verifier updates)
+        shortlist_by_id: dict[str, dict[str, Any]] = {}
+        for src_list in (orig_cands, scan_result.get("_shortlist") or []):
+            for item in src_list:
+                if not isinstance(item, dict):
+                    continue
+                iid = str(item.get("id") or "")
+                if iid and iid not in shortlist_by_id:
+                    shortlist_by_id[iid] = item
+
+        idx0 = self._id_to_idx.get(c0_id) if c0_id else None
+        twin_thr = float((self.config.get("lookAlike") or {}).get("catalogTwinCosine", 0.79))
+        has_emb = idx0 is not None and self.embeddings_f32 is not None
+        force_phash = bool(rank_ctx.get("force_phash_only", False)) if isinstance(rank_ctx, dict) else False
+        use_ctx_vis = isinstance(rank_ctx, dict) and (not force_phash)
+
+        # Gather all catalog siblings sharing root0 (excluding c0 and Pocket if exclude_pocket)
+        raw_peers = self._root_species_lookup.get(root0, ())
+        peer_indices: list[int] = []
+        for j in raw_peers:
+            if j == idx0:
+                continue
+            if exclude_pocket and self.is_pocket_mask[j]:
+                continue
+            peer_indices.append(j)
+
+        peer_cos: dict[int, float] = {}
+        if has_emb and peer_indices:
+            sims = self.embeddings_f32[peer_indices] @ self.embeddings_f32[idx0]
+            for j, sim_v in zip(peer_indices, sims.tolist()):
+                peer_cos[j] = float(sim_v)
+
+        sibling_entries: list[dict[str, Any]] = []
+        seen_sib: set[str] = {c0_id} if c0_id else set()
+
+        # Pass A: Catalog peers in _root_species_lookup[root0]
+        for j in peer_indices:
+            row = self.meta[j]
+            cid = row[0]
+            if cid in seen_sib:
+                continue
+            seen_sib.add(cid)
+
+            emb_cos = peer_cos.get(j, 0.0)
+            if has_emb and emb_cos >= twin_thr:
+                relation = "same-artwork"
+            elif norm_name0 and normalize_alnum(row[1]) == norm_name0:
+                relation = "same-name"
+            else:
+                relation = "same-species"
+
+            existing = shortlist_by_id.get(cid)
+            if existing is not None:
+                ex_sigs = existing.get("signals") if isinstance(existing.get("signals"), dict) else {}
+                if "visual" in ex_sigs and ex_sigs["visual"] is not None:
+                    vis_score = float(ex_sigs["visual"])
+                else:
+                    vis_score = float(existing.get("score", 0.0) or 0.0)
+                if use_ctx_vis and vis_score <= 0.0:
+                    vis_score = float(rank_ctx["visual_scores"][j])
+                elif isinstance(rank_ctx, dict) and force_phash:
+                    vis_score = 0.74 * float(rank_ctx["phash_scores"][j]) + 0.26 * float(rank_ctx["color_scores"][j])
+                cand_score = float(existing.get("score", 0.0) or 0.0)
+                if c0_score > 0.0 and cand_score > c0_score:
+                    cand_score = c0_score
+                mask = int(self.finishes[j]) if self.finishes is not None else int(existing.get("finishMask", 0) or 0)
+                cand_template: dict[str, Any] = {
+                    **existing,
+                    "score": round(cand_score, 5),
+                    "finishMask": mask,
+                    "signals": dict(ex_sigs),
+                    "matchContext": relation,
+                    "relation": relation,
+                }
+            elif isinstance(rank_ctx, dict):
+                built = self._build_candidate_from_ctx(j, rank_ctx)
+                if use_ctx_vis:
+                    vis_score = float(built["signals"]["visual"])
+                else:
+                    vis_score = 0.74 * float(rank_ctx["phash_scores"][j]) + 0.26 * float(rank_ctx["color_scores"][j])
+                raw_sc = float(built["score"])
+                cand_score = min(c0_score, raw_sc) if c0_score > 0.0 else raw_sc
+                mask = int(built.get("finishMask", 0) or 0)
+                built["score"] = round(cand_score, 5)
+                built["matchContext"] = relation
+                built["relation"] = relation
+                cand_template = built
+            else:
+                vis_score = max(0.0, min(1.0, emb_cos * (c0_vis if c0_vis > 0.0 else 1.0)))
+                raw_sc = vis_score * 0.90
+                cand_score = min(c0_score, raw_sc) if c0_score > 0.0 else raw_sc
+                mask = int(self.finishes[j]) if self.finishes is not None else 0
+                cand_template = {
+                    "id": row[0],
+                    "name": row[1],
+                    "localId": row[2],
+                    "setId": row[3],
+                    "setName": row[4],
+                    "setOfficial": row[5],
+                    "imageBase": row[6],
+                    "score": round(cand_score, 5),
+                    "finishMask": mask,
+                    "signals": {
+                        "visual": round(vis_score, 5),
+                        "phash": 0.0,
+                        "color": 0.0,
+                        "ocrName": 0.0,
+                        "ocrSerial": 0.0,
+                    },
+                    "matchContext": relation,
+                    "relation": relation,
+                }
+
+            sibling_entries.append(
+                {
+                    "id": row[0],
+                    "name": row[1],
+                    "localId": row[2],
+                    "setId": row[3],
+                    "setName": row[4],
+                    "setOfficial": row[5],
+                    "imageBase": row[6],
+                    "finishMask": mask,
+                    "visScoreR": round(vis_score, 5),
+                    "embCosR": round(emb_cos, 5),
+                    "candScoreR": round(cand_score, 5),
+                    "relation": relation,
+                    "candidate": cand_template,
+                }
+            )
+
+        # Pass B: Any non-catalog siblings already in candidates/_shortlist (supports synthetic fixtures)
+        for cid, ex in shortlist_by_id.items():
+            if cid in seen_sib:
+                continue
+            if exclude_pocket and is_pocket_card(str(ex.get("setId", "")), str(ex.get("imageBase", ""))):
+                continue
+            ex_name = str(ex.get("name") or "")
+            if species_root_name(ex_name) != root0:
+                continue
+            seen_sib.add(cid)
+
+            ex_sigs = ex.get("signals") if isinstance(ex.get("signals"), dict) else {}
+            if "visual" in ex_sigs and ex_sigs["visual"] is not None:
+                vis_score = float(ex_sigs["visual"])
+            else:
+                vis_score = float(ex.get("score", 0.0) or 0.0)
+            cand_score = float(ex.get("score", 0.0) or 0.0)
+            if c0_score > 0.0 and cand_score > c0_score:
+                cand_score = c0_score
+            relation = "same-name" if (norm_name0 and normalize_alnum(ex_name) == norm_name0) else "same-species"
+            mask = int(ex.get("finishMask", 0) or 0)
+            cand_template = {
+                **ex,
+                "score": round(cand_score, 5),
+                "finishMask": mask,
+                "signals": dict(ex_sigs),
+                "matchContext": relation,
+                "relation": relation,
+            }
+            sibling_entries.append(
+                {
+                    "id": cid,
+                    "name": ex_name,
+                    "localId": ex.get("localId", ""),
+                    "setId": ex.get("setId", ""),
+                    "setName": ex.get("setName", ""),
+                    "setOfficial": ex.get("setOfficial"),
+                    "imageBase": ex.get("imageBase", ""),
+                    "finishMask": mask,
+                    "visScoreR": round(vis_score, 5),
+                    "embCosR": 0.0,
+                    "candScoreR": round(cand_score, 5),
+                    "relation": relation,
+                    "candidate": cand_template,
+                }
+            )
+
+        # Deterministic sort: highest visualScore, then catalog artwork cosine, then score, then ASCII id
+        sibling_entries.sort(key=lambda e: (-e["visScoreR"], -e["embCosR"], -e["candScoreR"], e["id"]))
+
+        sibling_rel_by_id: dict[str, str] = {e["id"]: e["relation"] for e in sibling_entries}
+        related_siblings: list[dict[str, Any]] = [
+            {
+                "id": e["id"],
+                "name": e["name"],
+                "localId": e["localId"],
+                "number": e["localId"],
+                "setId": e["setId"],
+                "setCode": e["setId"],
+                "setName": e["setName"],
+                "set": e["setName"],
+                "setOfficial": e["setOfficial"],
+                "imageBase": e["imageBase"],
+                "visualScore": e["visScoreR"],
+                "score": e["candScoreR"],
+                "finishMask": e["finishMask"],
+                "relation": e["relation"],
+                "matchContext": e["relation"],
+            }
+            for e in sibling_entries[:SIBLING_MAX_RELATED]
+        ]
+
+        # Tag strong slots & replace weak unrelated slots in candidates[1..k-1]
+        if k > 1:
+            replaceable_slots: list[int] = []
+            kept_ids: set[str] = {c0_id} if c0_id else set()
+            for i in range(1, len(work)):
+                cand = work[i]
+                cid = str(cand.get("id") or "")
+                sib_rel = sibling_rel_by_id.get(cid)
+                if sib_rel is None and species_root_name(cand.get("name", "")) == root0:
+                    sib_rel = (
+                        "same-name"
+                        if (norm_name0 and normalize_alnum(cand.get("name", "")) == norm_name0)
+                        else "same-species"
+                    )
+                cand_sigs = cand.get("signals") if isinstance(cand.get("signals"), dict) else {}
+                cand_vis = float(cand_sigs.get("visual", 0.0) or 0.0)
+                cand_score = float(cand.get("score", 0.0) or 0.0)
+                is_weak = (
+                    (c0_vis - cand_vis) > (SIBLING_WEAK_VISUAL_GAP + 1e-9)
+                    and (c0_score - cand_score) > (SIBLING_WEAK_SCORE_GAP + 1e-9)
+                )
+                if sib_rel is None and is_weak:
+                    replaceable_slots.append(i)
+                else:
+                    cand["matchContext"] = sib_rel if sib_rel is not None else "visual"
+                    if sib_rel is not None:
+                        cand["relation"] = sib_rel
+                    if cid:
+                        kept_ids.add(cid)
+
+            available_sibs = [e for e in sibling_entries if e["id"] not in kept_ids]
+            sib_cursor = 0
+            for slot_i in replaceable_slots:
+                if sib_cursor < len(available_sibs):
+                    entry = available_sibs[sib_cursor]
+                    sib_cursor += 1
+                    kept_ids.add(entry["id"])
+                    work[slot_i] = entry["candidate"]
+                else:
+                    work[slot_i]["matchContext"] = "visual"
+
+            while len(work) < k and sib_cursor < len(available_sibs):
+                entry = available_sibs[sib_cursor]
+                sib_cursor += 1
+                if entry["id"] in kept_ids:
+                    continue
+                kept_ids.add(entry["id"])
+                work.append(entry["candidate"])
+
+        scan_result["candidates"] = work[:k]
+        scan_result["relatedSiblings"] = related_siblings
+        return scan_result
+
+    def refine_card_match(
+        self,
+        scan_result: dict[str, Any],
+        serial: str = "",
+        finish: str = "any",
+        set_hint: str = "",
+        top_k: int = 5,
+        include_pocket: bool = False,
+    ) -> dict[str, Any]:
+        """Instant (<5 ms) user-assisted re-ranking by card serial, finish, and/or set hint."""
+        parsed = _parse_refine_serial(serial)
+        norm_serial = parsed["normalizedSerial"]
+        has_serial = bool(norm_serial)
+        norm_finish = _normalize_finish(finish)
+        clean_set_hint = str(set_hint or "").strip()
+        has_set_hint = bool(clean_set_hint)
+        has_any_refinement = has_serial or (norm_finish != "any") or has_set_hint
+        k = max(1, int(top_k or 5))
+        exclude_pocket = not bool(include_pocket)
+
+        orig_cands = (scan_result.get("candidates") if isinstance(scan_result, dict) else None) or []
+        orig_shortlist = (scan_result.get("_shortlist") if isinstance(scan_result, dict) else None) or []
+        c0 = orig_cands[0] if orig_cands else (orig_shortlist[0] if orig_shortlist else None)
+        c0_name_raw = str(c0.get("name", "")) if isinstance(c0, dict) else ""
+        c0_base_species = base_pokemon_name(c0_name_raw) if c0_name_raw else ""
+
+        # 1. Seed pool from scan_result candidates + _shortlist (non-mutating, deduplicated)
+        pool: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for src_list in (orig_cands, orig_shortlist):
+            for c in src_list:
+                if not isinstance(c, dict):
+                    continue
+                cid = str(c.get("id") or "")
+                if not cid or cid in seen_ids:
+                    continue
+                if exclude_pocket and is_pocket_card(str(c.get("setId", "")), str(c.get("imageBase", ""))):
+                    continue
+                seen_ids.add(cid)
+                idx = self._id_to_idx.get(cid)
+                if self.finishes is not None and idx is not None:
+                    mask = int(self.finishes[idx])
+                else:
+                    mask = int(c.get("finishMask", 0) or 0)
+                orig_score = float(c.get("score", 0.0) or 0.0)
+                orig_sigs = dict(c.get("signals") or {})
+                base_vis = float(orig_sigs.get("visual", orig_score * 0.85))
+                pool.append(
+                    {
+                        "id": cid,
+                        "name": c.get("name", ""),
+                        "localId": c.get("localId", ""),
+                        "setId": c.get("setId", ""),
+                        "setName": c.get("setName", ""),
+                        "setOfficial": c.get("setOfficial"),
+                        "imageBase": c.get("imageBase", ""),
+                        "finishMask": mask,
+                        "baseScore": orig_score,
+                        "baseVis": base_vis,
+                        "origSignals": orig_sigs,
+                    }
+                )
+
+        # 2. Catalog serial rescue (+ fast O(1) partial localId lookup / linear scan fallback)
+        rescued_indices: list[int] = []
+        seen_rescue: set[int] = set()
+
+        def _add_rescue_idx(ridx: int) -> None:
+            if ridx in seen_rescue:
+                return
+            if exclude_pocket and self.is_pocket_mask[ridx]:
+                return
+            seen_rescue.add(ridx)
+            rescued_indices.append(ridx)
+
+        if has_serial:
+            lid_nz = strip_leading_zeros(parsed["localPart"])
+            set_total = parsed["setTotal"]
+            promo_hint = parsed["promoSetHint"]
+            if promo_hint and lid_nz:
+                for ridx in self._serial_lookup.get(f"{promo_hint}:{lid_nz}", ()):
+                    _add_rescue_idx(ridx)
+            if lid_nz and set_total is not None:
+                for ridx in self._serial_lookup.get(f"{lid_nz}/{set_total}", ()):
+                    _add_rescue_idx(ridx)
+            if has_set_hint and lid_nz:
+                for ridx in self._serial_lookup.get(f"{clean_set_hint.lower()}:{lid_nz}", ()):
+                    _add_rescue_idx(ridx)
+            if lid_nz and any(ch.isalpha() for ch in lid_nz):
+                for ridx in self._serial_lookup.get(lid_nz, ()):
+                    _add_rescue_idx(ridx)
+            if lid_nz and (parsed.get("isPartial") or not rescued_indices):
+                local_hits = self._local_id_lookup.get(lid_nz)
+                if local_hits is not None:
+                    for ridx in local_hits:
+                        _add_rescue_idx(ridx)
+                else:
+                    for ridx, row in enumerate(self.meta):
+                        if strip_leading_zeros(str(row[2])) == lid_nz:
+                            _add_rescue_idx(ridx)
+
+        if has_set_hint and c0_base_species:
+            for ridx in self._species_lookup.get(c0_base_species, ()):
+                row = self.meta[ridx]
+                if _score_set_hint(clean_set_hint, str(row[3]), str(row[4])) > 0.0:
+                    _add_rescue_idx(ridx)
+
+        for ridx in rescued_indices:
+            row = self.meta[ridx]
+            cid = row[0]
+            if cid in seen_ids:
+                continue
+            seen_ids.add(cid)
+            cand_base = self._base_names[ridx] if ridx < len(self._base_names) else base_pokemon_name(row[1])
+            same_species = bool(c0_base_species and cand_base == c0_base_species)
+            tok_overlap = (not same_species) and bool(c0_base_species) and (
+                _whole_species_overlap(c0_base_species, row[1]) or _whole_species_overlap(cand_base, c0_name_raw)
+            )
+            rescued_base = 0.35 if same_species else (0.22 if tok_overlap else 0.05)
+            mask = int(self.finishes[ridx]) if self.finishes is not None else 0
+            pool.append(
+                {
+                    "id": cid,
+                    "name": row[1],
+                    "localId": row[2],
+                    "setId": row[3],
+                    "setName": row[4],
+                    "setOfficial": row[5],
+                    "imageBase": row[6],
+                    "finishMask": mask,
+                    "baseScore": rescued_base,
+                    "baseVis": rescued_base,
+                    "origSignals": {
+                        "visual": round(rescued_base, 5),
+                        "phash": 0.0,
+                        "color": 0.0,
+                        "ocrName": 0.0,
+                        "ocrSerial": 0.0,
+                    },
+                }
+            )
+
+        has_bitmask = (self.finishes is not None) or any(e["finishMask"] > 0 for e in pool)
+
+        # 3. Re-rank every candidate in pool
+        ranked_entries: list[tuple[float, dict[str, Any]]] = []
+        for entry in pool:
+            mask = entry["finishMask"]
+            base_score = entry["baseScore"]
+
+            ser_match = 0.0
+            serial_delta = 0.0
+            if has_serial:
+                ser_match, exact_raw = _score_refine_serial(
+                    parsed, entry["localId"], entry["setId"], entry["setOfficial"]
+                )
+                if ser_match >= 0.85:
+                    serial_delta = 0.85 * ser_match + (0.015 if exact_raw else 0.0)
+                elif ser_match >= 0.50:
+                    serial_delta = 0.50 * ser_match
+                elif ser_match > 0.0:
+                    serial_delta = -0.15
+                else:
+                    serial_delta = -0.20 if parsed.get("isPartial") else -0.25
+
+            finish_delta = 0.0
+            if norm_finish != "any" and has_bitmask:
+                finish_delta = _finish_refine_delta(norm_finish, mask)
+
+            set_delta = _score_set_hint(clean_set_hint, entry["setId"], entry["setName"]) if has_set_hint else 0.0
+
+            if not has_any_refinement:
+                raw_score = base_score
+                display_score = round(base_score, 5)
+            else:
+                raw_score = base_score + serial_delta + finish_delta + set_delta
+                display_score = round(_compress_refine_score(raw_score), 5)
+
+            sigs = dict(entry["origSignals"])
+            sigs.setdefault("visual", round(entry["baseVis"], 5))
+            sigs["refineSerial"] = round(ser_match, 5)
+            sigs["refineFinish"] = round(finish_delta, 5)
+            if has_set_hint:
+                sigs["refineSet"] = round(set_delta, 5)
+
+            cand_out = {
+                "id": entry["id"],
+                "name": entry["name"],
+                "localId": entry["localId"],
+                "setId": entry["setId"],
+                "setName": entry["setName"],
+                "setOfficial": entry["setOfficial"],
+                "imageBase": entry["imageBase"],
+                "score": display_score,
+                "finishMask": mask,
+                "signals": sigs,
+            }
+            ranked_entries.append((raw_score, cand_out))
+
+        ranked_entries.sort(key=lambda item: (item[0], item[1]["signals"].get("visual", 0.0)), reverse=True)
+        top_entries = ranked_entries[:k]
+        top_raw_scores = [item[0] for item in top_entries]
+        top_k_list = [item[1] for item in top_entries]
+
+        # 4. Smart suggestedFinish & updated look-alike warning
+        marks = scan_result.get("marks") if isinstance(scan_result, dict) else None
+        top_mask = int(top_k_list[0]["finishMask"]) if top_k_list else 0
+        if norm_finish == "reverseHolofoil":
+            suggested_finish = "reverseHolofoil"
+        elif norm_finish == "firstEdition":
+            suggested_finish = "1stEditionHolofoil" if (top_mask & FINISH_HOLOFOIL) else "1stEditionNormal"
+        elif norm_finish == "normal":
+            suggested_finish = "1stEditionNormal" if (marks and marks.get("firstEdition")) else "normal"
+        elif norm_finish in ("holofoil", "fullArt"):
+            suggested_finish = "1stEditionHolofoil" if (marks and marks.get("firstEdition")) else "holofoil"
+        else:
+            suggested_finish = compute_suggested_finish(marks, top_mask)
+
+        if not has_any_refinement:
+            look_alike_warning = bool(scan_result.get("lookAlikeWarning", False)) if isinstance(scan_result, dict) else False
+            look_alike_reason = scan_result.get("lookAlikeReason") if isinstance(scan_result, dict) else None
+        elif len(top_k_list) < 2:
+            look_alike_warning = False
+            look_alike_reason = None
+        else:
+            r0 = top_k_list[0]
+            r1 = top_k_list[1]
+            raw_gap = top_raw_scores[0] - top_raw_scores[1]
+            b0 = base_pokemon_name(r0["name"])
+            close_rival = None
+            for idx_k in range(1, len(top_k_list)):
+                ck = top_k_list[idx_k]
+                bk = base_pokemon_name(ck["name"])
+                if b0 and bk == b0 and (top_raw_scores[0] - top_raw_scores[idx_k]) <= 0.15:
+                    close_rival = ck
+                    break
+            if close_rival is not None:
+                look_alike_warning = True
+                look_alike_reason = (
+                    f"Multiple look-alike printings of {r0['name']} still match "
+                    f"({r0['setName']} #{r0['localId']} vs {close_rival['setName']} #{close_rival['localId']}). "
+                    f"Try adding the card number or set."
+                )
+            elif raw_gap <= 0.04:
+                look_alike_warning = True
+                look_alike_reason = (
+                    f"Top refined candidates are very close ({r0['name']} #{r0['localId']} vs "
+                    f"{r1['name']} #{r1['localId']}). Verify card number & set symbol."
+                )
+            else:
+                look_alike_warning = False
+                look_alike_reason = None
+
+        return {
+            "candidates": top_k_list,
+            "refinedBy": {
+                "serial": norm_serial,
+                "finish": norm_finish,
+                "setHint": clean_set_hint,
+            },
+            "suggestedFinish": suggested_finish,
+            "lookAlikeWarning": look_alike_warning,
+            "lookAlikeReason": look_alike_reason,
+        }
 
     def search_catalog(self, query: str, limit: int = 20, include_pocket: bool = False) -> list[dict[str, Any]]:
         """Search the loaded catalog by name, localId, setName, or card id."""
@@ -1699,6 +2759,36 @@ def identify_card(
         alt_crops=alt_crops,
         use_number_reader=use_number_reader,
         use_marks=use_marks,
+    )
+
+
+def refine_card_match(
+    scan_result: dict[str, Any],
+    serial: str = "",
+    finish: str = "any",
+    set_hint: str = "",
+    top_k: int = 5,
+    include_pocket: bool = False,
+) -> dict[str, Any]:
+    return get_recognizer().refine_card_match(
+        scan_result,
+        serial=serial,
+        finish=finish,
+        set_hint=set_hint,
+        top_k=top_k,
+        include_pocket=include_pocket,
+    )
+
+
+def inject_contextual_siblings(
+    scan_result: dict[str, Any],
+    top_k: int | None = None,
+    include_pocket: bool | None = None,
+) -> dict[str, Any]:
+    return get_recognizer().inject_contextual_siblings(
+        scan_result,
+        top_k=top_k,
+        include_pocket=include_pocket,
     )
 
 
