@@ -5,7 +5,7 @@ Read **`CLAUDE.md`** and **`CONTRACTS.md`** before making any edits in this repo
 ## Quick Summary
 1. **Branch + PR only:** Never push directly to `main`. Use `opus/<topic>` / `ui/<topic>` (Opus) and `gemini/<topic>` / `ml/<topic>` (Gemini). Always `git pull --rebase origin main` first.
 2. **Respect Lane Ownership (`CLAUDE.md` Section 2):**
-   - Opus owns `docs/css/*`, `docs/index.html` layout/styling, `docs/assets/*`, `docs/js/condition-guide.js`, and visual component templates in `docs/js/app.js`.
+   - Opus owns `docs/css/*`, `docs/index.html` layout/styling, `docs/assets/*`, `docs/js/condition-guide.js`, `docs/js/intro.js`, and visual component templates in `docs/js/app.js`.
    - Gemini owns `ml/*`, `benchmarks/*`, `scripts/*`, `docs/data/*`, and core JS modules (`scanner-engine.js`, `quad-detector.js`, `ocr-parser.js`, `image-enhance.js`, `card-verifier.js`, `camera.js`, `pricing.js`, `portfolio.js`, `storage.js`, `deep-links.js`).
    - Do **not** modify `docs/data/*.bin.gz` or `docs/data/*.json.gz` from UI/UX branches.
 3. **Preserve DOM Hook IDs & `data-*` attributes** listed in `CLAUDE.md` Section 3 so UI redesigns never break scanner, camera, or portfolio wiring.

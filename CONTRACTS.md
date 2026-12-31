@@ -224,6 +224,16 @@ export function renderConditionLab(containerEl, opts = {}) {}
 export function openConditionComparator(opts = {}) {}
 ```
 
+### `docs/js/intro.js` (opening animation, Opus lane)
+Classic script with no exports. It runs first in `<body>` so the app never flashes before it.
+- **Independent of the app:** `app.js` and the scanner start loading underneath and must not wait for it. It does not read or change app state.
+- **While playing:** a fixed `.intro` element covers the page and takes all clicks, and `<html>` has the class `intro-playing`. Both are removed at the end.
+- **Always ends:** it gives up if playback has not started after 2.5 s, and has an 8.5 s overall limit.
+- **Skipped for:** `prefers-reduced-motion`, data saver, and later loads in the same tab (`sessionStorage` key `pokevault_intro_seen`).
+- **URL parameter:** `?intro=1` forces it and `?intro=0` skips it. Browser tests that do not test the intro can use `?intro=0`.
+- **Service worker:** `docs/sw.js` must not intercept `.mp4` requests, because Safari needs byte-range responses.
+- **Size limit:** each video stays under 900 KB (checked in `tests/test_core.py`).
+
 ### CSS / Theme Tokens (`docs/css/styles.css` defines on `:root`, `docs/css/condition-lab.css` reuses them)
 - `--bg-base: #090d16`
 - `--bg-surface: #111827`

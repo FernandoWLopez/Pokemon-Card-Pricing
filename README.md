@@ -23,6 +23,17 @@ Zero-cost, zero-build Progressive Web App (PWA) for scanning ungraded English Po
    - Smooth crisp-to-blur domain ramp + anchor-relative discordant-branch Huber outlier damping (no single-branch holo/glare outlier knocks down `#1` DINOv2 matches).
    - Pure US **TCGplayer Market USD** default (`$13.27 USD`), explicit `€XX.XX EUR` Cardmarket ref + buyout-spread warnings, static daily-refreshed **TCGCSV fallback** (`1.15 MB`, `29,987` entries resolving promos like `bwp-BW38`), and interactive **`NM`–`DMG` Condition Lab** (30 hotspot pins, 3× macro loupes, photo comparator, 26-item checklist wizard).
 
+## Vault Opening Animation
+
+Corin, an original character, throws a gold ball at the screen and a green flash opens onto the app. It lasts about 2.6 seconds and plays once per browser tab, while the app and scanner load underneath.
+
+- **Player:** `docs/js/intro.js` and `docs/css/intro.css`. **Videos:** `docs/assets/intro-wide.mp4` and `docs/assets/intro-tall.mp4` (phones).
+- **Replay or skip:** add [`?intro=1`](https://fernandowlopez.github.io/Pokemon-Card-Pricing/?intro=1) or `?intro=0` to the address.
+- **Never blocks the app:** it is skipped for reduced motion and data saver, and removes itself if the video cannot start.
+- **3D source:** the [`opus/vault-intro-source`](https://github.com/FernandoWLopez/Pokemon-Card-Pricing/tree/opus/vault-intro-source) branch. Do not merge it: the models would exceed the 25 MB repo limit.
+
+See [CONTRACTS.md](CONTRACTS.md) for the rules the intro and the app both follow.
+
 ## Official Benchmark Progression (V1 → V2 → Heavyweight V3)
 
 Strict bucket separation with raw unfiltered denominators. `real_wild_all` contains **256 single + 9 multi-card (`307` labeled instances)** genuine camera photos; `webcam_blur_gauntlet` contains **100** held-out bad-camera torture cases (`394` unique IDs in `benchmarks/held_out_ids.json`, **0.0% overlap** with training). Full history preserved in `docs/data/benchmark-summary.json`; see [benchmarks/METHODOLOGY.md](benchmarks/METHODOLOGY.md) and [AUDIT_REPORT_V3.md](AUDIT_REPORT_V3.md).

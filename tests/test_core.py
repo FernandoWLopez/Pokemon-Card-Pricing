@@ -621,3 +621,17 @@ def test_no_forbidden_dependencies_or_endpoints():
                 code_only = _strip_js_comments(txt)
                 assert "tcgcsv.com" not in code_only, f"Forbidden browser tcgcsv.com fetch in {p}"
                 assert "pokemontcg.io" not in code_only, f"Forbidden pokemontcg.io reference in {p}"
+
+
+def test_intro_animation_wiring_and_size():
+    html = (DOCS / "index.html").read_text(encoding="utf-8")
+    js = (JS / "intro.js").read_text(encoding="utf-8")
+    sw = (DOCS / "sw.js").read_text(encoding="utf-8")
+    assert html.index("js/intro.js") < html.index('class="app-shell"') < html.index("js/app.js")
+    assert "css/intro.css" in html
+    for name in ("intro-wide.mp4", "intro-tall.mp4"):
+        clip = DOCS / "assets" / name
+        assert f"./assets/{name}" in js
+        assert 50_000 < clip.stat().st_size < 900_000, f"{name} is outside its size budget"
+    assert "prefers-reduced-motion" in js and "START_LIMIT" in js
+    assert "'./js/intro.js'" in sw and ".endsWith('.mp4')" in sw
