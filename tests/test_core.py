@@ -634,4 +634,7 @@ def test_intro_animation_wiring_and_size():
         assert f"./assets/{name}" in js
         assert 50_000 < clip.stat().st_size < 900_000, f"{name} is outside its size budget"
     assert "prefers-reduced-motion" in js and "START_LIMIT" in js
-    assert "'./js/intro.js'" in sw and ".endsWith('.mp4')" in sw
+    version = re.search(r'src="js/intro\.js\?v=(\d+)"', html).group(1)
+    assert f"'./js/intro.js?v={version}'" in sw, "index.html and sw.js must use the same intro version"
+    assert "sessionStorage" not in js, "The intro must play on every page load"
+    assert ".endsWith('.mp4')" in sw
