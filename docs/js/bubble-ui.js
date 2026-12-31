@@ -11,83 +11,355 @@ const noise = (i, k) => {
   return s - Math.floor(s);
 };
 
-// ── Menu bubble: floats over to the new tab and settles ─────────────────────
+// ── Menu: a soft bar with a soft bubble in it ───────────────────────────────
+//
+// Both are simulated soap film. Each outline is a ring of points joined like a loop of string: a push at one spot
+// travels round the edge as a ripple and dies away. The bubble's middle rides on springs, so it speeds up, drifts,
+// overshoots a touch and settles, and every change of speed ripples its edge. The real buttons never move (only their
+// icons and labels do), so they stay easy to tap.
+
+class Film {
+  constructor(points) {
+    this.n = points;
+    this.u = new Float32Array(points); // how far each point sits outside its resting place, in px
+    this.v = new Float32Array(points);
+    this.f = new Float32Array(points);
+  }
+
+  /** Resting outline of a w x h pill round 0,0. Point 0 is the middle of the top edge, then clockwise. */
+  rest(w, h) {
+    if (this.w === w && this.h === h) return this.base;
+    this.w = w;
+    this.h = h;
+    const r = Math.min(w, h) / 2;
+    const flat = Math.max(0, w - 2 * r);
+    const arc = Math.PI * r;
+    const total = 2 * flat + 2 * arc;
+    this.base = Array.from({ length: this.n }, (_, i) => {
+      let d = (i / this.n) * total;
+      if (d < flat / 2) return [d, -r, 0, -1];
+      d -= flat / 2;
+      if (d < arc) {
+        const a = -Math.PI / 2 + d / r;
+        return [flat / 2 + Math.cos(a) * r, Math.sin(a) * r, Math.cos(a), Math.sin(a)];
+      }
+      d -= arc;
+      if (d < flat) return [flat / 2 - d, r, 0, 1];
+      d -= flat;
+      if (d < arc) {
+        const a = Math.PI / 2 + d / r;
+        return [-flat / 2 + Math.cos(a) * r, Math.sin(a) * r, Math.cos(a), Math.sin(a)];
+      }
+      return [-flat / 2 + (d - arc), -r, 0, -1];
+    });
+    return this.base;
+  }
+
+  /** A push near x,y (relative to the middle). Negative presses the film in. */
+  poke(x, y, speed, reach) {
+    this.base?.forEach(([bx, by], i) => {
+      const d = ((bx - x) ** 2 + (by - y) ** 2) / (reach * reach);
+      if (d < 6) this.v[i] += speed * Math.exp(-d);
+    });
+  }
+
+  step(dt, ax, ay) {
+    const { n, u, v, f } = this;
+    let mean = 0;
+    for (let i = 0; i < n; i++) {
+      const a = (i + n - 1) % n;
+      const b = (i + 1) % n;
+      const [, , nx, ny] = this.base[i];
+      f[i] = 1900 * (u[a] - 2 * u[i] + u[b]) - 62 * u[i] - 3.1 * v[i] + 11 * (v[a] - 2 * v[i] + v[b]) - (ax * nx + ay * ny);
+    }
+    for (let i = 0; i < n; i++) {
+      v[i] += f[i] * dt;
+      u[i] = Math.max(-9, Math.min(9, u[i] + v[i] * dt));
+      mean += u[i];
+    }
+    mean /= n; // the air inside keeps its volume
+    for (let i = 0; i < n; i++) u[i] -= mean;
+  }
+
+  /** Traces the outline as one smooth closed curve. */
+  trace(g, swell) {
+    const pts = this.base.map(([x, y, nx, ny], i) => {
+      const o = this.u[i] + swell(i / this.n, x);
+      return [x + nx * o, y + ny * o];
+    });
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    g.beginPath();
+    g.moveTo(...mid(pts[this.n - 1], pts[0]));
+    for (let i = 0; i < this.n; i++) g.quadraticCurveTo(...pts[i], ...mid(pts[i], pts[(i + 1) % this.n]));
+    g.closePath();
+  }
+}
+
+const FILM = ['#ff9ed0', '#ffc98a', '#fff2a0', '#9df2c4', '#86d8ff', '#b9a6ff', '#ff9ed0'];
+const PAD = 44; // room round the bar for the bubble to rise into
 
 function initDock(dock) {
-  const bubble = dock.querySelector('.dock-bubble');
+  const still = dock.querySelector('.dock-bubble');
   const buttons = [...dock.querySelectorAll('[data-tab]')];
-  let at = null;
-  let flight = null;
+  const active = () => buttons.find((b) => b.classList.contains('is-active') && b.offsetWidth);
+  const spot = (b) => ({ x: b.offsetLeft + b.offsetWidth / 2, y: b.offsetTop + b.offsetHeight / 2, w: b.offsetWidth, h: b.offsetHeight });
 
-  const place = (animate) => {
-    const btn = buttons.find((b) => b.classList.contains('is-active'));
-    if (!btn || !btn.offsetWidth) return;
-    const to = { x: btn.offsetLeft, y: btn.offsetTop, w: btn.offsetWidth, h: btn.offsetHeight };
-    const from = at;
-    if (from && from.x === to.x && from.w === to.w && from.y === to.y) return;
-
-    // If it is still in the air, carry on from where it is
-    let start = from;
-    if (flight && flight.playState === 'running') {
-      const r = bubble.getBoundingClientRect();
-      const d = dock.getBoundingClientRect();
-      start = { x: r.left - d.left, y: r.top - d.top, w: r.width, h: r.height };
-    }
-    flight?.cancel();
-    at = to;
-    bubble.style.width = `${to.w}px`;
-    bubble.style.height = `${to.h}px`;
-    bubble.style.transform = `translate(${to.x}px, ${to.y}px)`;
-    if (!animate || !start || calm.matches || !bubble.animate) return;
-
-    // Peel off, drift over in two lazy arcs, hover above the new tab, then settle and wobble
-    const far = Math.abs(to.x - start.x) / Math.max(1, to.w);
-    const lift = Math.min(26, 15 + far * 4);
-    const time = 980 + Math.min(3, far) * 170;
-    const step = (k, up, sx, sy, tilt = 0) => {
-      const w = start.w + (to.w - start.w) * k;
-      const x = start.x + (to.x - start.x) * k + (w - to.w) / 2;
-      return `translate(${x}px, ${to.y - up}px) rotate(${tilt}deg) scale(${(w / to.w) * sx}, ${sy})`;
-    };
-    const lean = to.x > start.x ? 1 : -1;
-    flight = bubble.animate(
-      [
-        { transform: step(0, 0, 1, 1), easing: 'ease-in' },
-        { transform: step(-0.02, 2, 1.07, 0.84), offset: 0.09, easing: 'cubic-bezier(0.3, 0, 0.3, 1)' },
-        { transform: step(0.2, lift, 0.86, 0.92, 4 * lean), offset: 0.27, easing: 'ease-in-out' },
-        { transform: step(0.5, lift * 0.55, 0.92, 0.84, -2 * lean), offset: 0.43, easing: 'ease-in-out' },
-        { transform: step(0.88, lift * 1.05, 0.86, 0.92, 3 * lean), offset: 0.61, easing: 'ease-in-out' },
-        { transform: step(1.02, lift * 0.8, 0.9, 0.9, -1 * lean), offset: 0.71, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)' },
-        { transform: step(1, -2, 1.09, 0.82), offset: 0.82, easing: 'ease-out' },
-        { transform: step(1, 2, 0.96, 1.07), offset: 0.89, easing: 'ease-in-out' },
-        { transform: step(1, 0, 1.025, 0.965), offset: 0.95, easing: 'ease-in-out' },
-        { transform: step(1, 0, 1, 1) },
-      ],
-      { duration: time }
-    );
-    // Small bubbles shed along the way, and a splash of them on landing
-    for (let i = 0; i < 5; i++) {
-      setTimeout(() => {
-        const b = bubble.getBoundingClientRect();
-        blow(b.left + b.width * (0.2 + Math.random() * 0.6), b.bottom - 6, 1);
-      }, time * (0.16 + i * 0.11));
-    }
-    setTimeout(() => {
-      const b = btn.getBoundingClientRect();
-      blow(b.left + 10, b.bottom - 8, 2);
-      blow(b.right - 10, b.bottom - 8, 2);
-      const icon = btn.querySelector('svg');
-      icon?.animate([{ scale: '1' }, { scale: '1.22 0.86' }, { scale: '0.92 1.12' }, { scale: '1' }], { duration: 420, easing: 'ease-out' });
-    }, time * 0.82);
+  // Plain version: a bubble that sits still. Used with reduced motion, or without canvas.
+  const park = () => {
+    const btn = active();
+    if (!btn) return;
+    const { x, y, w, h } = spot(btn);
+    still.style.width = `${w}px`;
+    still.style.height = `${h}px`;
+    still.style.transform = `translate(${x - w / 2}px, ${y - h / 2}px)`;
   };
 
-  place(false);
-  const watch = new MutationObserver(() => place(true));
+  const canvas = document.createElement('canvas');
+  const g = canvas.getContext?.('2d');
+  canvas.className = 'dock-film';
+  canvas.setAttribute('aria-hidden', 'true');
+  dock.prepend(canvas);
+
+  const bar = new Film(96);
+  const orb = new Film(56);
+  let size = null; // the bar
+  let me = null; // the bubble: position, speed, width
+  let goal = null;
+  let away = false; // travelling to a new tab
+  let shed = 0;
+  let raf = 0;
+  let last = 0;
+  let skipped = 0;
+  let clock = Math.random() * 20;
+
+  const measure = () => {
+    if (!dock.offsetWidth) return false;
+    const d = Math.min(2, devicePixelRatio || 1);
+    size = { w: dock.offsetWidth, h: dock.offsetHeight, d };
+    canvas.width = Math.round((size.w + PAD * 2) * d);
+    canvas.height = Math.round((size.h + PAD * 2) * d);
+    canvas.style.width = `${size.w + PAD * 2}px`;
+    canvas.style.height = `${size.h + PAD * 2}px`;
+    bar.rest(size.w, size.h);
+    const btn = active();
+    if (btn) {
+      goal = spot(btn);
+      me = { x: goal.x, y: 0, w: goal.w, vx: 0, vy: 0, vw: 0 };
+      orb.rest(goal.w, goal.h);
+    }
+    return Boolean(me);
+  };
+
+  const send = () => {
+    park();
+    const btn = active();
+    if (!btn || !me) return;
+    const next = spot(btn);
+    if (Math.abs(next.x - goal.x) < 1) return;
+    goal = next;
+    away = true;
+    shed = 0;
+    me.vy -= 95; // lifts off
+    bar.poke(me.x - size.w / 2, -size.h / 2, 120, 46);
+    wake();
+  };
+
+  const land = () => {
+    away = false;
+    me.vy += 60;
+    bar.poke(goal.x - size.w / 2, -size.h / 2, -150, 50);
+    bar.poke(goal.x - size.w / 2, size.h / 2, 130, 50);
+    const box = dock.getBoundingClientRect();
+    blow(box.left + goal.x - goal.w * 0.36, box.top + goal.y + goal.h * 0.34, 2);
+    blow(box.left + goal.x + goal.w * 0.36, box.top + goal.y + goal.h * 0.34, 2);
+  };
+
+  const advance = (dt) => {
+    const far = goal.x - me.x;
+    const ax = 16 * far - 6 * me.vx;
+    // Rises like a bubble while there is distance to cover, then sinks back in
+    const lift = away ? -Math.min(1, Math.abs(far) / 46) * 15 : 0;
+    const ay = 46 * (lift - me.y) - 6.2 * me.vy;
+    me.vx += ax * dt;
+    me.x += me.vx * dt;
+    me.vy += ay * dt;
+    me.y += me.vy * dt;
+    me.vw += (60 * (goal.w - me.w) - 11 * me.vw) * dt;
+    me.w += me.vw * dt;
+    const cap = (v) => Math.max(-1500, Math.min(1500, v));
+    orb.step(dt, cap(ax * 0.32), cap(ay * 0.55));
+    bar.step(dt, 0, 0);
+    if (away && Math.abs(far) < goal.w * 0.16) land();
+    // The bar's surface is drawn up after the bubble as it passes
+    if (away) bar.poke(me.x - size.w / 2, -size.h / 2, (-me.y * 16 + Math.abs(me.vx) * 0.12) * dt, 34);
+  };
+
+  const draw = () => {
+    const { w, h, d } = size;
+    const t = clock;
+    const wave = (k, s, a) => Math.sin(t * s + k) * a;
+    const sway = wave(0, 0.9, 2.1) + wave(2, 1.63, 0.9);
+    const tilt = wave(1, 0.61, 0.0045);
+    g.setTransform(d, 0, 0, d, 0, 0);
+    g.clearRect(0, 0, w + PAD * 2, h + PAD * 2);
+
+    // The bar
+    g.save();
+    g.translate(PAD + w / 2, PAD + h / 2 + sway);
+    g.rotate(tilt);
+    bar.trace(g, (k, x) => Math.sin(x * 0.021 + t * 1.25) * 0.95 + Math.sin(x * 0.037 - t * 0.9) * 0.5);
+    g.shadowColor = 'rgba(74, 42, 60, 0.32)';
+    g.shadowBlur = 26 * d;
+    g.shadowOffsetY = 12 * d;
+    g.fillStyle = 'rgba(255, 246, 234, 0.95)';
+    g.fill();
+    g.shadowColor = 'transparent';
+    g.clip();
+    const top = g.createLinearGradient(0, -h / 2, 0, h / 2);
+    top.addColorStop(0, 'rgba(255,255,255,0.95)');
+    top.addColorStop(0.45, 'rgba(255,255,255,0)');
+    top.addColorStop(0.7, 'rgba(255,205,150,0)');
+    top.addColorStop(1, 'rgba(255,196,130,0.42)');
+    g.fillStyle = top;
+    g.fillRect(-w, -h, w * 2, h * 2);
+    const ends = g.createLinearGradient(-w / 2, 0, w / 2, 0);
+    const reach = Math.min(0.3, 34 / w);
+    ends.addColorStop(0, 'rgba(150,212,255,0.6)');
+    ends.addColorStop(reach, 'rgba(150,212,255,0)');
+    ends.addColorStop(1 - reach, 'rgba(255,170,206,0)');
+    ends.addColorStop(1, 'rgba(255,170,206,0.6)');
+    g.fillStyle = ends;
+    g.fillRect(-w, -h, w * 2, h * 2);
+    g.lineWidth = 4;
+    g.strokeStyle = 'rgba(255,255,255,0.95)';
+    g.stroke();
+    g.restore();
+
+    // The bubble. It stretches along its path and keeps its volume.
+    const speed = Math.min(0.2, Math.abs(me.vx) / 2600);
+    const breath = Math.sin(t * 1.35) * 0.012;
+    const bw = goal.w;
+    const bh = goal.h;
+    const lean = Math.max(-0.1, Math.min(0.1, me.vx * me.vy * 0.0000022));
+    const bx = me.x + wave(3, 0.8, 1.1);
+    const by = goal.y + me.y + sway + wave(4, 1.35, 1.5) + (me.x - w / 2) * tilt;
+    g.save();
+    g.translate(PAD + bx, PAD + by);
+    g.rotate(lean + tilt + wave(5, 0.7, 0.007));
+    g.scale((me.w / bw) * (1 + speed + breath), (1 - speed * 0.72 - breath) * (away ? 0.95 : 1));
+    orb.rest(bw, bh);
+    orb.trace(g, (k) => Math.sin(k * 12.566 + t * 1.5) * 0.95 + Math.sin(k * 18.85 - t * 1.15) * 0.6);
+    g.shadowColor = 'rgba(138, 74, 26, 0.38)';
+    g.shadowBlur = (14 - me.y * 0.6) * d;
+    g.shadowOffsetY = (7 - me.y * 0.7) * d;
+    const sun = g.createLinearGradient(0, -bh / 2, 0, bh / 2);
+    sun.addColorStop(0, '#ffe69a');
+    sun.addColorStop(0.4, '#ffd05c');
+    sun.addColorStop(1, '#f8b032');
+    g.fillStyle = sun;
+    g.fill();
+    g.shadowColor = 'transparent';
+    g.save();
+    g.clip();
+    const pool = g.createRadialGradient(bw * 0.16, bh * 0.62, 0, bw * 0.16, bh * 0.62, bw * 0.42);
+    pool.addColorStop(0, 'rgba(255,243,176,0.95)');
+    pool.addColorStop(1, 'rgba(255,243,176,0)');
+    g.fillStyle = pool;
+    g.fillRect(-bw, -bh, bw * 2, bh * 2);
+    const film = g.createConicGradient ? g.createConicGradient(3.5 + t * 0.12, 0, 0) : null;
+    if (film) FILM.forEach((c, i) => film.addColorStop(i / 6, c));
+    g.globalAlpha = 0.74;
+    g.lineWidth = 7;
+    g.strokeStyle = film || '#fff2a0';
+    g.stroke();
+    g.globalAlpha = 1;
+    g.lineWidth = 2;
+    g.strokeStyle = 'rgba(255,255,255,0.8)';
+    g.stroke();
+    // Reflections slide a little against the movement
+    const slip = Math.max(-7, Math.min(7, -me.vx * 0.014)) + wave(6, 1.1, 0.8);
+    g.fillStyle = 'rgba(255,255,255,0.95)';
+    g.beginPath();
+    g.ellipse(-bw / 2 + bh * 0.42 + bw * 0.06 + slip, -bh * 0.31, Math.min(bw * 0.15, 24), bh * 0.085, -0.07, 0, 7);
+    g.fill();
+    g.beginPath();
+    g.ellipse(bw / 2 - bh * 0.36 + slip * 0.6, bh * 0.31, bh * 0.1, bh * 0.05, -0.35, 0, 7);
+    g.fill();
+    g.restore();
+    g.restore();
+
+    // Icons and labels ride on the film under them
+    for (const b of buttons) {
+      const x = b.offsetLeft + b.offsetWidth / 2;
+      const near = Math.max(0, 1 - Math.abs(x - bx) / (b.offsetWidth * 0.75));
+      const y = sway + (x - w / 2) * tilt + near * (me.y * 0.75 + wave(4, 1.35, 1.5)) + Math.sin(x * 0.021 + t * 1.25) * 0.7;
+      b.style.setProperty('--ride', `${y.toFixed(2)}px`);
+    }
+  };
+
+  const tick = (now) => {
+    raf = 0;
+    if (!size || document.hidden || calm.matches || !dock.offsetWidth) return;
+    const busy = away || Math.abs(me.vx) > 4 || Math.abs(me.vy) > 9;
+    // At rest it only drifts, so half the frames are plenty; with the camera on it rests completely
+    if (!busy && document.body.dataset.camera === 'live') return;
+    raf = requestAnimationFrame(tick);
+    if (!busy && (skipped = 1 - skipped)) return;
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+    last = now;
+    clock += dt;
+    for (let left = dt; left > 0; left -= 1 / 120) advance(Math.min(left, 1 / 120));
+    if (away && Math.abs(me.vx) > 60 && (shed += dt) > 0.12) {
+      shed = 0;
+      const box = dock.getBoundingClientRect();
+      blow(box.left + me.x - Math.sign(me.vx) * me.w * 0.4, box.top + goal.y + me.y + goal.h * 0.3, 1);
+    }
+    draw();
+  };
+  const wake = () => {
+    if (raf || !g || calm.matches) return;
+    last = performance.now();
+    raf = requestAnimationFrame(tick);
+  };
+
+  const reset = () => {
+    park();
+    const soft = Boolean(g) && !calm.matches && measure();
+    dock.classList.toggle('is-fluid', soft);
+    if (soft) {
+      draw();
+      wake();
+    }
+  };
+
+  // Touching the bar dents it; a passing cursor ruffles it
+  const local = (e) => {
+    const box = dock.getBoundingClientRect();
+    return [e.clientX - box.left - size.w / 2, e.clientY - box.top - size.h / 2];
+  };
+  dock.addEventListener('pointerdown', (e) => {
+    if (!size || !me) return;
+    const [x, y] = local(e);
+    bar.poke(x, Math.sign(y) * size.h * 0.5, -170, 40);
+    orb.poke(x + size.w / 2 - me.x, y, -210, 34);
+    wake();
+  }, { passive: true });
+  dock.addEventListener('pointermove', (e) => {
+    if (!size || !me || e.pointerType !== 'mouse') return;
+    const [x, y] = local(e);
+    const push = Math.min(26, Math.abs(e.movementX) + Math.abs(e.movementY));
+    bar.poke(x, y, push * 0.55, 34);
+    orb.poke(x + size.w / 2 - me.x, y, push * 1.1, 26);
+    wake();
+  }, { passive: true });
+
+  reset();
+  const watch = new MutationObserver(send);
   buttons.forEach((b) => watch.observe(b, { attributes: true, attributeFilter: ['class'] }));
-  new ResizeObserver(() => {
-    at = null;
-    place(false);
-  }).observe(dock);
+  new ResizeObserver(reset).observe(dock);
+  calm.addEventListener?.('change', reset);
+  document.addEventListener('visibilitychange', wake);
+  new MutationObserver(wake).observe(document.body, { attributes: true, attributeFilter: ['data-camera'] });
 }
 
 // ── Pops: a ring of film that breaks into droplets ──────────────────────────
@@ -231,29 +503,38 @@ function initPress() {
   if (!Element.prototype.animate) return;
   let held = null;
 
+  // The squash leans towards the finger, then rings down like a real wobble: width and height out of step
   const amount = (el) => Math.min(1, 74 / Math.max(48, el.offsetWidth)); // wide rows move less than round buttons
-  const squash = (el) => {
+  const squash = (el, side) => {
     const a = amount(el);
-    return el.animate([{ scale: '1' }, { scale: `${1 + 0.05 * a} ${1 - 0.17 * a}` }], { duration: 90, easing: 'ease-out', fill: 'forwards' });
+    return el.animate([{ scale: '1', rotate: '0deg' }, { scale: `${1 + 0.06 * a} ${1 - 0.16 * a}`, rotate: `${2.4 * a * side}deg` }], { duration: 120, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'forwards' });
   };
-  const release = (el, press) => {
+  const release = (el, press, side = 0) => {
     const a = amount(el);
-    const s = (x, y) => ({ scale: `${1 + x * a} ${1 + y * a}` });
-    el.animate([s(0.05, -0.17), s(-0.07, 0.13), s(0.05, -0.07), s(-0.025, 0.035), s(0.01, -0.012), s(0, 0)], { duration: 520, easing: 'ease-out' });
+    const frames = Array.from({ length: 31 }, (_, i) => {
+      const t = (i / 30) * 0.95;
+      const fade = Math.exp(-4.6 * t) * (1 - i / 30);
+      const x = 0.06 * fade * Math.cos(17 * t - 0.5) * 1.14;
+      const y = -0.16 * fade * Math.cos(17 * t);
+      return { scale: `${1 + x * a} ${1 + y * a}`, rotate: `${2.4 * a * side * fade * Math.cos(12 * t)}deg` };
+    });
+    el.animate(frames, { duration: 950 });
     press?.cancel();
   };
 
   document.addEventListener('pointerdown', (e) => {
     const el = e.target.closest?.(PRESSABLE);
     if (!el || el.disabled || calm.matches || (e.pointerType === 'mouse' && e.button)) return;
-    held = { el, press: squash(el) };
+    const box = el.getBoundingClientRect();
+    const side = Math.max(-1, Math.min(1, ((e.clientX - box.left) / box.width - 0.5) * 2));
+    held = { el, side, press: squash(el, side) };
     navigator.vibrate?.(6);
   }, { passive: true });
   const letGo = () => {
     if (!held) return;
-    const { el, press } = held;
+    const { el, press, side } = held;
     held = null;
-    if (el.isConnected) release(el, press);
+    if (el.isConnected) release(el, press, side);
   };
   addEventListener('pointerup', letGo, { passive: true });
   addEventListener('pointercancel', letGo, { passive: true });
