@@ -459,10 +459,18 @@ function initCameraAndInputs() {
 
   state.camera.setAutoCapture(Boolean(state.settings.autoCapture));
 
-  const startCameraAction = async () => {
-    await state.camera.start();
-    syncCameraButtonState();
+  // While the camera is opening, the bubble shows a short wait state instead of flicking back to idle
+  const rigEl = document.getElementById('bubbleRig');
+  const whileOpening = async (action) => {
+    if (rigEl) rigEl.dataset.starting = 'true';
+    try {
+      await action();
+    } finally {
+      if (rigEl) delete rigEl.dataset.starting;
+      syncCameraButtonState();
+    }
   };
+  const startCameraAction = () => whileOpening(() => state.camera.start());
 
   document.getElementById('startCameraHeroBtn')?.addEventListener('click', startCameraAction);
   document.getElementById('toggleCameraBtn')?.addEventListener('click', async () => {
@@ -474,7 +482,7 @@ function initCameraAndInputs() {
     }
   });
   torchBtnEl?.addEventListener('click', () => state.camera.toggleTorch());
-  switchBtnEl?.addEventListener('click', () => state.camera.switchCamera());
+  switchBtnEl?.addEventListener('click', () => whileOpening(() => state.camera.switchCamera()));
   shutterBtnEl?.addEventListener('click', () => state.camera.captureFrame('camera-manual'));
 
   const autoToggle = document.getElementById('autoCaptureToggle');
@@ -539,6 +547,17 @@ function syncCameraButtonState() {
   const label = document.getElementById('toggleCameraLabel');
   if (btn) btn.classList.toggle('is-active', active);
   if (label) label.textContent = active ? 'Stop' : 'Start';
+
+  // Bring the "Ready for a card" bubble back when the camera stops. A failed start leaves its own message showing.
+  const rig = document.getElementById('bubbleRig');
+  if (!rig || (!active && rig.dataset.starting)) return;
+  rig.dataset.camera = active ? 'live' : 'idle';
+  const fallback = document.getElementById('cameraFallback');
+  if (!active && fallback?.hidden) {
+    fallback.hidden = false;
+    const msg = fallback.querySelector('[data-camera-fallback-msg]');
+    if (msg) msg.textContent = 'Line it up inside the green corners and it scans by itself.';
+  }
 }
 
 function updateProcessingBanner(text) {
@@ -980,9 +999,9 @@ function renderScanQueue() {
   if (count === 0) {
     listEl.innerHTML = `
       <div class="empty-state-card">
-        <h3>Ready to Scan</h3>
-        <p>Center a card in the green alignment ring, batch-drop binder photos, paste from clipboard (<code>Ctrl+V</code>), or search manually.</p>
-        <button class="btn btn-secondary btn-sm" type="button" data-action="open-manual-add">+ Search Card Catalog</button>
+        <svg width="72" height="72" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="6" y="11" width="22" height="30" rx="5" transform="rotate(-14 17 26)" fill="#f29a72" stroke="#2f2747" stroke-width="3"/><rect x="18" y="9" width="22" height="30" rx="5" transform="rotate(8 29 24)" fill="#fff" stroke="#2f2747" stroke-width="3"/><circle cx="29" cy="24" r="5" fill="#ffc94a" stroke="#2f2747" stroke-width="2.6"/></svg>
+        <h3>No cards yet</h3>
+        <p>Check each match here before it joins your portfolio.</p>
       </div>
     `;
     return;
@@ -998,10 +1017,10 @@ function renderBlurWarningHtml(q) {
     ? ' (OCR skipped automatically to avoid blurry text errors.)'
     : '';
   return `
-    <div class="lookalike-banner" data-blur-warning role="alert" style="background:rgba(239,68,68,0.12);border-color:rgba(239,68,68,0.42);color:#fecaca;">
+    <div class="lookalike-banner" data-blur-warning role="alert" style="background:#ffe3df;border-color:rgba(200,55,45,0.42);color:#7d1712;">
       <span>📷</span>
       <div>
-        <strong style="color:#fca5a5;">Blurry photo</strong> — pull back 2–4 in &amp; retake for best accuracy, or tap <strong>AI Identify (Gemini)</strong>.${esc(ocrSkipNote)}
+        <strong style="color:#a3211a;">Blurry photo</strong> — pull back 2–4 in &amp; retake for best accuracy, or tap <strong>AI Identify (Gemini)</strong>.${esc(ocrSkipNote)}
       </div>
     </div>
   `;
@@ -1243,7 +1262,7 @@ function renderReviewQueueCard(q) {
         </div>
       </div>
 
-      <div class="muted-note" data-price-source-strip style="font-size:0.73rem;line-height:1.4;padding:6px 9px;border-radius:8px;background:rgba(148,163,184,0.08);border:1px solid var(--border-subtle);">
+      <div class="muted-note" data-price-source-strip style="font-size:0.73rem;line-height:1.4;padding:6px 9px;border-radius:8px;background:rgba(90,70,130,0.08);border:1px solid var(--border-subtle);">
         ${esc(priceSourceLine)}
       </div>
 
@@ -1711,10 +1730,10 @@ function buildBenchmarkChartSvg(rounds, rawPctVal) {
       const yBase = padT + chartH;
 
       return `
-        <rect x="${(cx - barW * 1.6).toFixed(1)}" y="${(yBase - h1).toFixed(1)}" width="${barW.toFixed(1)}" height="${h1.toFixed(1)}" rx="3" fill="#10b981"><title>Wild Top-1: ${wildTop1.toFixed(1)}%</title></rect>
-        <rect x="${(cx - barW * 0.5).toFixed(1)}" y="${(yBase - h2).toFixed(1)}" width="${barW.toFixed(1)}" height="${h2.toFixed(1)}" rx="3" fill="#38bdf8"><title>Synthetic Top-1: ${synTop1.toFixed(1)}%</title></rect>
-        <rect x="${(cx + barW * 0.6).toFixed(1)}" y="${(yBase - h3).toFixed(1)}" width="${barW.toFixed(1)}" height="${h3.toFixed(1)}" rx="3" fill="#f59e0b"><title>Look-Alike Top-1: ${lookTop1.toFixed(1)}%</title></rect>
-        <text x="${cx.toFixed(1)}" y="${h - 8}" text-anchor="middle" fill="#94a3b8" font-size="11">R${esc(r.round ?? i + 1)}</text>
+        <rect x="${(cx - barW * 1.6).toFixed(1)}" y="${(yBase - h1).toFixed(1)}" width="${barW.toFixed(1)}" height="${h1.toFixed(1)}" rx="3" fill="#5d9430"><title>Wild Top-1: ${wildTop1.toFixed(1)}%</title></rect>
+        <rect x="${(cx - barW * 0.5).toFixed(1)}" y="${(yBase - h2).toFixed(1)}" width="${barW.toFixed(1)}" height="${h2.toFixed(1)}" rx="3" fill="#2f86c4"><title>Synthetic Top-1: ${synTop1.toFixed(1)}%</title></rect>
+        <rect x="${(cx + barW * 0.6).toFixed(1)}" y="${(yBase - h3).toFixed(1)}" width="${barW.toFixed(1)}" height="${h3.toFixed(1)}" rx="3" fill="#e08a12"><title>Look-Alike Top-1: ${lookTop1.toFixed(1)}%</title></rect>
+        <text x="${cx.toFixed(1)}" y="${h - 8}" text-anchor="middle" fill="#574b6e" font-size="11">R${esc(r.round ?? i + 1)}</text>
       `;
     })
     .join('');
@@ -1724,18 +1743,18 @@ function buildBenchmarkChartSvg(rounds, rawPctVal) {
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:0.74rem;color:var(--text-secondary);">
         <strong>Accuracy Progression by Round</strong>
         <span style="display:inline-flex;gap:10px;">
-          <span style="color:#10b981;">■ Wild Top-1</span>
-          <span style="color:#38bdf8;">■ Synthetic Top-1</span>
-          <span style="color:#f59e0b;">■ Look-Alike Top-1</span>
+          <span style="color:#4a7a1c;">■ Wild Top-1</span>
+          <span style="color:#1f6fa8;">■ Synthetic Top-1</span>
+          <span style="color:#9a5600;">■ Look-Alike Top-1</span>
         </span>
       </div>
       <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:140px;display:block;" role="img" aria-label="Benchmark accuracy progression">
-        <line x1="${padL}" y1="${padT}" x2="${w - 16}" y2="${padT}" stroke="rgba(148,163,184,0.14)" stroke-dasharray="3 3"/>
-        <line x1="${padL}" y1="${padT + chartH / 2}" x2="${w - 16}" y2="${padT + chartH / 2}" stroke="rgba(148,163,184,0.14)" stroke-dasharray="3 3"/>
-        <line x1="${padL}" y1="${padT + chartH}" x2="${w - 16}" y2="${padT + chartH}" stroke="rgba(148,163,184,0.28)"/>
-        <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="#94a3b8" font-size="10">100%</text>
-        <text x="${padL - 6}" y="${padT + chartH / 2 + 4}" text-anchor="end" fill="#94a3b8" font-size="10">50%</text>
-        <text x="${padL - 6}" y="${padT + chartH + 3}" text-anchor="end" fill="#94a3b8" font-size="10">0%</text>
+        <line x1="${padL}" y1="${padT}" x2="${w - 16}" y2="${padT}" stroke="rgba(90,70,130,0.14)" stroke-dasharray="3 3"/>
+        <line x1="${padL}" y1="${padT + chartH / 2}" x2="${w - 16}" y2="${padT + chartH / 2}" stroke="rgba(90,70,130,0.14)" stroke-dasharray="3 3"/>
+        <line x1="${padL}" y1="${padT + chartH}" x2="${w - 16}" y2="${padT + chartH}" stroke="rgba(90,70,130,0.28)"/>
+        <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="#574b6e" font-size="10">100%</text>
+        <text x="${padL - 6}" y="${padT + chartH / 2 + 4}" text-anchor="end" fill="#574b6e" font-size="10">50%</text>
+        <text x="${padL - 6}" y="${padT + chartH + 3}" text-anchor="end" fill="#574b6e" font-size="10">0%</text>
         ${bars}
       </svg>
     </div>

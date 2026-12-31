@@ -164,7 +164,7 @@
   var dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(innerWidth * dpr);
   canvas.height = Math.round(innerHeight * dpr);
-  video.src = innerWidth / innerHeight < 0.85 ? './assets/intro-tall.mp4?v=3' : './assets/intro-wide.mp4?v=3';
+  video.src = innerWidth / innerHeight < 0.85 ? './assets/intro-tall.mp4?v=4' : './assets/intro-wide.mp4?v=4';
   var p = video.play();
   if (p && p.catch) p.catch(function () { finish(true); });
 })();

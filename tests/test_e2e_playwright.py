@@ -1163,7 +1163,7 @@ def test_claude_intro_animation_plays_and_dismisses(docs_server: str, browser, v
     page.on(
         "response",
         lambda res: mp4_events.append({"status": res.status, "url": res.url})
-        if res.url.endswith(".mp4")
+        if ".mp4" in res.url
         else None,
     )
 

@@ -235,18 +235,30 @@ Classic script with no exports. It runs first in `<body>` so the app never flash
 - **Service worker:** `docs/sw.js` must not intercept `.mp4` requests, because Safari needs byte-range responses.
 - **Size limit:** each video stays under 900 KB (checked in `tests/test_core.py`).
 
-### CSS / Theme Tokens (`docs/css/styles.css` defines on `:root`, `docs/css/condition-lab.css` reuses them)
-- `--bg-base: #090d16`
-- `--bg-surface: #111827`
-- `--bg-elevated: #1a2335`
-- `--border-subtle: rgba(148, 163, 184, 0.16)`
-- `--text-primary: #f8fafc`
-- `--text-secondary: #94a3b8`
-- `--accent: #10b981` (emerald green)
-- `--accent-hover: #059669`
-- `--amber: #f59e0b`
-- `--danger: #ef4444`
-- `--radius: 14px`
+### `docs/js/bubble-ui.js` (motion layer, Opus lane)
+Module with no exports. Decoration only: it watches the page and never changes app state, so the app works without it.
+- Reads: `.is-active` on `[data-tab]` buttons, `hidden` on `.tab-panel`, and `data-camera` on `#bubbleRig`.
+- Writes: `data-view` and `data-camera` on `<body>`, inline styles on `.dock-bubble`, and its own canvases and particles.
+- `docs/js/app.js` owns the camera states: `data-camera="idle|live"`, plus `data-starting` while the camera opens.
+
+### Viewfinder geometry
+`#viewfinderStage` is square (drawn as a circle) and the ring SVG uses `viewBox="0 0 480 480"`, with the card outline at `x=112 y=61 w=256 h=358`. This keeps the drawn outline lined up with the area `camera.js` captures (`_computeVideoRingRect`: 78% of the visible height). Change one and you must change the other.
+
+### Cache versions
+Stylesheets, `app.js`, `bubble-ui.js` and `intro.js` have a `?v=` number. When you change one, raise its number in both `docs/index.html` and `docs/sw.js`, and raise `CACHE_NAME`. Otherwise returning visitors can get a new page with old code. `tests/test_core.py` checks that the two files match.
+
+### CSS / Theme Tokens (`docs/css/styles.css` defines on `:root`; `condition-lab.css` and `bubble.css` reuse them)
+- `--bg-base: #e6e1f5`
+- `--bg-surface: #fffdf9`
+- `--bg-elevated: #fffaf2`
+- `--border-subtle: rgba(90, 70, 130, 0.16)`
+- `--text-primary: #2f2747`
+- `--text-secondary: #574b6e`
+- `--accent: #5d9430` (meadow green)
+- `--accent-hover: #4a7a1c`
+- `--amber: #d98207`
+- `--danger: #c8372d`
+- `--radius: 28px`
 
 ### Canonical Card Crop Geometry
 Both Python (`ml/recognizer.py`) and browser (`docs/js/quad-detector.js` & `docs/js/scanner-engine.js`) warp detected cards to **`245 × 342`** (`width × height`, matching Pokémon card `2.5 : 3.5` ratio) before computing:
