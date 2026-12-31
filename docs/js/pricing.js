@@ -20,8 +20,8 @@ import {
   getCachedPricesBatch,
   setCachedPricesBatch,
   getJustTcgApiKey,
-} from './storage.js';
-import { formatUsd, formatEur, DEFAULT_SETTINGS } from './portfolio.js';
+} from './storage.js?v=13';
+import { formatUsd, formatEur, DEFAULT_SETTINGS } from './portfolio.js?v=13';
 
 const TCGDEX_CARD_URL = 'https://api.tcgdex.net/v2/en/cards/';
 const FX_URL = 'https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD';

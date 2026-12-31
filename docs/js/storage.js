@@ -4,7 +4,7 @@
  * Optional JustTCG and Gemini API keys are stored strictly in localStorage (never exported).
  */
 
-import { DEFAULT_SETTINGS } from './portfolio.js';
+import { DEFAULT_SETTINGS } from './portfolio.js?v=13';
 
 const DB_NAME = 'poke_scanner_pwa_v1';
 const DB_VERSION = 1;

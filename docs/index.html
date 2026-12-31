@@ -13,10 +13,10 @@
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="assets/icon.svg" />
   <link rel="preload" href="assets/fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="css/styles.css?v=12" />
-  <link rel="stylesheet" href="css/condition-lab.css?v=12" />
-  <link rel="stylesheet" href="css/bubble.css?v=12" />
-  <link rel="stylesheet" href="css/intro.css?v=12" />
+  <link rel="stylesheet" href="css/styles.css?v=13" />
+  <link rel="stylesheet" href="css/condition-lab.css?v=13" />
+  <link rel="stylesheet" href="css/bubble.css?v=13" />
+  <link rel="stylesheet" href="css/intro.css?v=13" />
 </head>
 <body data-view="scan">
   <!-- Opening animation: runs before the app so the app never flashes first -->
@@ -498,7 +498,24 @@
   <!-- Toast Stack -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=12"></script>
-  <script type="module" src="js/bubble-ui.js?v=12"></script>
+  <script>
+    (function () {
+      if (!('serviceWorker' in navigator)) return;
+      var KEY = 'pv_sw_heal_v16';
+      navigator.serviceWorker.register('./sw.js')
+        .then(function (r) { if (r && r.update) r.update().catch(function () {}); })
+        .catch(function () {});
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (window.__pokevaultAppBooted) return;
+        try {
+          if (sessionStorage.getItem(KEY)) return;
+          sessionStorage.setItem(KEY, '1');
+        } catch (e) {}
+        location.reload();
+      });
+    })();
+  </script>
+  <script type="module" src="js/app.js?v=13"></script>
+  <script type="module" src="js/bubble-ui.js?v=13"></script>
 </body>
 </html>
