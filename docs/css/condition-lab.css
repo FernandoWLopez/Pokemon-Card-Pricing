@@ -222,6 +222,7 @@
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
   margin-bottom: 10px;
 }
+.cl-preset-strip::-webkit-scrollbar { display: none; }
 .cl-preset-btn {
   display: flex; align-items: center; gap: 7px; min-width: 0;
   min-height: 44px; padding: 5px 9px;
@@ -662,7 +663,23 @@
   .cl-stage-bar .cl-segmented[aria-label="Lamp"] { order: 3; width: 100%; }
   .cl-stage-bar [aria-label="Lamp"] .cl-seg-btn { flex: 1; justify-content: center; padding: 0 6px; }
   .cl-stage-bar [aria-label="Card side"] .cl-seg-btn { padding: 0 10px; }
-  .cl-preset-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cl-preset-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    min-width: 0;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+  .cl-preset-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 44px;
+  }
   .cl-tube-text > span:not(.cl-tube-value) { display: none; }
   .cl-rack { gap: 2px; padding-inline: 6px; }
   .cl-stage { padding: 12px 10px 8px; }
@@ -692,6 +709,137 @@
   .cl-stage { padding: 20px 18px 12px; }
   .cl-specimen-wrap { width: min(100%, 368px); }
   .cl-wizard-result { bottom: 18px; }
+}
+
+/* ── Mobile Above-the-Fold Polish (< 640px) ─────────────────────────────── */
+@media (max-width: 639px) {
+  .cl-root { gap: 8px; }
+
+  /* Inline header (~48px instead of ~110px stacked) */
+  .cl-header {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 2px 2px;
+  }
+  .cl-header > div:first-child { min-width: 0; flex: 1 1 auto; }
+  .cl-header > div:last-child { flex: 0 0 auto; }
+  .cl-header h2,
+  .cl-title { font-size: 1.22rem; line-height: 1.15; }
+  .cl-header .cl-subtitle {
+    font-size: 0.78rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cl-header .cl-btn {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 0.85rem;
+    white-space: nowrap;
+  }
+
+  /* Compact 5-tube rack (~84-96px tall, crisp 2px active pill, >= 44px targets) */
+  .cl-rack {
+    gap: 3px;
+    padding: 8px 6px;
+    border-radius: 20px;
+    border-color: rgba(47, 39, 71, 0.13);
+  }
+  .cl-rack::before,
+  .cl-rack::after {
+    left: 10px;
+    right: 10px;
+    height: 5px;
+    border-radius: 3px;
+  }
+  .cl-rack::before { top: 20px; }
+  .cl-rack::after { top: 41px; }
+  .cl-tube-btn {
+    min-height: 44px;
+    gap: 2px;
+    padding: 2px 2px 2px;
+    border-width: 2px;
+    border-radius: 13px;
+  }
+  .cl-tube {
+    width: 26px;
+    height: 42px;
+    border-radius: 5px 5px 13px 13px;
+  }
+  .cl-tube::after {
+    left: 4px;
+    top: 5px;
+    bottom: 10px;
+    width: 3px;
+  }
+  .cl-liquid {
+    border-radius: 2px 2px 11px 11px;
+  }
+  .cl-tube-btn.is-active .cl-tube {
+    transform: translateY(-2px) scale(1.03);
+  }
+  .cl-tube-text { gap: 0; }
+  .cl-tube-text strong { font-size: 0.85rem; line-height: 1.08; }
+  .cl-tube-text > span:not(.cl-tube-value) { display: none; }
+  .cl-tube-value { font-size: 0.71rem; line-height: 1.08; }
+
+  /* Tighter panels, crisp borders & compact stage controls */
+  .cl-bench { gap: 10px; }
+  .cl-panel {
+    padding: 10px 10px;
+    border-radius: 20px;
+    border-color: rgba(47, 39, 71, 0.13);
+  }
+  .cl-stage-panel { min-width: 0; }
+  .cl-stage-bar {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .cl-stage-bar .cl-segmented { padding: 2px; }
+  .cl-stage-bar .cl-segmented[aria-label="Lamp"] { order: 3; width: 100%; }
+  .cl-stage-bar [aria-label="Lamp"] .cl-seg-btn { flex: 1; justify-content: center; padding: 0 6px; font-size: 0.84rem; }
+  .cl-stage-bar [aria-label="Card side"] .cl-seg-btn { padding: 0 10px; font-size: 0.84rem; }
+  .cl-stage-bar [data-role="lens-toggle"] { padding: 0 11px; font-size: 0.84rem; }
+
+  /* Single-row swipeable Real-Card Preset Strip (~46px instead of 2x2 ~110px) */
+  .cl-preset-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    min-width: 0;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    gap: 6px;
+    padding-bottom: 2px;
+    margin-bottom: 6px;
+  }
+  .cl-preset-strip::-webkit-scrollbar { display: none; }
+  .cl-preset-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 44px;
+    padding: 4px 10px;
+    gap: 6px;
+  }
+  .cl-preset-meta strong { font-size: 0.8rem; }
+  .cl-preset-meta small { font-size: 0.7rem; }
+
+  .cl-stage {
+    padding: 10px 10px 8px;
+    border-radius: 16px;
+    border-color: rgba(47, 39, 71, 0.13);
+  }
+  .cl-specimen-wrap figcaption { margin-top: 5px; font-size: 0.84rem; }
+  .cl-step-group { margin-top: 8px; }
+  .cl-card-bar { margin-top: 8px; }
+  .cl-notes { gap: 10px; }
+  .cl-modal-body { padding: 10px; }
 }
 
 /* ── Modal Comparator (no heavy backdrop-filter blur lag) ───────────────── */

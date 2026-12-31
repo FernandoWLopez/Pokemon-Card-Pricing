@@ -308,9 +308,41 @@ const PRESET_SHORT_LABELS = {
   tiered_wholesaler: 'Wholesale',
 };
 
+const BASIS_SHORT_LABELS = {
+  blendedAvg: 'Blended Avg',
+  blendedMedian: 'Blended Median',
+  rangeMin: 'Range Low',
+  rangeMax: 'Range High',
+};
+
 function getPresetShortLabel(preset) {
   if (!preset) return 'Cash';
   return PRESET_SHORT_LABELS[preset.id] || preset.label || 'Payout';
+}
+
+function getMobileSourcesSummaryText(collapsed) {
+  const ap = state.settings.activePlatforms || DEFAULT_SETTINGS.activePlatforms;
+  const activeDefs = PLATFORM_DEFINITIONS.filter((p) => Boolean(ap[p.key]));
+  let sourcePart = '';
+  if (activeDefs.length === 1) {
+    sourcePart = activeDefs[0].shortLabel.replace(/\s*\([^)]*\)/g, '').trim();
+  } else if (activeDefs.length > 1) {
+    sourcePart = `${activeDefs.length} active`;
+  }
+  const basisLabel = BASIS_SHORT_LABELS[state.settings.basisMode] || 'Blended Avg';
+  const arrow = collapsed ? '▾' : '▴';
+  return sourcePart
+    ? `Sources · ${sourcePart} · ${basisLabel} ${arrow}`
+    : `Sources · ${basisLabel} ${arrow}`;
+}
+
+function syncMobileControlsToggle() {
+  const toggleBtn = document.getElementById('mobileControlsToggle');
+  const panel = toggleBtn?.closest('.controls-panel');
+  if (!toggleBtn || !panel) return;
+  const collapsed = panel.classList.contains('is-sources-collapsed');
+  toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+  setTextIfChanged(toggleBtn, getMobileSourcesSummaryText(collapsed));
 }
 
 const MODAL_FOCUSABLE_SELECTOR =
@@ -775,6 +807,10 @@ function syncHeaderAndBadges() {
     setTextIfChanged(el, qStr);
     el.hidden = qCount === 0;
   });
+  const queueSec = document.getElementById('scanQueueSection');
+  if (queueSec) {
+    queueSec.classList.toggle('is-empty', qCount === 0);
+  }
 
   const pCount = summary.totalCards;
   const pStr = String(pCount);
@@ -782,6 +818,11 @@ function syncHeaderAndBadges() {
     setTextIfChanged(el, pStr);
     el.hidden = pCount === 0;
   });
+  const sparkPanel = document.getElementById('portfolioSparkline') || document.querySelector('.sparkline-panel');
+  if (sparkPanel) {
+    sparkPanel.classList.toggle('is-empty', state.portfolio.length === 0 && state.snapshots.length === 0);
+  }
+  syncMobileControlsToggle();
 }
 
 // ── Camera & Batch Scan Pipeline ────────────────────────────────────────────
@@ -1704,10 +1745,14 @@ async function resetRefineForQueueItem(qid) {
 // ── Render Scan Review Queue (Keyed by data-qid with In-Place DOM Patching) ─
 
 function renderScanQueue() {
+  const queueSec = document.getElementById('scanQueueSection');
   const listEl = document.getElementById('scanQueueList');
   const countPill = document.getElementById('queueCountPill');
   const addAllBtn = document.getElementById('addAllHighConfBtn');
   const clearBtn = document.getElementById('clearQueueBtn');
+  if (queueSec) {
+    queueSec.classList.toggle('is-empty', state.scanQueue.length === 0);
+  }
   if (!listEl) return;
 
   const count = state.scanQueue.length;
@@ -2602,8 +2647,9 @@ function renderPortfolioHeader(summary) {
   );
 
   // Sparkline (rebuild only when snapshots or rounded market total changed)
-  const sparkEl = document.getElementById('portfolioSparkline');
+  const sparkEl = document.getElementById('portfolioSparkline') || document.querySelector('.sparkline-panel');
   if (sparkEl) {
+    sparkEl.classList.toggle('is-empty', state.portfolio.length === 0 && state.snapshots.length === 0);
     const lastSnap = state.snapshots[state.snapshots.length - 1];
     const sparkKey = `${state.snapshots.length}|${lastSnap?.date || ''}|${lastSnap?.marketTotal ?? ''}|${Math.round(summary.totalCondAdj * 100)}`;
     if (sparkKey !== _lastSparklineKey) {
@@ -2665,6 +2711,8 @@ function renderPortfolioHeader(summary) {
       }
     }
   }
+
+  syncMobileControlsToggle();
 }
 
 function getActivePlatformsKey() {
@@ -3749,6 +3797,22 @@ function wireGlobalEvents() {
   });
 
   // Portfolio Controls
+  const mobileControlsToggle = document.getElementById('mobileControlsToggle');
+  const controlsPanel = mobileControlsToggle?.closest('.controls-panel');
+  if (mobileControlsToggle && controlsPanel) {
+    const mobileMq = window.matchMedia?.('(max-width: 899px)');
+    const applyResponsiveCollapse = (isMobile) => {
+      controlsPanel.classList.toggle('is-sources-collapsed', Boolean(isMobile));
+      syncMobileControlsToggle();
+    };
+    applyResponsiveCollapse(mobileMq ? mobileMq.matches : true);
+    mobileMq?.addEventListener?.('change', (ev) => applyResponsiveCollapse(ev.matches));
+    mobileControlsToggle.addEventListener('click', () => {
+      controlsPanel.classList.toggle('is-sources-collapsed');
+      syncMobileControlsToggle();
+    });
+  }
+
   document.getElementById('portfolioBasisSelect')?.addEventListener('change', async (e) => {
     try {
       state.settings.basisMode = e.target.value;
@@ -4243,6 +4307,7 @@ function wireGlobalEvents() {
       await clearSnapshots();
       state.snapshots = [];
       _lastSparklineKey = '';
+      syncHeaderAndBadges();
       showToast('Cleared value history', 'success');
     } catch (err) {
       console.warn('[storage] Clear snapshots failed:', err);
@@ -4372,7 +4437,10 @@ async function bootstrap() {
     wireGlobalEvents();
     flushQueueRender();
 
-    // Kick off FX rate & scanner engine concurrently while IndexedDB hydrates in parallel
+    // Stage scanner engine boot after first paint + macrotask so first-tap latency stays < 16 ms
+    requestAnimationFrame(() => setTimeout(bootScannerEngine, 0));
+
+    // Kick off FX rate concurrently while IndexedDB hydrates in parallel
     getEurToUsdRate()
       .then((rate) => {
         state.eurToUsd = rate;
@@ -4380,8 +4448,6 @@ async function bootstrap() {
         if (state.activeTab === 'portfolio') flushPortfolioRender({ header: true, list: false });
       })
       .catch(() => {});
-
-    bootScannerEngine();
 
     const [loadedSettings, loadedPortfolio, loadedSnapshots] = await Promise.all([
       loadSettings(DEFAULT_SETTINGS),

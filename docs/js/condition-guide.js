@@ -70,8 +70,10 @@ const MAX_PHOTO_UPLOAD_BYTES = 25 * 1024 * 1024;
 const MAX_PHOTO_UPLOAD_DIM = 1800;
 const loadedImageUrls = new Set();
 const failedImageUrls = new Set();
+const inFlightImageLoads = new Map();
 let cachedEdgeFinder = null;
 let presetsPreloaded = false;
+let defaultPresetWarmed = false;
 
 function addBoundedUrl(set, url) {
   if (!url || set.has(url)) return;
@@ -104,16 +106,63 @@ function isOnline() {
   return typeof navigator === 'undefined' || navigator.onLine !== false;
 }
 
+function preloadCardImage(url, { priority = 'auto' } = {}) {
+  if (!url || typeof url !== 'string') return Promise.resolve(false);
+  if (loadedImageUrls.has(url)) return Promise.resolve(true);
+  if (failedImageUrls.has(url) || typeof Image === 'undefined' || !isOnline()) {
+    return Promise.resolve(false);
+  }
+  const pending = inFlightImageLoads.get(url);
+  if (pending) return pending;
+
+  let settled = false;
+  const loadPromise = new Promise((resolve) => {
+    let img = null;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      inFlightImageLoads.delete(url);
+      if (img) {
+        img.onload = null;
+        img.onerror = null;
+      }
+      addBoundedUrl(ok ? loadedImageUrls : failedImageUrls, url);
+      resolve(ok);
+    };
+    try {
+      img = new Image();
+      img.decoding = 'async';
+      if (priority && 'fetchPriority' in img) {
+        try { img.fetchPriority = priority; } catch (_) { /* ignore unsupported */ }
+      }
+      img.onload = () => finish(true);
+      img.onerror = () => finish(false);
+      img.src = url;
+      if (img.complete && img.naturalWidth > 0) {
+        finish(true);
+      }
+    } catch (_) {
+      finish(false);
+    }
+  });
+
+  if (!settled) {
+    if (inFlightImageLoads.size >= MAX_IMAGE_URL_CACHE) {
+      const oldest = inFlightImageLoads.keys().next().value;
+      if (oldest !== undefined) inFlightImageLoads.delete(oldest);
+    }
+    inFlightImageLoads.set(url, loadPromise);
+  }
+  return loadPromise;
+}
+
 function preloadPresetImages() {
   if (presetsPreloaded || typeof Image === 'undefined' || !isOnline()) return;
   presetsPreloaded = true;
   const run = () => {
     for (const card of REFERENCE_CARDS) {
       if (!card.image || loadedImageUrls.has(card.image) || failedImageUrls.has(card.image)) continue;
-      const img = new Image();
-      img.onload = () => addBoundedUrl(loadedImageUrls, card.image);
-      img.onerror = () => addBoundedUrl(failedImageUrls, card.image);
-      img.src = card.image;
+      preloadCardImage(card.image);
     }
   };
   if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
@@ -127,6 +176,10 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('online', () => {
     failedImageUrls.clear();
     presetsPreloaded = false;
+    defaultPresetWarmed = false;
+    if (REFERENCE_CARDS[0]?.image) {
+      preloadCardImage(REFERENCE_CARDS[0].image, { priority: 'high' });
+    }
     preloadPresetImages();
   });
 }
@@ -479,6 +532,17 @@ export function renderConditionLab(containerEl, opts = {}) {
   const isModalMode = Boolean(opts.inModal);
   const defaultView = (typeof window !== 'undefined' && window.innerWidth > 720) ? 'both' : 'front';
   const initialCard = opts.card || REFERENCE_CARDS[0];
+
+  // Eagerly warm-preload default Base Set Charizard (base1-4/high.webp) on first mount
+  // before DOM/SVG construction so the real card appears as fast as possible.
+  if (!defaultPresetWarmed && REFERENCE_CARDS[0]?.image) {
+    defaultPresetWarmed = true;
+    preloadCardImage(REFERENCE_CARDS[0].image, { priority: 'high' });
+  }
+  if (initialCard?.image && initialCard.image !== REFERENCE_CARDS[0]?.image) {
+    preloadCardImage(initialCard.image, { priority: 'high' });
+  }
+
   const initialRow = cachedEdgeFinder?.(initialCard.id) || null;
 
   const state = {
@@ -1071,20 +1135,20 @@ export function renderConditionLab(containerEl, opts = {}) {
   }
 
   function loadCardResources(target) {
-    // 1. Load real card image smoothly (with cached fast-path + graceful fallback on error)
-    if (target.image && !loadedImageUrls.has(target.image) && !failedImageUrls.has(target.image) && typeof Image !== 'undefined' && isOnline()) {
-      const pic = new Image();
-      pic.onload = () => {
-        addBoundedUrl(loadedImageUrls, target.image);
-        if (state.card !== target || !root.isConnected) return;
-        state.picture = target.image;
-        refreshFrontStageAndLoupe();
-      };
-      pic.onerror = () => {
-        addBoundedUrl(failedImageUrls, target.image);
-        // Stay gracefully on realistic card frame fallback
-      };
-      pic.src = target.image;
+    // 1. Load real card image smoothly (with cached/in-flight fast-path + graceful fallback on error)
+    if (target.image && !failedImageUrls.has(target.image)) {
+      if (loadedImageUrls.has(target.image)) {
+        if (state.picture !== target.image && state.card === target && root.isConnected) {
+          state.picture = target.image;
+          refreshFrontStageAndLoupe();
+        }
+      } else {
+        preloadCardImage(target.image, { priority: 'high' }).then((ok) => {
+          if (!ok || state.card !== target || !root.isConnected) return;
+          state.picture = target.image;
+          refreshFrontStageAndLoupe();
+        });
+      }
     }
 
     // 2. Resolve true border family & edge/body color from card-edges.bin.gz

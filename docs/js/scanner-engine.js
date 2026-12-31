@@ -2219,6 +2219,14 @@ function validateIndexBlobs({
   }
 }
 
+// --- Main-thread yielding & constrained-mobile detection ---
+
+const yieldToMain = () => new Promise((r) => setTimeout(r, 0));
+
+const isMobileDevice = () =>
+  (typeof navigator !== 'undefined') &&
+  ((navigator.maxTouchPoints > 0) || ((navigator.hardwareConcurrency || 8) <= 4));
+
 // --- Public Contract Functions (CONTRACTS.md) ---
 
 /**
@@ -2461,6 +2469,8 @@ async function revalidateIndexManifestInBackground(activeCacheKey, wantAdapter) 
         let usedSwrHint = false;
         let precomputedNorms = null;
         let restoredFromCache = false;
+        let normsComplete = false;
+        let pendingCacheUpgrade = null;
 
         // Instant Stale-While-Revalidate warm boot: restore directly from IndexedDB without waiting on network
         const hint = readLastIndexHint(wantAdapter);
@@ -2529,7 +2539,7 @@ async function revalidateIndexManifestInBackground(activeCacheKey, wantAdapter) 
             const cachedEmbNorms = unpackCachedNorms(cached.embNorms, state.count);
             const cachedBlurNorms = hasBlurFile ? unpackCachedNorms(cached.embBlurNorms, state.count) : null;
             const cachedSpNorms = hasSpatialFile ? unpackCachedNorms(cached.spatialNorms, state.count) : null;
-            const normsComplete = Boolean(
+            normsComplete = Boolean(
               cachedEmbNorms &&
               (!hasBlurFile || cachedBlurNorms) &&
               (!hasSpatialFile || cachedSpNorms)
@@ -2555,22 +2565,16 @@ async function revalidateIndexManifestInBackground(activeCacheKey, wantAdapter) 
 
             // Persist precomputed row norms (and finishes upgrade) asynchronously after buildAuxLookups runs
             if (!normsComplete || upgradedFinishes) {
-              queueMicrotask(() => {
-                if (!state.indexLoaded) return;
-                idbSet(cacheKey, {
-                  meta: state.meta,
-                  embeddings: cached.embeddings,
-                  embeddingsBlur: cached.embeddingsBlur || null,
-                  spatialLayout: cached.spatialLayout || null,
-                  adapter: cached.adapter ?? null,
-                  phash: cached.phash,
-                  cardFinishes: validFin,
-                  embNorms: toExactBuffer(state.embNorms),
-                  embBlurNorms: toExactBuffer(state.embBlurNorms),
-                  spatialNorms: toExactBuffer(state.spatialNorms),
-                });
-                writeLastIndexHint(cacheKey, manifest, wantAdapter);
-              });
+              pendingCacheUpgrade = {
+                cacheKey,
+                manifest,
+                embeddings: cached.embeddings,
+                embeddingsBlur: cached.embeddingsBlur || null,
+                spatialLayout: cached.spatialLayout || null,
+                adapter: cached.adapter ?? null,
+                phash: cached.phash,
+                cardFinishes: validFin,
+              };
             } else {
               writeLastIndexHint(cacheKey, manifest, wantAdapter);
             }
@@ -2589,6 +2593,8 @@ async function revalidateIndexManifestInBackground(activeCacheKey, wantAdapter) 
             precomputedNorms = null;
             usedSwrHint = false;
             restoredFromCache = false;
+            normsComplete = false;
+            pendingCacheUpgrade = null;
           }
         }
 
@@ -2705,10 +2711,34 @@ async function revalidateIndexManifestInBackground(activeCacheKey, wantAdapter) 
           });
         }
 
+        // Yield 1 macrotask before heavy index lookup/norm work on cold boot or uncached norms
+        // (keeping the already-warm SWR path with precomputed norms instant).
+        if (!restoredFromCache || !normsComplete) {
+          await yieldToMain();
+        }
         buildAuxLookups(precomputedNorms);
         state.indexLoaded = true;
         state.mode = 'phash-ready';
         state.error = null;
+        if (pendingCacheUpgrade) {
+          const up = pendingCacheUpgrade;
+          queueMicrotask(() => {
+            if (!state.indexLoaded) return;
+            idbSet(up.cacheKey, {
+              meta: state.meta,
+              embeddings: up.embeddings,
+              embeddingsBlur: up.embeddingsBlur,
+              spatialLayout: up.spatialLayout,
+              adapter: up.adapter,
+              phash: up.phash,
+              cardFinishes: up.cardFinishes,
+              embNorms: toExactBuffer(state.embNorms),
+              embBlurNorms: toExactBuffer(state.embBlurNorms),
+              spatialNorms: toExactBuffer(state.spatialNorms),
+            });
+            writeLastIndexHint(up.cacheKey, up.manifest, wantAdapter);
+          });
+        }
         // Mark modelLoading BEFORE emitting 'phash-ready' so UI never flashes "Offline Fast Mode"
         state.modelLoading = true;
         state.modelFailed = false;
@@ -2719,8 +2749,19 @@ async function revalidateIndexManifestInBackground(activeCacheKey, wantAdapter) 
           'phash-ready',
         );
 
+        // Yield 1 macrotask after emitting 'phash-ready' so mobile Safari paints frames
+        // and handles tab taps instantaneously before background WASM setup starts.
+        await yieldToMain();
         loadDinov3ModelBackground();
-        initNumberReader().catch(() => false);
+        if (isMobileDevice()) {
+          // Defer eager OCR CRNN WASM warmup on constrained mobile devices so it does not
+          // compete with DINOv3 WASM compilation for RAM on startup (identifyCard remains safe).
+          setTimeout(() => {
+            initNumberReader().catch(() => false);
+          }, 1200);
+        } else {
+          initNumberReader().catch(() => false);
+        }
         if (usedSwrHint) {
           // Silently check for newer manifest in the background without blocking this instant warm boot
           revalidateIndexManifestInBackground(cacheKey, wantAdapter);
