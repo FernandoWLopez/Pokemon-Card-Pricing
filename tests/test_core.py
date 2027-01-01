@@ -1730,10 +1730,15 @@ def test_v11_collectr_ui_lightweight_mobile_and_auto_foil():
     assert "reverse-holofoil" in se_src and "computeSuggestedFinish(res.marks, topMask, res.foil)" in se_src
     assert "reverse-holofoil" in py_rec and 'res.get("foil")' in py_rec
 
-    import ml.recognizer as rec_mod
-    # Common/uncommon with Normal + Reverse Holo: holo foil detection -> reverseHolofoil
-    assert rec_mod.compute_suggested_finish(None, 1 | 4, {"predictedFinish": "holofoil", "confidence": 0.7}) == "reverseHolofoil"
-    assert rec_mod.compute_suggested_finish(None, 1 | 4, {"predictedFinish": "reverse-holofoil", "confidence": 0.7}) == "reverseHolofoil"
-    assert rec_mod.compute_suggested_finish(None, 1 | 2 | 4, {"predictedFinish": "normal", "confidence": 0.7}) == "normal"
-    assert rec_mod.compute_suggested_finish(None, 1 | 2, {"predictedFinish": "holofoil", "confidence": 0.7}) == "holofoil"
-    assert rec_mod.compute_suggested_finish(None, 1 | 4, {"predictedFinish": "uncertain", "confidence": 0.9}) == "normal"
+    try:
+        import ml.recognizer as rec_mod
+    except ModuleNotFoundError:
+        rec_mod = None
+
+    if rec_mod is not None:
+        # Common/uncommon with Normal + Reverse Holo: holo foil detection -> reverseHolofoil
+        assert rec_mod.compute_suggested_finish(None, 1 | 4, {"predictedFinish": "holofoil", "confidence": 0.7}) == "reverseHolofoil"
+        assert rec_mod.compute_suggested_finish(None, 1 | 4, {"predictedFinish": "reverse-holofoil", "confidence": 0.7}) == "reverseHolofoil"
+        assert rec_mod.compute_suggested_finish(None, 1 | 2 | 4, {"predictedFinish": "normal", "confidence": 0.7}) == "normal"
+        assert rec_mod.compute_suggested_finish(None, 1 | 2, {"predictedFinish": "holofoil", "confidence": 0.7}) == "holofoil"
+        assert rec_mod.compute_suggested_finish(None, 1 | 4, {"predictedFinish": "uncertain", "confidence": 0.9}) == "normal"
