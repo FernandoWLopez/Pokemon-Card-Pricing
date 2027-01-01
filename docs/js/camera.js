@@ -15,18 +15,35 @@
 
 const SAMPLE_W = 160;
 const SAMPLE_H = 224; // exact 2.5:3.5 ratio (160 / 224 = 0.7143)
-const SAMPLE_INTERVAL_MS = 75; // ~13.3 Hz capped analysis cadence (12-15 Hz) while <video> renders at 60 FPS
+const SAMPLE_INTERVAL_MS = 75; // ~13.3 Hz capped desktop cadence while <video> renders at 60 FPS
+const MOBILE_SAMPLE_INTERVAL_MS = 125; // ~8 Hz timer-paced mobile cadence (zero 60Hz rAF wakeups)
 const AUTO_CAPTURE_STREAK = 6; // ~450-550ms steady lock at ~13.3 Hz
 const LOCK_READY_STREAK = 4; // ~300ms steady lock before showing Locked
 const BLUR_WARN_STREAK = 6; // ~450ms blurry before blur coach warning
 const AUTO_CAPTURE_COOLDOWN_MS = 2500;
 const MAX_UPLOAD_LONG_EDGE = 2400;
+const MOBILE_MAX_CAPTURE_LONG_EDGE = 1440;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const MAX_UPLOAD_PIXELS = 64e6;
 const IMAGE_FILE_EXT_RE = /\.(jpe?g|png|webp|heic|heif|gif)$/i;
 const BURST_FRAME_COUNT = 8;
+const MOBILE_BURST_FRAME_COUNT = 5;
 const BURST_DURATION_MS = 500;
 const BURST_TOP_STACK_COUNT = 4;
+const MOBILE_BURST_TOP_STACK_COUNT = 3;
+
+function isMobilePhone() {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  return /iPhone|iPad|iPod|Android/i.test(ua);
+}
 const STILL_CAPTURE_TIMEOUT_MS = 2500;
 const BLUR_SHARPNESS_HARD_MIN = 55;
 const BLUR_SHARPNESS_SOFT_MIN = 80;
@@ -116,6 +133,7 @@ export class GreenRingCamera {
     this.blurStreak = 0;
     this.lastAutoCaptureTs = 0;
     this.sampleTimer = null;
+    this._sampleTimeout = null;
     this._rafId = null;
     this._lastSampleTs = 0;
     this._samplingFrame = false;
@@ -170,25 +188,38 @@ export class GreenRingCamera {
       return false;
     }
 
-    const constraintAttempts = [
-      {
-        video: {
-          facingMode: { ideal: this.facingMode },
-          width: { ideal: 3840 },
-          height: { ideal: 2160 },
-        },
-        audio: false,
-      },
-      {
-        video: {
-          facingMode: { ideal: this.facingMode },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
-        audio: false,
-      },
-      { video: true, audio: false },
-    ];
+    const mobile = isMobilePhone();
+    const constraintAttempts = mobile
+      ? [
+          {
+            video: {
+              facingMode: { ideal: this.facingMode },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            },
+            audio: false,
+          },
+          { video: true, audio: false },
+        ]
+      : [
+          {
+            video: {
+              facingMode: { ideal: this.facingMode },
+              width: { ideal: 3840 },
+              height: { ideal: 2160 },
+            },
+            audio: false,
+          },
+          {
+            video: {
+              facingMode: { ideal: this.facingMode },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            },
+            audio: false,
+          },
+          { video: true, audio: false },
+        ];
 
     let stream = null;
     let lastErr = null;
@@ -383,6 +414,34 @@ export class GreenRingCamera {
   _scheduleAnalysisLoop() {
     this._cancelAnalysisLoop();
     const sessionId = this._sessionId;
+    if (isMobilePhone()) {
+      const mobileTick = () => {
+        this._sampleTimeout = null;
+        if (!this.active || sessionId !== this._sessionId) return;
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        try {
+          if (typeof document !== 'undefined' && document.hidden) {
+            this.lockStreak = 0;
+            this.blurStreak = 0;
+          } else if (!this._samplingFrame && !this._capturingBurst) {
+            if (this._lastSampleTs > 0 && now - this._lastSampleTs > 600) {
+              this.lockStreak = 0;
+              this.blurStreak = 0;
+            }
+            this._lastSampleTs = now;
+            this._sampleFrame();
+          }
+        } catch {
+          // Never allow a transient mobile frame read error to kill the loop
+        } finally {
+          if (this.active && sessionId === this._sessionId) {
+            this._sampleTimeout = window.setTimeout(mobileTick, MOBILE_SAMPLE_INTERVAL_MS);
+          }
+        }
+      };
+      this._sampleTimeout = window.setTimeout(mobileTick, MOBILE_SAMPLE_INTERVAL_MS);
+      return;
+    }
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
       const tick = (now) => {
         this._rafId = null;
@@ -438,6 +497,10 @@ export class GreenRingCamera {
   }
 
   _cancelAnalysisLoop() {
+    if (this._sampleTimeout !== null) {
+      window.clearTimeout(this._sampleTimeout);
+      this._sampleTimeout = null;
+    }
     if (this._rafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
       window.cancelAnimationFrame(this._rafId);
       this._rafId = null;
@@ -602,7 +665,11 @@ export class GreenRingCamera {
       this._lastCaptureThumb = null;
     }
 
-    const burstCount = Math.max(1, Math.min(12, Number(opts.burstFrames) || BURST_FRAME_COUNT));
+    const mobile = isMobilePhone();
+    const defaultBurst = mobile ? MOBILE_BURST_FRAME_COUNT : BURST_FRAME_COUNT;
+    const topStackCap = mobile ? MOBILE_BURST_TOP_STACK_COUNT : BURST_TOP_STACK_COUNT;
+    const captureMaxEdge = mobile ? MOBILE_MAX_CAPTURE_LONG_EDGE : MAX_UPLOAD_LONG_EDGE;
+    const burstCount = Math.max(1, Math.min(12, Number(opts.burstFrames) || defaultBurst));
     const totalMs = Math.max(0, Number(opts.burstDurationMs ?? BURST_DURATION_MS));
     const stepMs = burstCount > 1 ? Math.max(30, Math.round(totalMs / (burstCount - 1))) : 0;
 
@@ -651,7 +718,7 @@ export class GreenRingCamera {
         if (!lockedRoi) {
           lockedRoi = this._computeVideoRingRect(0.10);
           lockedInnerRoi = this._computeVideoRingRect(0.03);
-          const scale = Math.min(1, MAX_UPLOAD_LONG_EDGE / Math.max(lockedRoi.w, lockedRoi.h));
+          const scale = Math.min(1, captureMaxEdge / Math.max(lockedRoi.w, lockedRoi.h));
           lockedOutW = Math.max(120, Math.round(lockedRoi.w * scale));
           lockedOutH = Math.max(168, Math.round(lockedRoi.h * scale));
         }
@@ -698,8 +765,8 @@ export class GreenRingCamera {
 
         totalCaptured += 1;
         const entry = { canvas: outCanvas, metrics, score };
-        // Keep only the top BURST_TOP_STACK_COUNT (4) canvases alive to avoid mobile RAM spikes
-        if (topEntries.length < BURST_TOP_STACK_COUNT) {
+        // Keep only the top N canvases alive to avoid mobile RAM spikes
+        if (topEntries.length < topStackCap) {
           topEntries.push(entry);
           topEntries.sort((a, b) => b.score - a.score);
         } else if (score > topEntries[topEntries.length - 1].score) {

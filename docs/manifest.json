@@ -7,8 +7,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0b1128",
-  "theme_color": "#162354",
+  "background_color": "#0b0e14",
+  "theme_color": "#0b0e14",
   "categories": ["utilities", "finance", "games"],
   "icons": [
     {

@@ -2915,3 +2915,93 @@ def test_v10_variant_pricing_capture_confirm_and_clean_settings(docs_server: str
         )
         ppage.close()
         pctx.close()
+
+
+def test_v11_collectr_dark_ui_lightweight_boot_binder_grid_and_auto_foil(docs_server: str, browser):
+    """V11 real-Chromium verification: zero MP4/Fredoka/scene/canvas bloat on normal boot,
+    Collectr obsidian theme + rectangular scanner, List<->Binder Grid toggle, and
+    browser ESM computeSuggestedFinish auto-foil mapping."""
+    for viewport, label, is_mobile in (
+        ({"width": 390, "height": 844}, "mobile", True),
+        ({"width": 1440, "height": 900}, "desktop", False),
+    ):
+        ctx = browser.new_context(viewport=viewport, is_mobile=is_mobile, has_touch=is_mobile)
+        page = ctx.new_page()
+        console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+        reqs: list[str] = []
+        page.on("request", lambda r: reqs.append(r.url))
+
+        # Normal launch (NO ?intro=0!) — must NOT load MP4, Fredoka, or meadow wallpapers
+        page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector("#tab-scan", timeout=15000)
+        page.wait_for_timeout(450)
+
+        heavy_reqs = [u for u in reqs if any(k in u.lower() for k in (".mp4", "fredoka", "scene-wide", "scene-tall"))]
+        assert not heavy_reqs, f"Unexpected heavy startup assets on {label}: {heavy_reqs}"
+
+        ui = page.evaluate(
+            """() => {
+              const vf = document.getElementById('viewfinderStage');
+              const vfRect = vf?.getBoundingClientRect();
+              const vfStyle = vf ? getComputedStyle(vf) : null;
+              const bodyBg = getComputedStyle(document.body).backgroundColor;
+              return {
+                hasIntro: Boolean(document.querySelector('.intro')),
+                dockCanvas: document.querySelectorAll('.dock-canvas').length,
+                fxCanvas: document.querySelectorAll('.fx-canvas').length,
+                bodyBg,
+                vfRadius: vfStyle ? parseFloat(vfStyle.borderTopLeftRadius) : 999,
+                vfW: vfRect ? vfRect.width : 0,
+                vfH: vfRect ? vfRect.height : 0,
+              };
+            }"""
+        )
+        assert ui["hasIntro"] is False, f"Intro should be opt-in only on normal launch ({label})"
+        assert ui["dockCanvas"] == 0 and ui["fxCanvas"] == 0, f"Expected 0 canvases on {label}, got {ui}"
+        assert ui["bodyBg"] == "rgb(11, 14, 20)", f"Expected Collectr obsidian bg on {label}, got {ui['bodyBg']}"
+        assert ui["vfRadius"] < 30, f"Expected rectangular viewfinder (radius < 30px) on {label}, got {ui['vfRadius']}"
+        assert abs(ui["vfW"] - ui["vfH"]) <= 4, f"Expected square viewfinder on {label}, got {ui['vfW']}x{ui['vfH']}"
+
+        for tab_id in ("portfolio", "condition", "settings", "scan"):
+            assert _click_tab(page, tab_id), f"Failed to click {tab_id} ({label})"
+            page.wait_for_timeout(120)
+            _assert_no_horizontal_overflow(page, f"v11-{tab_id}-{label}")
+
+        # Toggle Portfolio List <-> Binder Grid
+        assert _click_tab(page, "portfolio")
+        page.wait_for_timeout(100)
+        page.locator('#portfolioViewToggle button[data-view-mode="grid"]').click()
+        assert page.locator("#portfolioList.is-grid-view").count() == 1
+        _assert_no_horizontal_overflow(page, f"v11-portfolio-grid-{label}")
+        page.locator('#portfolioViewToggle button[data-view-mode="list"]').click()
+        assert page.locator("#portfolioList.is-grid-view").count() == 0
+
+        assert not page_errors, f"V11 page errors ({label}): {page_errors}"
+        assert not local_404s, f"V11 404s ({label}): {local_404s}"
+        assert not [e for e in console_errors if "favicon" not in e.lower()], f"V11 console errors ({label}): {console_errors}"
+        ctx.close()
+
+    # Verify browser ESM computeSuggestedFinish auto-foil dual parity
+    ctx = browser.new_context(viewport={"width": 1024, "height": 768})
+    page = ctx.new_page()
+    page.goto(docs_server + "/?intro=0", wait_until="domcontentloaded", timeout=30000)
+    res = page.evaluate(
+        """async () => {
+          const se = await import('/js/scanner-engine.js?v=13');
+          return {
+            normRevWithHolo: se.computeSuggestedFinish(null, 1 | 4, { predictedFinish: 'holofoil', confidence: 0.72 }),
+            normRevWithRev: se.computeSuggestedFinish(null, 1 | 4, { predictedFinish: 'reverse-holofoil', confidence: 0.65 }),
+            allWithNormal: se.computeSuggestedFinish(null, 1 | 2 | 4, { predictedFinish: 'normal', confidence: 0.80 }),
+            normHoloWithHolo: se.computeSuggestedFinish(null, 1 | 2, { predictedFinish: 'holofoil', confidence: 0.75 }),
+            uncertainFallback: se.computeSuggestedFinish(null, 1 | 4, { predictedFinish: 'uncertain', confidence: 0.90 }),
+          };
+        }"""
+    )
+    ctx.close()
+    assert res == {
+        "normRevWithHolo": "reverseHolofoil",
+        "normRevWithRev": "reverseHolofoil",
+        "allWithNormal": "normal",
+        "normHoloWithHolo": "holofoil",
+        "uncertainFallback": "normal",
+    }, f"Unexpected computeSuggestedFinish auto-foil results: {res}"

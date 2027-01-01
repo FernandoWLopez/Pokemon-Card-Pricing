@@ -11,7 +11,7 @@ import {
   wireBatchImageInputs,
   analyzeCanvasQuality,
   imageBlobToCanvas,
-} from './camera.js?v=15';
+} from './camera.js?v=16';
 import {
   fetchCardPricing,
   fetchCardPricingBatch,
@@ -114,6 +114,7 @@ function formatEur(amount) {
 
 const state = {
   activeTab: 'scan',
+  portfolioViewMode: 'list',
   settings: structuredClone(DEFAULT_SETTINGS),
   portfolio: [],
   snapshots: [],
@@ -583,12 +584,64 @@ function showToast(message, variant = 'info', durationMs = 3000) {
   }, durationMs);
 }
 
+let _previewCanvas = null;
+let _previewCtx = null;
+
+function makeCompactPreviewUrl(canvas, maxEdge = 320, quality = 0.78) {
+  if (!canvas || !canvas.width || !canvas.height) return '';
+  try {
+    const scale = Math.min(1, maxEdge / Math.max(canvas.width, canvas.height));
+    const tw = Math.max(1, Math.round(canvas.width * scale));
+    const th = Math.max(1, Math.round(canvas.height * scale));
+    if (!_previewCanvas) {
+      _previewCanvas = document.createElement('canvas');
+      _previewCtx = _previewCanvas.getContext('2d');
+    }
+    if (_previewCanvas.width !== tw || _previewCanvas.height !== th) {
+      _previewCanvas.width = tw;
+      _previewCanvas.height = th;
+    } else {
+      _previewCtx?.clearRect(0, 0, tw, th);
+    }
+    if (!_previewCtx) return canvas.toDataURL('image/jpeg', quality);
+    _previewCtx.imageSmoothingEnabled = true;
+    _previewCtx.imageSmoothingQuality = 'medium';
+    _previewCtx.drawImage(canvas, 0, 0, tw, th);
+    return _previewCanvas.toDataURL('image/jpeg', quality);
+  } catch {
+    return '';
+  }
+}
+
+function formatFoilBadge(foil) {
+  if (!foil || typeof foil !== 'object' || !foil.ran) return null;
+  const pred = String(foil.predictedFinish || 'uncertain').trim().toLowerCase();
+  const conf = Number(foil.confidence || 0);
+  if (pred === 'uncertain' || !Number.isFinite(conf) || conf < 0.45) return null;
+  const pct = Math.round(conf * 100);
+  if (pred === 'holofoil') {
+    return { label: '✦ Auto: Holo', cls: 'foil-badge is-holo', title: `Foil detector (${pct}% confidence)` };
+  }
+  if (pred === 'reverse-holofoil' || pred === 'reverseholofoil') {
+    return { label: '✦ Auto: Reverse Holo', cls: 'foil-badge is-reverse', title: `Foil detector (${pct}% confidence)` };
+  }
+  if (pred === 'normal') {
+    return { label: 'Auto: Non-Holo', cls: 'foil-badge is-normal', title: `Foil detector (${pct}% confidence)` };
+  }
+  return null;
+}
+
 function releaseCropCanvas(c) {
   if (!c) return;
   if (c._ocrCanvas) {
     c._ocrCanvas.width = 0;
     c._ocrCanvas.height = 0;
     c._ocrCanvas = null;
+  }
+  if (c._rawCanvas) {
+    c._rawCanvas.width = 0;
+    c._rawCanvas.height = 0;
+    c._rawCanvas = null;
   }
   if (c._ringCrop) {
     releaseCropCanvas(c._ringCrop);
@@ -1214,11 +1267,7 @@ async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
     }
 
     if (!latest.previewDataUrl && canvasToIdentify) {
-      try {
-        latest.previewDataUrl = canvasToIdentify.toDataURL('image/jpeg', 0.85);
-      } catch {
-        // ignore canvas export errors
-      }
+      latest.previewDataUrl = makeCompactPreviewUrl(canvasToIdentify, 320, 0.78);
     }
     releaseCropCanvas(latest.cropCanvas);
     latest.cropCanvas = null;
@@ -1234,6 +1283,7 @@ async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
     latest.refineSerial = idRes?.ocr?.normalizedSerial || idRes?.numberReader?.freeRead?.text || '';
     latest.refineFinish = 'any';
     latest.refinedActive = false;
+    latest.foil = idRes?.foil || null;
     latest.suggestedFinish = idRes?.suggestedFinish || null;
     if (!latest.userChangedFinish && initialFinish) {
       latest.finish = initialFinish;
@@ -1346,7 +1396,7 @@ async function processInputImages(imageItems) {
             {
               quad: null,
               cropCanvas: item.canvas,
-              previewDataUrl: item.canvas.toDataURL('image/jpeg', 0.85),
+              previewDataUrl: makeCompactPreviewUrl(item.canvas, 320, 0.78),
               confidence: 0.5,
             },
           ];
@@ -1365,7 +1415,7 @@ async function processInputImages(imageItems) {
           }
 
           const cropQuality = item.qualityMetrics || analyzeCanvasQuality(crop.cropCanvas) || null;
-          const previewDataUrl = crop.previewDataUrl || crop.cropCanvas.toDataURL('image/jpeg', 0.85);
+          const previewDataUrl = crop.previewDataUrl || makeCompactPreviewUrl(crop.cropCanvas, 320, 0.78);
           const modelReadyNow = isVisionModelReady();
 
           if (!modelReadyNow) {
@@ -1449,6 +1499,7 @@ async function processInputImages(imageItems) {
             refineSerial: idRes?.ocr?.normalizedSerial || idRes?.numberReader?.freeRead?.text || '',
             refineFinish: 'any',
             refinedActive: false,
+            foil: idRes?.foil || null,
             suggestedFinish: idRes?.suggestedFinish || null,
             userChangedFinish: false,
             candidates,
@@ -2192,6 +2243,7 @@ function buildMatchedCardViewData(q) {
     finishVal,
     canResetRefine,
     refineSummary,
+    foilBadge: formatFoilBadge(q.foil),
     wfMarket: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalMarket) : '—',
     wfCond: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCondAdj) : '—',
     wfCash: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCash) : '—',
@@ -2325,7 +2377,10 @@ function createQueueCardEntry(q, kind) {
 
       <div class="review-controls-grid">
         <div class="field-group">
-          <label class="field-label" for="finish-${esc(q.qid)}">Finish</label>
+          <div class="field-label-row">
+            <label class="field-label" for="finish-${esc(q.qid)}">Finish</label>
+            <span class="${esc(d.foilBadge?.cls || 'foil-badge')}" data-q="foil-pill"${d.foilBadge ? ` title="${esc(d.foilBadge.title)}"` : ' hidden'}>${esc(d.foilBadge?.label || '')}</span>
+          </div>
           <select id="finish-${esc(q.qid)}" class="select-input${d.isSingleFinish ? ' is-single-finish' : ''}" data-qaction="change-finish" data-qid="${esc(q.qid)}">
             ${d.finishOptions
               .map(
@@ -2439,6 +2494,7 @@ function createQueueCardEntry(q, kind) {
       refineFinishSelect: refineSlot?.querySelector('[data-qaction="refine-finish"]') || null,
       refineClearBtn: refineSlot?.querySelector('[data-qaction="refine-clear"]') || null,
       finishSelect: el.querySelector('[data-qaction="change-finish"]'),
+      foilPillEl: el.querySelector('[data-q="foil-pill"]'),
       dismissBtn: el.querySelector('[data-qaction="dismiss"]'),
       condBtn: el.querySelector('[data-qaction="compare-cond"]'),
       addBtn: el.querySelector('[data-qaction="add-to-portfolio"]'),
@@ -2585,6 +2641,19 @@ function patchQueueCardEntry(entry, q) {
     }
     if (refs.refineClearBtn) {
       refs.refineClearBtn.disabled = !d.canResetRefine;
+    }
+  }
+
+  // Auto-foil badge
+  if (refs.foilPillEl) {
+    if (d.foilBadge) {
+      refs.foilPillEl.hidden = false;
+      refs.foilPillEl.className = d.foilBadge.cls;
+      refs.foilPillEl.title = d.foilBadge.title;
+      setTextIfChanged(refs.foilPillEl, d.foilBadge.label);
+    } else {
+      refs.foilPillEl.hidden = true;
+      setTextIfChanged(refs.foilPillEl, '');
     }
   }
 
@@ -3103,9 +3172,25 @@ function patchPortfolioRowEntry(entry, item, val, activePresetShort, sigs) {
   }
 }
 
+function applyPortfolioViewMode(mode) {
+  const next = mode === 'grid' ? 'grid' : 'list';
+  state.portfolioViewMode = next;
+  const listEl = document.getElementById('portfolioList');
+  if (listEl) listEl.classList.toggle('is-grid-view', next === 'grid');
+  const toggle = document.getElementById('portfolioViewToggle');
+  if (toggle) {
+    for (const btn of toggle.querySelectorAll('[data-view-mode]')) {
+      const on = btn.dataset.viewMode === next;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
+  }
+}
+
 function renderPortfolioList(enriched) {
   const listEl = document.getElementById('portfolioList');
   if (!listEl) return;
+  listEl.classList.toggle('is-grid-view', state.portfolioViewMode === 'grid');
 
   if (state.portfolio.length === 0) {
     portfolioRowCache.clear();
@@ -4157,6 +4242,19 @@ function wireGlobalEvents() {
     }
   });
 
+  // Portfolio View Toggle (List vs Binder Grid)
+  document.getElementById('portfolioViewToggle')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-view-mode]');
+    if (!btn) return;
+    const next = btn.dataset.viewMode === 'grid' ? 'grid' : 'list';
+    applyPortfolioViewMode(next);
+    try {
+      localStorage.setItem('pv_portfolio_view_v1', next);
+    } catch {
+      // ignore private-mode quota errors
+    }
+  });
+
   // Portfolio List Event Delegation
   const pfList = document.getElementById('portfolioList');
   pfList?.addEventListener('click', async (e) => {
@@ -4655,6 +4753,15 @@ async function bootstrap() {
     registerServiceWorker();
 
     // Wire controls & paint initial Scan shell immediately (zero wait on IDB or lazy tabs)
+    try {
+      const savedView = localStorage.getItem('pv_portfolio_view_v1');
+      if (savedView === 'grid' || savedView === 'list') {
+        state.portfolioViewMode = savedView;
+      }
+    } catch {
+      // ignore
+    }
+    applyPortfolioViewMode(state.portfolioViewMode);
     initCameraAndInputs();
     wireGlobalEvents();
     flushQueueRender();

@@ -603,7 +603,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v19';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v20';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
@@ -1319,7 +1319,7 @@ def test_v7_dinov3_heavyweight_migration_contracts():
 
     # 3. docs/sw.js pokevault-static-v19, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v19';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v20';" in sw_src
     assert "'./js/dinov3-loader.js'" in sw_src
     assert "'./js/foil-detector.js'" in sw_src
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
@@ -1574,7 +1574,7 @@ def test_intro_animation_wiring_and_size():
     assert "prefers-reduced-motion" in js and "START_LIMIT" in js
     version = re.search(r'src="js/intro\.js\?v=(\d+)"', html).group(1)
     assert f"'./js/intro.js?v={version}'" in sw, "index.html and sw.js must use the same intro version"
-    assert "sessionStorage" not in js, "The intro must play on every page load"
+    assert "force !== '1'" in js, "The heavy MP4 intro must be opt-in (?intro=1) for instant iPhone launches"
     assert ".endsWith('.mp4')" in sw
 
 
@@ -1587,8 +1587,9 @@ def test_big_bubble_wiring_and_cache_versions():
     assert len(versioned) >= 7
     for ref in versioned:
         assert f"'./{ref}'" in sw, f"{ref} is not the version cached by sw.js"
-    for asset in ("scene-wide.webp", "scene-tall.webp", "fonts/fredoka.woff2"):
-        assert (DOCS / "assets" / asset).is_file() and f"./assets/{asset}" in sw
+    # Removed meadow wallpapers & Fredoka font must not be precached by SW
+    for removed in ("scene-wide.webp", "scene-tall.webp", "fonts/fredoka.woff2"):
+        assert removed not in sw, f"Legacy heavy asset {removed} should not be precached in sw.js"
     # Camera states drive the bubble
     assert 'id="bubbleRig" data-camera="idle"' in html
     assert "rig.dataset.camera = active ? 'live' : 'idle'" in app
@@ -1698,3 +1699,41 @@ def test_v10_variant_pricing_capture_and_logo_contracts():
         code_only = _strip_js_comments(path.read_text(encoding="utf-8"))
         assert "pokemontcg.io" not in code_only, f"Forbidden pokemontcg.io in {path}"
         assert "tcgcsv.com" not in code_only, f"Forbidden tcgcsv.com fetch in {path}"
+
+
+def test_v11_collectr_ui_lightweight_mobile_and_auto_foil():
+    """V11 contracts: Collectr obsidian dark UI, zero cartoon/canvas bloat, mobile lightweight
+    camera & tensor disposal, and dual-parity always-on foil detection in computeSuggestedFinish."""
+    dino_src = (JS / "dinov3-loader.js").read_text(encoding="utf-8")
+    assert "inputTensor?.dispose?.()" in dino_src
+    assert "outputs[key]?.dispose?.()" in dino_src
+
+    cam_src = (JS / "camera.js").read_text(encoding="utf-8")
+    assert "const MOBILE_SAMPLE_INTERVAL_MS = 125;" in cam_src
+    assert "const MOBILE_BURST_FRAME_COUNT = 5;" in cam_src
+    assert "const MOBILE_MAX_CAPTURE_LONG_EDGE = 1440;" in cam_src
+    assert "isMobilePhone()" in cam_src
+
+    bubble_js = _strip_js_comments((JS / "bubble-ui.js").read_text(encoding="utf-8"))
+    assert "dock-canvas" not in bubble_js and "fx-canvas" not in bubble_js
+    assert "requestAnimationFrame" not in bubble_js
+
+    styles_css = (CSS / "styles.css").read_text(encoding="utf-8")
+    bubble_css = (CSS / "bubble.css").read_text(encoding="utf-8")
+    assert "#0b0e14" in styles_css and "#0b0e14" in bubble_css
+    assert "scene-wide.webp" not in bubble_css and "scene-tall.webp" not in bubble_css
+    assert "fredoka.woff2" not in bubble_css and "Fredoka" not in styles_css
+    assert "is-grid-view" in bubble_css
+
+    se_src = (JS / "scanner-engine.js").read_text(encoding="utf-8")
+    py_rec = (ROOT / "ml" / "recognizer.py").read_text(encoding="utf-8")
+    assert "reverse-holofoil" in se_src and "computeSuggestedFinish(res.marks, topMask, res.foil)" in se_src
+    assert "reverse-holofoil" in py_rec and 'res.get("foil")' in py_rec
+
+    import ml.recognizer as rec_mod
+    # Common/uncommon with Normal + Reverse Holo: holo foil detection -> reverseHolofoil
+    assert rec_mod.compute_suggested_finish(None, 1 | 4, {"predictedFinish": "holofoil", "confidence": 0.7}) == "reverseHolofoil"
+    assert rec_mod.compute_suggested_finish(None, 1 | 4, {"predictedFinish": "reverse-holofoil", "confidence": 0.7}) == "reverseHolofoil"
+    assert rec_mod.compute_suggested_finish(None, 1 | 2 | 4, {"predictedFinish": "normal", "confidence": 0.7}) == "normal"
+    assert rec_mod.compute_suggested_finish(None, 1 | 2, {"predictedFinish": "holofoil", "confidence": 0.7}) == "holofoil"
+    assert rec_mod.compute_suggested_finish(None, 1 | 4, {"predictedFinish": "uncertain", "confidence": 0.9}) == "normal"

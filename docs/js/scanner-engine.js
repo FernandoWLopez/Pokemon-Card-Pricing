@@ -297,13 +297,33 @@ const FINISH_ALIASES = {
   secretrare: 'fullArt',
 };
 
-export function computeSuggestedFinish(marks, finishMask = 0) {
+export function computeSuggestedFinish(marks, finishMask = 0, foilRes = null) {
   const mask = Number(finishMask) || 0;
   if (marks && marks.firstEdition) {
     return (mask & FINISH_HOLOFOIL) ? '1stEditionHolofoil' : '1stEditionNormal';
   }
   if (marks && marks.ecardReading === 'bars' && (mask & FINISH_REVERSE_HOLOFOIL)) {
     return 'reverseHolofoil';
+  }
+  if (foilRes && typeof foilRes === 'object') {
+    const pred = String(foilRes.predictedFinish || 'uncertain').trim().toLowerCase();
+    const conf = Number(foilRes.confidence || 0);
+    if (pred !== 'uncertain' && conf >= 0.45) {
+      if ((pred === 'reverse-holofoil' || pred === 'reverseholofoil') && (mask & FINISH_REVERSE_HOLOFOIL)) {
+        return 'reverseHolofoil';
+      }
+      if (pred === 'holofoil') {
+        if (mask & (FINISH_HOLOFOIL | FINISH_FULL_ART_OR_ULTRA)) {
+          return 'holofoil';
+        }
+        if ((mask & FINISH_REVERSE_HOLOFOIL) && (mask & FINISH_NORMAL)) {
+          return 'reverseHolofoil';
+        }
+      }
+      if (pred === 'normal' && (mask & FINISH_NORMAL)) {
+        return 'normal';
+      }
+    }
   }
   if ((mask & FINISH_HOLOFOIL) && !(mask & FINISH_NORMAL)) {
     return 'holofoil';
@@ -4720,6 +4740,34 @@ export async function identifyCard(cropCanvas, options = {}) {
     }
   }
 
+  // V11 Always-on lightweight foil detection for finish pill & suggested default (never reorders candidates)
+  if (!foilMeta.ran && res.candidates.length > 0) {
+    const rawFoilSrc = winningCanvas._rawCanvas || winningCanvas;
+    const tF0 = performance.now();
+    let foilRes = null;
+    try {
+      foilRes = classifyFoil(rawFoilSrc);
+    } catch (_) {
+      foilRes = null;
+    }
+    const foilMs = performance.now() - tF0;
+    res.timingsMs.foil = Math.round(foilMs * 100) / 100;
+    res.timingsMs.total = Math.round(((res.timingsMs.total || 0) + foilMs) * 100) / 100;
+    if (foilRes && typeof foilRes === 'object') {
+      foilMeta = {
+        ran: true,
+        applied: false,
+        predictedFinish: String(foilRes.predictedFinish || 'uncertain'),
+        confidence: Math.round(Number(foilRes.confidence || 0) * 10000) / 10000,
+        isHoloLikelihood: Math.round(Number(foilRes.isHoloLikelihood || 0) * 10000) / 10000,
+        isReverseLikelihood: Math.round(Number(foilRes.isReverseLikelihood || 0) * 10000) / 10000,
+        goldMetallicScore: Math.round(Number(foilRes.goldMetallicScore || 0) * 10000) / 10000,
+        silverMetallicScore: Math.round(Number(foilRes.silverMetallicScore || 0) * 10000) / 10000,
+        glareFraction: Math.round(Number(foilRes.glareFraction || 0) * 10000) / 10000,
+      };
+    }
+  }
+
   res.foil = foilMeta;
 
   // Retain lightweight Top-60 shortlist (with any CRNN/verifier updates synced) before slicing to topK
@@ -4762,7 +4810,7 @@ export async function identifyCard(cropCanvas, options = {}) {
   }
 
   const topMask = res.candidates.length > 0 ? (Number(res.candidates[0].finishMask) || 0) : 0;
-  res.suggestedFinish = computeSuggestedFinish(res.marks, topMask);
+  res.suggestedFinish = computeSuggestedFinish(res.marks, topMask, res.foil);
 
   // V5 Contextual Sibling Surfacing (never alters candidates[0]; replaces weak unrelated slots 1..topK-1)
   injectContextualSiblings(res, {
