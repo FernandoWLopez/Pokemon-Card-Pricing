@@ -13,10 +13,11 @@
   <link rel="icon" href="assets/icon.svg?v=2" type="image/svg+xml" />
   <link rel="icon" href="assets/icon-192.png?v=2" sizes="192x192" type="image/png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=2" />
-  <link rel="stylesheet" href="css/styles.css?v=16" />
-  <link rel="stylesheet" href="css/condition-lab.css?v=16" />
-  <link rel="stylesheet" href="css/bubble.css?v=16" />
-  <link rel="stylesheet" href="css/intro.css?v=16" />
+  <link rel="stylesheet" href="css/styles.css?v=17" />
+  <link rel="stylesheet" href="css/condition-lab.css?v=17" />
+  <link rel="stylesheet" href="css/bubble.css?v=17" />
+  <link rel="stylesheet" href="css/card-3d-viewer.css?v=17" />
+  <link rel="stylesheet" href="css/intro.css?v=17" />
 </head>
 <body data-view="scan">
   <!-- Opt-in opening animation (?intro=1 only): zero MP4 bytes on normal launches -->
@@ -142,10 +143,10 @@
                 <button class="orbit orbit-tl" id="torchBtn" type="button" title="Flash" aria-label="Toggle flash" aria-pressed="false" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span class="util-label">Flash</span></button>
                 <button class="orbit orbit-tr" id="switchCameraBtn" type="button" title="Switch camera" aria-label="Switch camera"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg><span class="util-label">Flip</span></button>
                 <button class="orbit orbit-bl" id="nativeHdCameraBtn" type="button" title="Native HD camera" aria-label="Take HD photo with phone camera"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg><span class="util-label">HD Shot</span></button>
-                <label class="orbit orbit-br" title="Auto-capture on lock">
+                <label class="orbit orbit-br" id="autoCaptureLabel" title="Auto-capture on lock" aria-pressed="false">
                   <input type="checkbox" id="autoCaptureToggle" aria-label="Auto-capture" />
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
-                  <span class="util-label">Auto</span>
+                  <span class="util-label" id="autoCaptureText">Auto OFF</span>
                   <span class="orbit-state" aria-hidden="true"></span>
                 </label>
 
@@ -528,7 +529,7 @@
   <script>
     (function () {
       if (!('serviceWorker' in navigator)) return;
-      var KEY = 'pv_sw_heal_v20';
+      var KEY = 'pv_sw_heal_v21';
       navigator.serviceWorker.register('./sw.js')
         .then(function (r) { if (r && r.update) r.update().catch(function () {}); })
         .catch(function () {});
@@ -542,7 +543,7 @@
       });
     })();
   </script>
-  <script type="module" src="js/app.js?v=16"></script>
-  <script type="module" src="js/bubble-ui.js?v=16"></script>
+  <script type="module" src="js/app.js?v=17"></script>
+  <script type="module" src="js/bubble-ui.js?v=17"></script>
 </body>
 </html>

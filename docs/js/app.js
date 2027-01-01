@@ -864,6 +864,30 @@ function updateEngineUI(info) {
   }
 }
 
+let _card3dModPromise = null;
+function loadCard3DViewerMod() {
+  if (!_card3dModPromise) {
+    _card3dModPromise = import('./card-3d-viewer.js?v=17').catch((err) => {
+      _card3dModPromise = null;
+      throw err;
+    });
+  }
+  return _card3dModPromise;
+}
+
+function syncAutoCaptureUI(enabled) {
+  const on = Boolean(enabled);
+  const autoToggle = document.getElementById('autoCaptureToggle');
+  if (autoToggle) autoToggle.checked = on;
+  const label = document.getElementById('autoCaptureLabel');
+  if (label) {
+    label.classList.toggle('is-auto-on', on);
+    label.setAttribute('aria-pressed', String(on));
+  }
+  const text = document.getElementById('autoCaptureText');
+  if (text) text.textContent = on ? 'Auto ON' : 'Auto OFF';
+}
+
 function ensureScannerModLoaded() {
   if (state.scannerMod) return Promise.resolve(state.scannerMod);
   if (!_scannerModPromise) {
@@ -1153,13 +1177,14 @@ function initCameraAndInputs() {
 
   const autoToggle = document.getElementById('autoCaptureToggle');
   if (autoToggle) {
-    autoToggle.checked = Boolean(state.settings.autoCapture);
+    syncAutoCaptureUI(Boolean(state.settings.autoCapture));
     autoToggle.addEventListener('change', async () => {
       try {
         state.settings.autoCapture = autoToggle.checked;
+        syncAutoCaptureUI(autoToggle.checked);
         state.camera.setAutoCapture(autoToggle.checked);
         await saveSettings(state.settings);
-        showToast(autoToggle.checked ? 'Auto-capture enabled' : 'Auto-capture off');
+        showToast(autoToggle.checked ? 'Auto-capture ON' : 'Auto-capture OFF');
       } catch (err) {
         console.warn('[settings] Failed to save auto-capture:', err);
         showToast('Could not save auto-capture setting', 'error');
@@ -2179,20 +2204,47 @@ function buildMatchedCardViewData(q) {
     : '';
   const badgesHtml = `${matchBadge}${buyoutBadge}${spreadBadge}`;
 
+  const serialStr = formatSerial(card.localId, card.setOfficial);
+  const ocrSerial = q.ocr?.normalizedSerial || q.lastScanResult?.numberReader?.freeRead?.text || '';
+  const serialVerified = Boolean(ocrSerial && card.localId);
+  const serialChipHtml = serialVerified
+    ? `<span class="key-fact-chip is-verified" data-q="serial-chip" title="OCR serial matched (${esc(ocrSerial)})">✓ Serial ${esc(serialStr || card.id)}</span>`
+    : `<span class="key-fact-chip" data-q="serial-chip">Serial ${esc(serialStr || card.id)}</span>`;
+
+  const heroPriceText = q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCondAdj) : '—';
+  const heroPriceCaption = `Ungraded Market · ${condDef.label}${q.qty > 1 ? ` (×${q.qty})` : ''}`;
+  const finishCleanLabel = formatFinishLabel(selectedFinish);
+  const linksVariantLabel = `Check ${finishCleanLabel} on`;
+
+  const confirmBarHtml = q.matchConfirmed
+    ? `<span class="confirm-verified">✓ Right card confirmed</span>
+       <button type="button" class="btn btn-ghost btn-sm" data-qaction="change-card" data-qid="${esc(q.qid)}">Change</button>`
+    : `<span class="confirm-prompt">Is this the right card?</span>
+       <div class="confirm-actions">
+         <button type="button" class="btn btn-secondary btn-sm" data-qaction="confirm-match" data-qid="${esc(q.qid)}">✓ Yes</button>
+         <button type="button" class="btn btn-ghost btn-sm" data-qaction="change-card" data-qid="${esc(q.qid)}">Change Card</button>
+       </div>`;
+
   const altPillsHtml =
     q.candidates.length > 1
-      ? `<div class="alt-matches-row">
-          <span class="field-label">Top Matches:</span>
-          ${q.candidates
-            .slice(0, 3)
-            .map(
-              (cand, idx) => `
-              <button class="alt-pill ${idx === q.selectedIdx ? 'is-selected' : ''}" type="button" data-qaction="select-alt" data-qid="${esc(q.qid)}" data-alt-idx="${idx}" aria-pressed="${idx === q.selectedIdx ? 'true' : 'false'}">
-                #${idx + 1} ${esc(cand.name)} ${esc(formatSerial(cand.localId, cand.setOfficial))} (${Math.round((cand.score ?? 1) * 100)}%)
-              </button>
-            `
-            )
-            .join('')}
+      ? `<div class="alt-matches-section">
+          <span class="field-label">Top Matches</span>
+          <div class="alt-card-grid">
+            ${q.candidates
+              .slice(0, 4)
+              .map(
+                (cand, idx) => `
+                <button class="alt-card-btn ${idx === q.selectedIdx ? 'is-selected' : ''}" type="button" data-qaction="select-alt" data-qid="${esc(q.qid)}" data-alt-idx="${idx}" aria-pressed="${idx === q.selectedIdx ? 'true' : 'false'}">
+                  <img class="alt-card-thumb" src="${esc(cardImageUrl(cand.imageBase, 'low'))}" alt="" onerror="this.src='assets/icon.svg?v=2'" loading="lazy" />
+                  <span class="alt-card-meta">
+                    <strong>${esc(cand.name)}</strong>
+                    <span>${esc(formatSerial(cand.localId, cand.setOfficial))} · ${Math.round((cand.score ?? 1) * 100)}%</span>
+                  </span>
+                </button>
+              `
+              )
+              .join('')}
+          </div>
         </div>`
       : '';
 
@@ -2244,6 +2296,13 @@ function buildMatchedCardViewData(q) {
     canResetRefine,
     refineSummary,
     foilBadge: formatFoilBadge(q.foil),
+    serialChipHtml,
+    heroPriceText,
+    heroPriceCaption,
+    linksVariantLabel,
+    confirmBarHtml,
+    matchConfirmed: Boolean(q.matchConfirmed),
+    changingCard: Boolean(q.changingCard),
     wfMarket: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalMarket) : '—',
     wfCond: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCondAdj) : '—',
     wfCash: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCash) : '—',
@@ -2344,108 +2403,129 @@ function createQueueCardEntry(q, kind) {
   const d = buildMatchedCardViewData(q);
   const refineHtml = d.canRefine ? renderRefineMatchHtml(q, d.refineOptions) : '';
   tpl.innerHTML = `
-    <article class="review-card" data-qid="${esc(q.qid)}" data-card-kind="matched">
-      <div class="review-card-top">
-        <div class="review-compare-thumbs">
-          <div class="thumb-box">
-            <img data-q="scan-thumb" src="${esc(q.previewDataUrl)}" alt="Your photo crop" />
-            <span class="thumb-tag">Scan</span>
-          </div>
-          <div class="thumb-box">
+    <article class="review-card review-card-v12" data-qid="${esc(q.qid)}" data-card-kind="matched">
+      <div class="review-hero-row">
+        <div class="review-hero-media">
+          <button type="button" class="thumb-box is-card-3d" data-qaction="inspect-3d" data-qid="${esc(q.qid)}" aria-label="Inspect ${esc(d.card.name)} in 3D">
             <img data-q="match-thumb" src="${esc(d.matchSrc)}" alt="${esc(d.card.name)}" onerror="this.src='assets/icon.svg?v=2'" />
-            <span class="thumb-tag">Match</span>
-          </div>
+            <span class="thumb-tag is-3d-tag">3D</span>
+          </button>
+          <button type="button" class="thumb-box is-user-photo" data-qaction="inspect-photo" data-qid="${esc(q.qid)}" aria-label="Zoom your scanned photo">
+            <img data-q="scan-thumb" src="${esc(q.previewDataUrl)}" alt="Your scanned card photo" />
+            <span class="thumb-tag">Photo</span>
+          </button>
         </div>
 
-        <div class="review-meta">
+        <div class="review-hero-info">
           <div class="review-header-row">
             <div>
-              <h3 class="review-card-name"><span data-q="name">${esc(d.card.name)}</span> <span class="muted-note" data-q="serial">${esc(d.serialText)}</span></h3>
+              <h3 class="review-card-name"><span data-q="name">${esc(d.card.name)}</span></h3>
               <div class="review-card-set"><span data-q="set">${esc(d.setLabel)}</span> · <code data-q="card-id">${esc(d.card.id)}</code><span class="muted-note" data-q="engine-tag">${esc(d.engineTag)}</span></div>
             </div>
             <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}" title="Dismiss" aria-label="Dismiss ${esc(d.card.name)}">✕</button>
           </div>
 
-          <div class="review-badges" data-qslot="badges">${d.badgesHtml}</div>
+          <div class="review-key-facts">
+            <div data-qslot="serial-chip">${d.serialChipHtml}</div>
+            <div class="field-group is-inline-finish">
+              <div class="field-label-row">
+                <label class="field-label" for="finish-${esc(q.qid)}">Holo / Finish</label>
+                <span class="${esc(d.foilBadge?.cls || 'foil-badge')}" data-q="foil-pill"${d.foilBadge ? ` title="${esc(d.foilBadge.title)}"` : ' hidden'}>${esc(d.foilBadge?.label || '')}</span>
+              </div>
+              <select id="finish-${esc(q.qid)}" class="select-input${d.isSingleFinish ? ' is-single-finish' : ''}" data-qaction="change-finish" data-qid="${esc(q.qid)}">
+                ${d.finishOptions
+                  .map(
+                    (opt) => `<option value="${esc(opt.value)}" ${opt.value === d.selectedFinish ? 'selected' : ''}>${esc(opt.label)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+          </div>
         </div>
       </div>
+
+      <div class="review-hero-price">
+        <div class="hero-price-main">
+          <strong class="hero-price-val" data-q="hero-price">${esc(d.heroPriceText)}</strong>
+          <div class="review-badges" data-qslot="badges">${d.badgesHtml}</div>
+        </div>
+        <span class="hero-price-caption" data-q="hero-price-caption">${esc(d.heroPriceCaption)}</span>
+      </div>
+
+      <div class="review-confirm-bar${d.matchConfirmed ? ' is-confirmed' : ''}" data-q="confirm-bar">${d.confirmBarHtml}</div>
+
+      <button class="btn btn-primary review-add-cta" type="button" data-qaction="add-to-portfolio" data-qid="${esc(q.qid)}" ${committingQids.has(q.qid) || committingAll ? 'disabled' : ''}>
+        + Add to Portfolio
+      </button>
 
       <div data-qslot="blur">${d.blurHtml}</div>
       <div data-qslot="lookalike">${d.lookAlikeHtml}</div>
-      <div data-qslot="alts">${d.altPillsHtml}</div>
-      <div data-qslot="refine">${refineHtml}</div>
 
-      <div class="review-controls-grid">
-        <div class="field-group">
-          <div class="field-label-row">
-            <label class="field-label" for="finish-${esc(q.qid)}">Finish</label>
-            <span class="${esc(d.foilBadge?.cls || 'foil-badge')}" data-q="foil-pill"${d.foilBadge ? ` title="${esc(d.foilBadge.title)}"` : ' hidden'}>${esc(d.foilBadge?.label || '')}</span>
-          </div>
-          <select id="finish-${esc(q.qid)}" class="select-input${d.isSingleFinish ? ' is-single-finish' : ''}" data-qaction="change-finish" data-qid="${esc(q.qid)}">
-            ${d.finishOptions
-              .map(
-                (opt) => `<option value="${esc(opt.value)}" ${opt.value === d.selectedFinish ? 'selected' : ''}>${esc(opt.label)}</option>`
-              )
-              .join('')}
-          </select>
-        </div>
+      <div class="review-below-fold">
+        <div data-qslot="alts">${d.altPillsHtml}</div>
 
-        <div class="field-group">
-          <span class="field-label">Condition</span>
-          <button class="cond-btn" type="button" data-qaction="compare-cond" data-qid="${esc(q.qid)}" title="Compare condition" aria-label="Compare condition, currently ${esc(d.condDef.label)}">
-            <span class="cond-btn-inner">
-              <span class="cond-dot" data-q="cond-dot" style="background:${esc(d.condDef.color)}"></span>
-              <span data-q="cond-label">${esc(d.condLabel)}</span>
-            </span>
-            <span class="cond-btn-cue">Lab ▸</span>
-          </button>
-        </div>
-
-        <div class="field-group">
-          <span class="field-label">Qty</span>
-          <div class="qty-stepper">
-            <button type="button" data-qaction="qty-dec" data-qid="${esc(q.qid)}" aria-label="Decrease quantity">−</button>
-            <span data-q="qty">${q.qty}</span>
-            <button type="button" data-qaction="qty-inc" data-qid="${esc(q.qid)}" aria-label="Increase quantity">+</button>
+        <div class="review-links-section">
+          <span class="field-label" data-q="links-variant-label">${esc(d.linksVariantLabel)}</span>
+          <div class="review-links-grid">
+            <a class="deep-link" data-link="tcgplayer" href="${esc(d.links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
+            <a class="deep-link" data-link="ebay" href="${esc(d.links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
+            <a class="deep-link" data-link="pc" href="${esc(d.links.priceCharting)}" target="_blank" rel="noopener noreferrer">PriceCharting ↗</a>
           </div>
         </div>
-      </div>
 
-      <div class="price-waterfall">
-        <div class="wf-cell">
-          <span class="wf-label">Market (USD)</span>
-          <strong class="wf-val" data-wf="market">${esc(d.wfMarket)}</strong>
-        </div>
-        <div class="wf-cell">
-          <span class="wf-label">Cond-Adj (USD)</span>
-          <strong class="wf-val" data-wf="cond">${esc(d.wfCond)}</strong>
-        </div>
-        <div class="wf-cell">
-          <span class="wf-label">Cash (USD)</span>
-          <strong class="wf-val emerald" data-wf="cash">${esc(d.wfCash)}</strong>
-        </div>
-        <div class="wf-cell">
-          <span class="wf-label">Credit (USD)</span>
-          <strong class="wf-val" data-wf="credit">${esc(d.wfCredit)}</strong>
-        </div>
-      </div>
+        <div class="review-tools-footer">
+          <div class="review-controls-grid is-compact-tools">
+            <div class="field-group">
+              <span class="field-label">Condition</span>
+              <button class="cond-btn" type="button" data-qaction="compare-cond" data-qid="${esc(q.qid)}" title="Compare condition" aria-label="Compare condition, currently ${esc(d.condDef.label)}">
+                <span class="cond-btn-inner">
+                  <span class="cond-dot" data-q="cond-dot" style="background:${esc(d.condDef.color)}"></span>
+                  <span data-q="cond-label">${esc(d.condLabel)}</span>
+                </span>
+                <span class="cond-btn-cue">Lab ▸</span>
+              </button>
+            </div>
 
-      <div class="muted-note price-source-strip" data-price-source-strip>
-        ${esc(d.priceSourceLine)}
-      </div>
+            <div class="field-group">
+              <span class="field-label">Qty</span>
+              <div class="qty-stepper">
+                <button type="button" data-qaction="qty-dec" data-qid="${esc(q.qid)}" aria-label="Decrease quantity">−</button>
+                <span data-q="qty">${q.qty}</span>
+                <button type="button" data-qaction="qty-inc" data-qid="${esc(q.qid)}" aria-label="Increase quantity">+</button>
+              </div>
+            </div>
+          </div>
 
-      <div class="review-footer-row">
-        <div class="deep-links-row">
-          <a class="deep-link" data-link="tcgplayer" href="${esc(d.links.tcgplayer)}" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>
-          <a class="deep-link" data-link="ebay" href="${esc(d.links.ebaySold)}" target="_blank" rel="noopener noreferrer">eBay Sold ↗</a>
-          <a class="deep-link" data-link="pc" href="${esc(d.links.priceCharting)}" target="_blank" rel="noopener noreferrer">PriceCharting ↗</a>
-          ${renderGeminiButtonHtml(q)}
-          <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Override</button>
+          <div class="price-waterfall is-quiet-payouts">
+            <div class="wf-cell">
+              <span class="wf-label">Market (USD)</span>
+              <strong class="wf-val" data-wf="market">${esc(d.wfMarket)}</strong>
+            </div>
+            <div class="wf-cell">
+              <span class="wf-label">Cond-Adj (USD)</span>
+              <strong class="wf-val" data-wf="cond">${esc(d.wfCond)}</strong>
+            </div>
+            <div class="wf-cell">
+              <span class="wf-label">Cash (USD)</span>
+              <strong class="wf-val emerald" data-wf="cash">${esc(d.wfCash)}</strong>
+            </div>
+            <div class="wf-cell">
+              <span class="wf-label">Credit (USD)</span>
+              <strong class="wf-val" data-wf="credit">${esc(d.wfCredit)}</strong>
+            </div>
+          </div>
+
+          <div class="muted-note price-source-strip" data-price-source-strip>
+            ${esc(d.priceSourceLine)}
+          </div>
+
+          <div data-qslot="refine" class="${d.changingCard ? 'is-changing-focus' : ''}">${refineHtml}</div>
+
+          <div class="review-secondary-actions">
+            ${renderGeminiButtonHtml(q)}
+            <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Search All Cards</button>
+          </div>
         </div>
-
-        <button class="btn btn-primary btn-sm" type="button" data-qaction="add-to-portfolio" data-qid="${esc(q.qid)}" ${committingQids.has(q.qid) || committingAll ? 'disabled' : ''}>
-          + Add to Portfolio
-        </button>
       </div>
     </article>
   `;
@@ -2467,6 +2547,8 @@ function createQueueCardEntry(q, kind) {
       cardId: d.card.id,
       matchSrc: d.matchSrc,
       badgesHtml: d.badgesHtml,
+      serialChipHtml: d.serialChipHtml,
+      confirmBarHtml: d.confirmBarHtml,
       blurHtml: d.blurHtml,
       lookAlikeHtml: d.lookAlikeHtml,
       altPillsHtml: d.altPillsHtml,
@@ -2480,10 +2562,14 @@ function createQueueCardEntry(q, kind) {
     refs: {
       matchThumb: el.querySelector('[data-q="match-thumb"]'),
       nameEl: el.querySelector('[data-q="name"]'),
-      serialEl: el.querySelector('[data-q="serial"]'),
+      serialChipSlot: el.querySelector('[data-qslot="serial-chip"]'),
       setEl: el.querySelector('[data-q="set"]'),
       cardIdEl: el.querySelector('[data-q="card-id"]'),
       engineTagEl: el.querySelector('[data-q="engine-tag"]'),
+      heroPriceEl: el.querySelector('[data-q="hero-price"]'),
+      heroPriceCaptionEl: el.querySelector('[data-q="hero-price-caption"]'),
+      confirmBarEl: el.querySelector('[data-q="confirm-bar"]'),
+      linksVariantLabelEl: el.querySelector('[data-q="links-variant-label"]'),
       badgesSlot: el.querySelector('[data-qslot="badges"]'),
       blurSlot,
       lookAlikeSlot,
@@ -2577,12 +2663,28 @@ function patchQueueCardEntry(entry, q) {
   if (d.card.id !== sigs.cardId) {
     sigs.cardId = d.card.id;
     setTextIfChanged(refs.nameEl, d.card.name);
-    setTextIfChanged(refs.serialEl, d.serialText);
     setTextIfChanged(refs.setEl, d.setLabel);
     setTextIfChanged(refs.cardIdEl, d.card.id);
     if (refs.dismissBtn) refs.dismissBtn.setAttribute('aria-label', `Dismiss ${d.card.name}`);
   }
   setTextIfChanged(refs.engineTagEl, d.engineTag);
+  if (d.serialChipHtml !== sigs.serialChipHtml && refs.serialChipSlot) {
+    sigs.serialChipHtml = d.serialChipHtml;
+    refs.serialChipSlot.innerHTML = d.serialChipHtml;
+  }
+  setTextIfChanged(refs.heroPriceEl, d.heroPriceText);
+  setTextIfChanged(refs.heroPriceCaptionEl, d.heroPriceCaption);
+  setTextIfChanged(refs.linksVariantLabelEl, d.linksVariantLabel);
+  if (d.confirmBarHtml !== sigs.confirmBarHtml && refs.confirmBarEl) {
+    sigs.confirmBarHtml = d.confirmBarHtml;
+    refs.confirmBarEl.innerHTML = d.confirmBarHtml;
+    refs.confirmBarEl.classList.toggle('is-confirmed', d.matchConfirmed);
+  }
+  if (refs.refineSlot) {
+    refs.refineSlot.classList.toggle('is-changing-focus', d.changingCard);
+    const rBar = refs.refineSlot.querySelector('[data-refine-bar]');
+    if (rBar) rBar.classList.toggle('is-changing-focus', d.changingCard);
+  }
   if (d.badgesHtml !== sigs.badgesHtml && refs.badgesSlot) {
     sigs.badgesHtml = d.badgesHtml;
     refs.badgesSlot.innerHTML = d.badgesHtml;
@@ -3025,7 +3127,7 @@ function buildPortfolioRowHtml(item, val, activePresetShort, sigs) {
 
   return `
     <article class="portfolio-item-card" data-uid="${esc(item.uid)}">
-      <img class="pf-thumb" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg?v=2'" loading="lazy" decoding="async" />
+      <img class="pf-thumb is-clickable-3d" data-pfaction="inspect-3d" data-uid="${esc(item.uid)}" role="button" tabindex="0" title="Tap to view in 3D" aria-label="View ${esc(item.name)} in 3D" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg?v=2'" loading="lazy" decoding="async" />
 
       <div class="pf-identity">
         <div class="pf-name">
@@ -3826,6 +3928,8 @@ async function applyPickedCatalogCard(card) {
       qItem.pendingModel = false;
       qItem.identifying = false;
       qItem.refinedActive = false;
+      qItem.matchConfirmed = false;
+      qItem.changingCard = false;
       qItem.userChangedFinish = false;
       qItem.finish = deriveInitialFinishes(card.finishMask, 'holofoil')[0];
       qItem.pricing = null;
@@ -3976,11 +4080,50 @@ function wireGlobalEvents() {
           qItem.selectedIdx = altIdx;
           qItem.pricing = null;
           qItem.pricingLoading = true;
+          qItem.matchConfirmed = false;
+          qItem.changingCard = false;
           qItem.userChangedFinish = false;
           qItem.finish = deriveInitialFinishes(qItem.candidates[altIdx].finishMask, 'holofoil')[0];
           flushQueueRender();
           await loadPricingForQueueItem(qid);
         }
+      } else if (action === 'confirm-match') {
+        qItem.matchConfirmed = true;
+        qItem.changingCard = false;
+        flushQueueRender();
+        showToast('Card match confirmed', 'success');
+      } else if (action === 'change-card') {
+        qItem.matchConfirmed = false;
+        qItem.changingCard = true;
+        flushQueueRender();
+        const entry = queueCardCache.get(qid);
+        const refineBar = entry?.el?.querySelector('[data-refine-bar]');
+        if (refineBar) {
+          refineBar.classList.add('is-changing-focus');
+          refineBar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const inp = refineBar.querySelector('[data-qaction="refine-serial"]');
+          if (inp) setTimeout(() => inp.focus(), 180);
+        } else {
+          openSearchModal(qid);
+        }
+      } else if (action === 'inspect-3d' || action === 'inspect-photo') {
+        const card = qItem.candidates[qItem.selectedIdx];
+        if (!card) return;
+        const d = buildMatchedCardViewData(qItem);
+        const mod = await loadCard3DViewerMod();
+        mod.openCard3DViewer({
+          mode: action === 'inspect-photo' ? 'photo' : '3d',
+          cardName: card.name,
+          cardId: card.id,
+          serialText: d.serialText,
+          setLabel: d.setLabel,
+          finish: d.selectedFinish,
+          finishLabel: formatFinishLabel(d.selectedFinish),
+          priceText: d.heroPriceText !== '—' ? `${d.heroPriceText} (${d.condDef.code})` : '—',
+          cardLowUrl: cardImageUrl(card.imageBase, 'low'),
+          cardHighUrl: cardImageUrl(card.imageBase, 'high'),
+          userPhotoUrl: qItem.previewDataUrl || '',
+        });
       } else if (action === 'override') {
         openSearchModal(qid);
       } else if (action === 'gemini-rescue') {
@@ -4276,7 +4419,23 @@ function wireGlobalEvents() {
 
       const curQty = Math.max(1, Math.trunc(Number(item.qty)) || 1);
 
-      if (action === 'qty-inc') {
+      if (action === 'inspect-3d') {
+        const val = valuateItem(item, state.settings);
+        const mod = await loadCard3DViewerMod();
+        mod.openCard3DViewer({
+          mode: '3d',
+          cardName: item.name,
+          cardId: item.cardId,
+          serialText: formatSerial(item.localId, item.setOfficial),
+          setLabel: item.setName || item.setId || '',
+          finish: item.finish,
+          finishLabel: formatFinishLabel(item.finish),
+          priceText: val.hasPrice ? `${formatUsd(val.totalCondAdj)} (${item.condition})` : '—',
+          cardLowUrl: cardImageUrl(item.imageBase, 'low'),
+          cardHighUrl: cardImageUrl(item.imageBase, 'high'),
+          userPhotoUrl: '',
+        });
+      } else if (action === 'qty-inc') {
         await savePortfolioItem({ ...item, qty: curQty + 1 });
         await reloadPortfolioAndSnapshot();
       } else if (action === 'qty-dec') {
@@ -4790,8 +4949,7 @@ async function bootstrap() {
     invalidateValuationCache();
 
     // Sync persisted autoCapture toggle once settings resolve
-    const autoToggle = document.getElementById('autoCaptureToggle');
-    if (autoToggle) autoToggle.checked = Boolean(state.settings.autoCapture);
+    syncAutoCaptureUI(Boolean(state.settings.autoCapture));
     state.camera?.setAutoCapture(Boolean(state.settings.autoCapture));
 
     syncHeaderAndBadges();

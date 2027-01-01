@@ -603,7 +603,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v20';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v21';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
@@ -1319,7 +1319,7 @@ def test_v7_dinov3_heavyweight_migration_contracts():
 
     # 3. docs/sw.js pokevault-static-v19, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v20';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v21';" in sw_src
     assert "'./js/dinov3-loader.js'" in sw_src
     assert "'./js/foil-detector.js'" in sw_src
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
@@ -1742,3 +1742,38 @@ def test_v11_collectr_ui_lightweight_mobile_and_auto_foil():
         assert rec_mod.compute_suggested_finish(None, 1 | 2 | 4, {"predictedFinish": "normal", "confidence": 0.7}) == "normal"
         assert rec_mod.compute_suggested_finish(None, 1 | 2, {"predictedFinish": "holofoil", "confidence": 0.7}) == "holofoil"
         assert rec_mod.compute_suggested_finish(None, 1 | 4, {"predictedFinish": "uncertain", "confidence": 0.9}) == "normal"
+
+
+def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
+    """V12 contracts: bright emerald auto-capture toggle, price-first review card with
+    match confirmation & visual next best cards, and lazy-loaded 3D card / photo viewer."""
+    viewer_js = (JS / "card-3d-viewer.js").read_text(encoding="utf-8")
+    assert "export function openCard3DViewer(" in viewer_js
+    assert "export function closeCard3DViewer(" in viewer_js
+    assert "rotateY(180deg)" not in viewer_js or "is-flipped" in viewer_js
+
+    viewer_css = (CSS / "card-3d-viewer.css").read_text(encoding="utf-8")
+    assert ".c3d-card" in viewer_css and "rotateY(180deg)" in viewer_css
+
+    html = (DOCS / "index.html").read_text(encoding="utf-8")
+    sw = (DOCS / "sw.js").read_text(encoding="utf-8")
+    assert 'href="css/card-3d-viewer.css?v=17"' in html
+    assert "'./css/card-3d-viewer.css?v=17'" in sw
+    assert "'./js/card-3d-viewer.js'" in sw
+    assert 'id="autoCaptureLabel"' in html and 'id="autoCaptureText"' in html
+
+    app_src = (JS / "app.js").read_text(encoding="utf-8")
+    for sym in (
+        "syncAutoCaptureUI(",
+        "confirm-match",
+        "change-card",
+        "inspect-3d",
+        "inspect-photo",
+        "Is this the right card?",
+        "Ungraded Market",
+        "card-3d-viewer.js?v=17",
+    ):
+        assert sym in app_src, f"Missing {sym!r} in docs/js/app.js"
+
+    bubble_css = (CSS / "bubble.css").read_text(encoding="utf-8")
+    assert ".orbit.is-auto-on" in bubble_css and "#10b981" in bubble_css

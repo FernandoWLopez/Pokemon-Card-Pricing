@@ -851,11 +851,11 @@ select.is-single-finish {
 /* 4-column utility button grid cleanly underneath viewfinder */
 .orbit {
   order: 3;
-  position: static !important;
+  position: relative !important;
   inset: auto !important;
   transform: none !important;
   width: 100% !important;
-  height: 46px !important;
+  height: 48px !important;
   padding: 0 6px !important;
   border-radius: 10px !important;
   border: 1px solid var(--line) !important;
@@ -869,6 +869,7 @@ select.is-single-finish {
   font: 600 0.68rem/1 var(--font-ui) !important;
   cursor: pointer;
   box-shadow: none !important;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 .orbit:hover:not(:disabled) {
   background: var(--elevated) !important;
@@ -883,17 +884,39 @@ select.is-single-finish {
   opacity: 0;
   pointer-events: none;
 }
-.orbit:has(input:checked) {
-  border-color: rgba(16, 185, 129, 0.55) !important;
-  background: var(--emerald-soft) !important;
-  color: #6ee7b7 !important;
+.orbit-state {
+  display: block;
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #475569;
+  pointer-events: none;
 }
-.orbit[aria-pressed="true"] {
-  border-color: rgba(245, 158, 11, 0.55) !important;
-  background: rgba(245, 158, 11, 0.14) !important;
-  color: #fcd34d !important;
+#torchBtn .orbit-state { display: none; }
+.orbit.is-auto-on,
+.orbit.is-auto-on:hover:not(:disabled),
+.orbit:has(input:checked),
+.orbit:has(input:checked):hover:not(:disabled) {
+  background: #10b981 !important;
+  border-color: #34d399 !important;
+  color: #04150e !important;
+  font-weight: 800 !important;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.34), 0 4px 14px rgba(16, 185, 129, 0.32) !important;
 }
-.orbit-state { display: none; }
+.orbit.is-auto-on .orbit-state,
+.orbit:has(input:checked) .orbit-state {
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(4, 21, 14, 0.35);
+}
+.orbit[aria-pressed="true"]:not(#autoCaptureLabel),
+.orbit[aria-pressed="true"]:not(#autoCaptureLabel):hover:not(:disabled) {
+  border-color: #fbbf24 !important;
+  background: #f59e0b !important;
+  color: #1a1203 !important;
+}
 .util-label { display: block; font-size: 0.66rem; letter-spacing: 0.01em; }
 
 /* Remove any leftover soap-film pseudo-elements on orb controls */
@@ -959,8 +982,273 @@ select.is-single-finish {
   }
 }
 
-/* Review Card Dark Styling */
-.review-card { padding: 14px; }
+/* Review Card Dark Styling (V12 Price-First Hero + Interactive 3D Thumbs) */
+.review-card { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.review-hero-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.review-hero-media {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.review-hero-media .thumb-box {
+  position: relative;
+  padding: 0;
+  width: 78px;
+  height: 109px;
+  overflow: hidden;
+  cursor: pointer;
+  display: block;
+  transition: border-color 0.12s ease, transform 0.1s ease;
+}
+.review-hero-media .thumb-box.is-user-photo {
+  width: 78px;
+  height: 54px;
+}
+.review-hero-media .thumb-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.review-hero-media .thumb-box:hover {
+  border-color: var(--emerald);
+  transform: translateY(-1px);
+}
+.thumb-tag.is-3d-tag {
+  background: rgba(16, 185, 129, 0.92);
+  color: #04150e;
+  font-weight: 800;
+}
+.review-hero-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.review-key-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.key-fact-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: #0f141e;
+  border: 1px solid var(--line-strong);
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.key-fact-chip.is-verified {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+.field-group.is-inline-finish .select-input {
+  width: 100%;
+  min-height: 40px;
+  height: 40px;
+  font-size: 0.84rem;
+}
+.review-hero-price {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.13) 0%, #0f141e 100%);
+  border: 1px solid rgba(16, 185, 129, 0.34);
+}
+.hero-price-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hero-price-val {
+  font-size: 1.95rem;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: #34d399;
+  font-variant-numeric: tabular-nums;
+}
+.hero-price-caption {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+.review-confirm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #0f141e;
+  border: 1px solid var(--line-strong);
+}
+.review-confirm-bar.is-confirmed {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.42);
+}
+.confirm-prompt {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.confirm-verified {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+.confirm-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+.review-add-cta {
+  width: 100%;
+  min-height: 46px;
+  justify-content: center;
+  font-size: 0.94rem;
+}
+.review-below-fold {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.alt-matches-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.alt-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.alt-card-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #0f141e;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.alt-card-btn:hover {
+  border-color: var(--line-strong);
+  background: var(--elevated);
+}
+.alt-card-btn.is-selected {
+  border-color: rgba(16, 185, 129, 0.58);
+  background: rgba(16, 185, 129, 0.12);
+}
+.alt-card-thumb {
+  width: 30px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 5px;
+  flex-shrink: 0;
+  background: #070a10;
+}
+.alt-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.alt-card-meta strong {
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.alt-card-meta span {
+  font-size: 0.66rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.review-links-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.review-links-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.review-links-grid .deep-link {
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 6px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  text-align: center;
+}
+.review-tools-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.review-controls-grid.is-compact-tools {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.review-controls-grid.is-compact-tools .cond-btn {
+  padding: 0 10px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.review-controls-grid.is-compact-tools .cond-btn-inner {
+  white-space: nowrap;
+}
+.price-waterfall.is-quiet-payouts {
+  padding: 8px 10px;
+}
+.price-waterfall.is-quiet-payouts .wf-val {
+  font-size: 0.8rem;
+}
+.review-secondary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.is-changing-focus [data-refine-bar],
+[data-refine-bar].is-changing-focus {
+  border-color: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.28);
+}
+.pf-thumb.is-clickable-3d {
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.pf-thumb.is-clickable-3d:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+}
 .review-card-set code,
 .pf-set code {
   background: #0f141e;
@@ -996,6 +1284,9 @@ select.is-single-finish {
   border: 1px solid rgba(245, 158, 11, 0.35);
   color: #fde68a;
   border-radius: 10px;
+}
+.lookalike-banner strong {
+  color: #fbbf24;
 }
 .blur-warning-banner {
   background: rgba(239, 68, 68, 0.14);
