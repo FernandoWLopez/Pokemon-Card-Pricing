@@ -180,21 +180,35 @@ function clampPan() {
   _state.panY = clamp(_state.panY, -maxY, maxY);
 }
 
+function setInteracting(on) {
+  if (!_modalEl) return;
+  const active = Boolean(on);
+  _modalEl.querySelector('[data-3d="card"]')?.classList.toggle('is-interacting', active);
+  _modalEl.querySelector('[data-3d="photo-img"]')?.classList.toggle('is-interacting', active);
+}
+
 function stopSpring() {
   if (_rafId) {
     cancelAnimationFrame(_rafId);
     _rafId = 0;
+  }
+  if (_activePointers.size === 0 && !_gyroOn) {
+    setInteracting(false);
   }
 }
 
 function springTo(targetRx, targetRy) {
   stopSpring();
   if (!_state) return;
+  setInteracting(true);
   _state.targetRx = targetRx;
   _state.targetRy = targetRy;
   const step = () => {
     _rafId = 0;
-    if (!_state || _modalEl?.hidden) return;
+    if (!_state || _modalEl?.hidden) {
+      setInteracting(false);
+      return;
+    }
     const dx = _state.targetRx - _state.rx;
     const dy = _state.targetRy - _state.ry;
     _state.rx += dx * 0.2;
@@ -206,6 +220,7 @@ function springTo(targetRx, targetRy) {
       _state.rx = _state.targetRx;
       _state.ry = _state.targetRy;
       applyTransforms();
+      if (_activePointers.size === 0 && !_gyroOn) setInteracting(false);
     }
   };
   _rafId = requestAnimationFrame(step);
@@ -257,6 +272,7 @@ function toggleGyro() {
 
   const startListening = () => {
     _gyroOn = true;
+    setInteracting(true);
     els?.gyroBtn?.classList.add('is-active');
     if (!_boundOrient) {
       _boundOrient = (ev) => {
@@ -327,6 +343,7 @@ function wireModalEvents(el) {
   stage.addEventListener('pointerdown', (e) => {
     if (!_state || el.hidden) return;
     stopSpring();
+    setInteracting(true);
     _activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
       stage.setPointerCapture(e.pointerId);
@@ -404,6 +421,8 @@ function wireModalEvents(el) {
       _dragStart = null;
       if (_state && _state.mode === '3d' && !_gyroOn && _state.zoom <= 1.05) {
         springTo(0, 0);
+      } else if (!_gyroOn) {
+        setInteracting(false);
       }
     }
   };
@@ -439,6 +458,7 @@ export function openCard3DViewer(opts = {}) {
   _state = {
     mode: opts.mode === 'photo' && hasPhoto ? 'photo' : '3d',
     hasPhoto,
+    onClose: typeof opts.onClose === 'function' ? opts.onClose : null,
     rx: 0,
     ry: 0,
     targetRx: 0,
@@ -508,14 +528,23 @@ export function openCard3DViewer(opts = {}) {
 
 export function closeCard3DViewer() {
   if (!_modalEl || _modalEl.hidden) return;
+  const onClose = _state?.onClose || null;
   stopSpring();
   _gyroOn = false;
   _activePointers.clear();
   _dragStart = null;
   _pinchStart = null;
+  setInteracting(false);
   if (_boundOrient) window.removeEventListener('deviceorientation', _boundOrient);
   if (_boundKeydown) document.removeEventListener('keydown', _boundKeydown);
   _modalEl.hidden = true;
   document.body.style.overflow = _prevBodyOverflow;
   _state = null;
+  if (onClose) {
+    try {
+      onClose();
+    } catch {
+      // ignore resume errors
+    }
+  }
 }

@@ -603,7 +603,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v21';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v22';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
@@ -1319,7 +1319,7 @@ def test_v7_dinov3_heavyweight_migration_contracts():
 
     # 3. docs/sw.js pokevault-static-v19, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v21';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v22';" in sw_src
     assert "'./js/dinov3-loader.js'" in sw_src
     assert "'./js/foil-detector.js'" in sw_src
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
@@ -1757,8 +1757,8 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
     sw = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert 'href="css/card-3d-viewer.css?v=17"' in html
-    assert "'./css/card-3d-viewer.css?v=17'" in sw
+    assert 'href="css/card-3d-viewer.css?v=18"' in html
+    assert "'./css/card-3d-viewer.css?v=18'" in sw
     assert "'./js/card-3d-viewer.js'" in sw
     assert 'id="autoCaptureLabel"' in html and 'id="autoCaptureText"' in html
 
@@ -1771,9 +1771,83 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
         "inspect-photo",
         "Is this the right card?",
         "Ungraded Market",
-        "card-3d-viewer.js?v=17",
+        "card-3d-viewer.js?v=18",
     ):
         assert sym in app_src, f"Missing {sym!r} in docs/js/app.js"
 
     bubble_css = (CSS / "bubble.css").read_text(encoding="utf-8")
     assert ".orbit.is-auto-on" in bubble_css and "#10b981" in bubble_css
+
+
+def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
+    """V13 contracts: thermal-cool adaptive mobile camera cadence, idle auto-sleep,
+    background camera stop, OCR idle worker reclamation, bounded CORS card-art SW cache,
+    zero idle GPU CSS animations, Eco Mode switch, modal camera pause, and Undo toasts."""
+    cam_src = (JS / "camera.js").read_text(encoding="utf-8")
+    for sym in (
+        "MOBILE_IDLE_SAMPLE_MS = 280",
+        "MOBILE_MANUAL_SAMPLE_MS = 260",
+        "MOBILE_IDLE_SLEEP_MS = 45000",
+        "CRISP_BURST_SKIP_SHARPNESS = 180",
+        "LOW_LIGHT_LUMA_THRESHOLD = 48",
+        "setEcoMode(",
+        "markActivity(",
+        "_computeNextMobileDelay(",
+        "_shouldIdleSleep(",
+        "frameRate: { ideal: 20, max: 24 }",
+        "this._extractGrayThumb(img.data)",
+        "lumaMean: Math.round(lumaMean)",
+    ):
+        assert sym in cam_src, f"Missing {sym!r} in docs/js/camera.js"
+
+    ocr_src = (JS / "ocr-parser.js").read_text(encoding="utf-8")
+    for sym in ("OCR_IDLE_TIMEOUT_MS = 45000", "scheduleOcrIdleTerminate()", "strip.width = 0"):
+        assert sym in ocr_src, f"Missing {sym!r} in docs/js/ocr-parser.js"
+
+    se_src = (JS / "scanner-engine.js").read_text(encoding="utf-8")
+    assert "state.modelPromise" in se_src and "enhancedCanon.width = 0" in se_src
+    assert "if (shouldRunNr && !isNumberReaderReady())" in se_src
+
+    sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
+    for sym in (
+        "const CACHE_NAME = 'pokevault-static-v22';",
+        "const IMG_CACHE_NAME = 'pokevault-img-v1';",
+        "MAX_IMG_CACHE_ENTRIES = 240",
+        "https://assets.tcgdex.net",
+        "pruneImageCache(",
+        "k !== IMG_CACHE_NAME",
+        "mode: 'cors'",
+    ):
+        assert sym in sw_src, f"Missing {sym!r} in docs/sw.js"
+
+    cl_css = (CSS / "condition-lab.css").read_text(encoding="utf-8")
+    assert "cl-fizz" not in cl_css
+
+    c3d_css = (CSS / "card-3d-viewer.css").read_text(encoding="utf-8")
+    c3d_js = (JS / "card-3d-viewer.js").read_text(encoding="utf-8")
+    assert ".c3d-card.is-interacting" in c3d_css
+    assert "setInteracting(" in c3d_js and "opts.onClose" in c3d_js
+
+    styles_css = (CSS / "styles.css").read_text(encoding="utf-8")
+    assert '#bubbleRig[data-camera="live"] .ring-overlay[data-ring-state="locked"] .ring-scanline' in styles_css
+
+    bubble_css = (CSS / "bubble.css").read_text(encoding="utf-8")
+    assert "[hidden] *" in bubble_css and ".toast-undo-btn" in bubble_css and "#torchBtn.is-suggested" in bubble_css
+
+    pf_js = (JS / "portfolio.js").read_text(encoding="utf-8")
+    assert "ecoMode: true" in pf_js
+
+    html = (DOCS / "index.html").read_text(encoding="utf-8")
+    assert 'id="settingsEcoModeCheck"' in html and "pv_sw_heal_v22" in html
+    assert "app.js?v=18" in html and "bubble.css?v=18" in html
+
+    app_src = (JS / "app.js").read_text(encoding="utf-8")
+    for sym in (
+        "pauseCameraForModal()",
+        "resumeCameraAfterModal",
+        "data-toast-action",
+        "settingsEcoModeCheck",
+        "caches.delete('pokevault-img-v1')",
+        "is-suggested",
+    ):
+        assert sym in app_src, f"Missing {sym!r} in docs/js/app.js"

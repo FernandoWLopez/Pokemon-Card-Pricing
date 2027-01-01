@@ -257,6 +257,7 @@ export const DEFAULT_SETTINGS = {
     },
   },
   autoCapture: false,
+  ecoMode: true,
   useOcr: true,
 };
 

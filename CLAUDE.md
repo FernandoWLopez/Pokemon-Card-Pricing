@@ -49,6 +49,7 @@ Claude Opus may completely redesign layout, colors, spacing, typography, cards, 
 - **Condition Lab:** `conditionLabContainer`
 - **Benchmarks & Settings:** `benchmarksCard`, `benchmarksContent`, `reloadBenchmarksBtn`, `settingsEngineModeBadge`, `settingsIndexCount`, `settingsModelState`, `settingsFxRate`, `preloadModelBtn`, `preloadStatusText`, `settingsUseOcrCheck`, `settingsPlatformCheckboxes`, `conditionMultipliersEditor`, `resetMultipliersBtn`, `presetsEditor`, `resetPresetsBtn`, `justTcgKeyInput`, `toggleJustTcgVisBtn`, `saveJustTcgKeyBtn`, `clearJustTcgKeyBtn`, `geminiKeyInput`, `toggleGeminiVisBtn`, `saveGeminiKeyBtn`, `clearGeminiKeyBtn`, `clearPriceCacheBtn`, `clearSnapshotsBtn`, `resetAllDataBtn`
   - *V10 Optional Collapsible Settings Drawer Hooks (closed by default):* `settingsPricingDrawer`, `settingsKeysDrawer`, `settingsBenchmarksDrawer`
+  - *V13 Optional Thermal-Cool & Battery Saver Hook:* `settingsEcoModeCheck`
 - **Search Modal:** `searchModal`, `searchModalTitle`, `searchModalSub`, `closeSearchModalBtn`, `catalogSearchInput`, `catalogSearchMeta`, `catalogSearchResults`, `directIdLookupBtn`
 
 ---

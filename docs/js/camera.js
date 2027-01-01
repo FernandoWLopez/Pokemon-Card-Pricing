@@ -17,6 +17,14 @@ const SAMPLE_W = 160;
 const SAMPLE_H = 224; // exact 2.5:3.5 ratio (160 / 224 = 0.7143)
 const SAMPLE_INTERVAL_MS = 75; // ~13.3 Hz capped desktop cadence while <video> renders at 60 FPS
 const MOBILE_SAMPLE_INTERVAL_MS = 125; // ~8 Hz timer-paced mobile cadence (zero 60Hz rAF wakeups)
+const MOBILE_IDLE_SAMPLE_MS = 280; // ~3.5 Hz idle thermal-cool mobile cadence
+const MOBILE_MANUAL_SAMPLE_MS = 260; // ~3.8 Hz manual-shutter mobile cadence
+const MOBILE_SWAP_SAMPLE_MS = 220; // ~4.5 Hz post-capture swap-watch cadence
+const MOBILE_IDLE_SLEEP_MS = 45000; // Auto-rest rear camera after 45s idle searching on phone
+const DESKTOP_IDLE_SLEEP_MS = 90000; // Auto-rest webcam after 90s idle searching on desktop
+const IDLE_SEARCH_BACKOFF_FRAMES = 6; // Enter idle cadence after 6 empty search frames
+const CRISP_BURST_SKIP_SHARPNESS = 180; // Skip CPU stacking when burst winner is already tack-sharp & low-glare
+const LOW_LIGHT_LUMA_THRESHOLD = 48; // Zero-cost low-light coach cue from existing lumaMean
 const AUTO_CAPTURE_STREAK = 6; // ~450-550ms steady lock at ~13.3 Hz
 const LOCK_READY_STREAK = 4; // ~300ms steady lock before showing Locked
 const BLUR_WARN_STREAK = 6; // ~450ms blurry before blur coach warning
@@ -127,10 +135,14 @@ export class GreenRingCamera {
     this.torchSupported = false;
     this.zoomCaps = defaultZoomCapabilities();
     this.autoCapture = false;
+    this.ecoMode = true;
+    this.autoPausedReason = null;
     this.active = false;
     this.qualityState = 'idle'; // 'idle' | 'searching' | 'aligning' | 'locked' | 'glare' | 'blurry' | 'capturing' | 'captured' | 'swap'
     this.lockStreak = 0;
     this.blurStreak = 0;
+    this._idleSearchStreak = 0;
+    this._lastActivityTs = 0;
     this.lastAutoCaptureTs = 0;
     this.sampleTimer = null;
     this._sampleTimeout = null;
@@ -144,6 +156,9 @@ export class GreenRingCamera {
     this._boundTrack = null;
     this._boundTrackEnded = null;
     this._boundVisibilityChange = null;
+    this._boundResize = null;
+    this._cachedVideoRect = null;
+    this._cachedVideoRectTs = 0;
     this._captureConfirmUntil = 0;
     this._captureConfirmTimer = null;
     this._shutterEnableTimer = null;
@@ -161,11 +176,23 @@ export class GreenRingCamera {
   setAutoCapture(enabled) {
     this.autoCapture = Boolean(enabled);
     this.lockStreak = 0;
+    this._idleSearchStreak = 0;
+    this.markActivity();
     if (!this.autoCapture) {
       this._awaitingCardRemoval = false;
       this._removalStreak = 0;
       this._lastCaptureThumb = null;
     }
+  }
+
+  setEcoMode(enabled) {
+    this.ecoMode = Boolean(enabled);
+    this._idleSearchStreak = 0;
+    this.markActivity();
+  }
+
+  markActivity() {
+    this._lastActivityTs = Date.now();
   }
 
   async start() {
@@ -191,6 +218,15 @@ export class GreenRingCamera {
     const mobile = isMobilePhone();
     const constraintAttempts = mobile
       ? [
+          {
+            video: {
+              facingMode: { ideal: this.facingMode },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+              ...(this.ecoMode ? { frameRate: { ideal: 20, max: 24 } } : {}),
+            },
+            audio: false,
+          },
           {
             video: {
               facingMode: { ideal: this.facingMode },
@@ -334,8 +370,13 @@ export class GreenRingCamera {
     this._detectZoomCapabilities();
     this._hideFallback();
     this.active = true;
+    this.autoPausedReason = null;
     this.lockStreak = 0;
     this.blurStreak = 0;
+    this._idleSearchStreak = 0;
+    this._lastActivityTs = Date.now();
+    this._cachedVideoRect = null;
+    this._cachedVideoRectTs = 0;
     this._capturingBurst = false;
     this._samplingFrame = false;
     this._lastSampleTs = 0;
@@ -371,6 +412,11 @@ export class GreenRingCamera {
         if (document.hidden) {
           this.lockStreak = 0;
           this.blurStreak = 0;
+          if (this.ecoMode || isMobilePhone()) {
+            this.stop();
+            this.autoPausedReason = 'background';
+            this._showFallback('Camera paused while in background — Tap Start to resume.');
+          }
           return;
         }
         if (!this.track || this.track.readyState === 'ended') {
@@ -387,6 +433,15 @@ export class GreenRingCamera {
         }
       };
       document.addEventListener('visibilitychange', this._boundVisibilityChange);
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      this._boundResize = () => {
+        this._cachedVideoRect = null;
+        this._cachedVideoRectTs = 0;
+      };
+      window.addEventListener('resize', this._boundResize, { passive: true });
+      window.addEventListener('orientationchange', this._boundResize, { passive: true });
     }
   }
 
@@ -409,6 +464,38 @@ export class GreenRingCamera {
       }
     }
     this._boundVisibilityChange = null;
+
+    if (this._boundResize && typeof window !== 'undefined') {
+      try {
+        window.removeEventListener('resize', this._boundResize);
+        window.removeEventListener('orientationchange', this._boundResize);
+      } catch {
+        // ignore
+      }
+    }
+    this._boundResize = null;
+  }
+
+  _computeNextMobileDelay() {
+    if (Date.now() < this._captureConfirmUntil) {
+      return Math.max(MOBILE_SAMPLE_INTERVAL_MS, this._captureConfirmUntil - Date.now() + 20);
+    }
+    if (!this.ecoMode) return MOBILE_SAMPLE_INTERVAL_MS;
+    if (this._awaitingCardRemoval) return MOBILE_SWAP_SAMPLE_MS;
+    if (!this.autoCapture) return MOBILE_MANUAL_SAMPLE_MS;
+    if (this._idleSearchStreak >= IDLE_SEARCH_BACKOFF_FRAMES) return MOBILE_IDLE_SAMPLE_MS;
+    return MOBILE_SAMPLE_INTERVAL_MS;
+  }
+
+  _shouldIdleSleep() {
+    if (!this.ecoMode || this._capturingBurst || this._lastActivityTs <= 0) return false;
+    const sleepLimit = isMobilePhone() ? MOBILE_IDLE_SLEEP_MS : DESKTOP_IDLE_SLEEP_MS;
+    if (Date.now() - this._lastActivityTs < sleepLimit) return false;
+    return (
+      this.qualityState === 'searching' ||
+      this.qualityState === 'swap' ||
+      this.qualityState === 'idle'
+    );
   }
 
   _scheduleAnalysisLoop() {
@@ -423,6 +510,11 @@ export class GreenRingCamera {
           if (typeof document !== 'undefined' && document.hidden) {
             this.lockStreak = 0;
             this.blurStreak = 0;
+          } else if (this._shouldIdleSleep()) {
+            this.stop();
+            this.autoPausedReason = 'idle-sleep';
+            this._showFallback('Camera resting to keep phone cool — Tap viewfinder or Start to resume.');
+            return;
           } else if (!this._samplingFrame && !this._capturingBurst) {
             if (this._lastSampleTs > 0 && now - this._lastSampleTs > 600) {
               this.lockStreak = 0;
@@ -435,11 +527,11 @@ export class GreenRingCamera {
           // Never allow a transient mobile frame read error to kill the loop
         } finally {
           if (this.active && sessionId === this._sessionId) {
-            this._sampleTimeout = window.setTimeout(mobileTick, MOBILE_SAMPLE_INTERVAL_MS);
+            this._sampleTimeout = window.setTimeout(mobileTick, this._computeNextMobileDelay());
           }
         }
       };
-      this._sampleTimeout = window.setTimeout(mobileTick, MOBILE_SAMPLE_INTERVAL_MS);
+      this._sampleTimeout = window.setTimeout(mobileTick, this._computeNextMobileDelay());
       return;
     }
     if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
@@ -450,6 +542,11 @@ export class GreenRingCamera {
           if (typeof document !== 'undefined' && document.hidden) {
             this.lockStreak = 0;
             this.blurStreak = 0;
+          } else if (this._shouldIdleSleep()) {
+            this.stop();
+            this.autoPausedReason = 'idle-sleep';
+            this._showFallback('Camera resting to keep phone cool — Tap viewfinder or Start to resume.');
+            return;
           } else if (
             !this._samplingFrame &&
             !this._capturingBurst &&
@@ -609,6 +706,9 @@ export class GreenRingCamera {
     this.zoomCaps = defaultZoomCapabilities();
     this.lockStreak = 0;
     this.blurStreak = 0;
+    this._idleSearchStreak = 0;
+    this._cachedVideoRect = null;
+    this._cachedVideoRectTs = 0;
     this._capturingBurst = false;
     this._samplingFrame = false;
     this._lastSampleTs = 0;
@@ -616,6 +716,13 @@ export class GreenRingCamera {
     this._awaitingCardRemoval = false;
     this._removalStreak = 0;
     this._lastCaptureThumb = null;
+    if (this._audioCtx && typeof this._audioCtx.suspend === 'function') {
+      try {
+        Promise.resolve(this._audioCtx.suspend()).catch(() => {});
+      } catch {
+        // ignore
+      }
+    }
     this._updateTorchButton();
     this._setRingState('idle', 'Camera paused');
   }
@@ -802,7 +909,13 @@ export class GreenRingCamera {
         framesUsed: 1,
       };
 
-      if (topEntries.length >= 2) {
+      const skipStackForCrisp =
+        mobile &&
+        this.ecoMode &&
+        best.metrics.sharpness >= CRISP_BURST_SKIP_SHARPNESS &&
+        best.metrics.glareRatio < 0.08;
+
+      if (topEntries.length >= 2 && !skipStackForCrisp) {
         const fuseFn = await this._loadBurstFuser(opts);
         if (sessionId !== this._sessionId || !this.active) {
           return null;
@@ -1111,16 +1224,23 @@ export class GreenRingCamera {
     }
   }
 
-  _extractGrayThumb() {
-    if (!this.sampleCtx || typeof this.sampleCtx.getImageData !== 'function') {
+  _extractGrayThumb(rgbaData = null) {
+    let data = rgbaData;
+    if (!data || data.length < SAMPLE_W * SAMPLE_H * 4) {
+      if (!this.sampleCtx || typeof this.sampleCtx.getImageData !== 'function') {
+        return null;
+      }
+      try {
+        const img = this.sampleCtx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
+        data = img?.data;
+      } catch {
+        return null;
+      }
+    }
+    if (!data || data.length < SAMPLE_W * SAMPLE_H * 4) {
       return null;
     }
     try {
-      const img = this.sampleCtx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
-      const data = img?.data;
-      if (!data || data.length < SAMPLE_W * SAMPLE_H * 4) {
-        return null;
-      }
       const out = new Uint8Array(THUMB_W * THUMB_H);
       for (let ty = 0; ty < THUMB_H; ty++) {
         const y0 = Math.floor((ty * SAMPLE_H) / THUMB_H);
@@ -1165,7 +1285,15 @@ export class GreenRingCamera {
         this._audioCtx = new AudioCtx();
       }
       const ctx = this._audioCtx;
-      if (!ctx || (ctx.state && ctx.state !== 'running')) return;
+      if (!ctx) return;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        try {
+          Promise.resolve(ctx.resume()).catch(() => {});
+        } catch {
+          // ignore
+        }
+      }
+      if (ctx.state && ctx.state !== 'running') return;
 
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
@@ -1304,7 +1432,12 @@ export class GreenRingCamera {
   _computeVideoRingRect(padFraction = 0) {
     const vw = this.videoEl.videoWidth || 1280;
     const vh = this.videoEl.videoHeight || 720;
-    const rect = this.videoEl.getBoundingClientRect();
+    const now = Date.now();
+    if (!this._cachedVideoRect || now - this._cachedVideoRectTs > 1500) {
+      this._cachedVideoRect = this.videoEl.getBoundingClientRect();
+      this._cachedVideoRectTs = now;
+    }
+    const rect = this._cachedVideoRect;
     const cw = rect.width || vw;
     const ch = rect.height || vh;
 
@@ -1420,7 +1553,7 @@ export class GreenRingCamera {
       // Guard 2: Anti-duplicate card-removal / card-swap gate after auto-capture
       if (this._awaitingCardRemoval) {
         const cardAbsent = metrics.edgeContrast < 11 || metrics.interiorStd < 16;
-        const curThumb = this._extractGrayThumb();
+        const curThumb = this._extractGrayThumb(img.data);
         const swapped =
           this._lastCaptureThumb && curThumb
             ? computeThumbL1Diff(this._lastCaptureThumb, curThumb) >= CARD_SWAP_L1_DIFF
@@ -1434,6 +1567,8 @@ export class GreenRingCamera {
           this._awaitingCardRemoval = false;
           this._lastCaptureThumb = null;
           this._removalStreak = 0;
+          this._idleSearchStreak = 0;
+          this.markActivity();
         } else {
           this.lockStreak = 0;
           this._setRingState('swap', 'Captured — Swap to next card', metrics);
@@ -1478,8 +1613,18 @@ export class GreenRingCamera {
       } else {
         this.blurStreak = 0;
         nextState = 'searching';
-        message = 'Center card in ring';
+        message =
+          metrics.lumaMean < LOW_LIGHT_LUMA_THRESHOLD && metrics.interiorStd >= 10 && !this.torchOn
+            ? (this.torchSupported ? 'Low light — tap Flash' : 'Low light — move to brighter area')
+            : 'Center card in ring';
         this.lockStreak = 0;
+      }
+
+      if (nextState === 'searching') {
+        this._idleSearchStreak += 1;
+      } else {
+        this._idleSearchStreak = 0;
+        this.markActivity();
       }
 
       this._setRingState(nextState, message, metrics);
@@ -1517,11 +1662,15 @@ export class GreenRingCamera {
     this._lastVisualState = visualState;
     this._lastStatusMessage = message;
     if (typeof this.onStateChange === 'function') {
+      const lowLight =
+        this.active &&
+        Boolean(metrics && Number.isFinite(metrics.lumaMean) && metrics.lumaMean < LOW_LIGHT_LUMA_THRESHOLD && !this.torchOn);
       this.onStateChange({
         active: this.active,
         quality: state,
         message,
         metrics,
+        lowLight,
         zoom: this.getZoomCapabilities(),
       });
     }
@@ -1668,6 +1817,7 @@ export function analyzeCardRingFrame(rgba, w, h) {
     tenengrad: tenengradRounded,
     edgeContrast: Math.round(edgeContrast * 10) / 10,
     interiorStd: Math.round(interiorStd * 10) / 10,
+    lumaMean: Math.round(lumaMean),
     glareRatio: Math.round(glareRatio * 1000) / 1000,
     isBlurry,
   };

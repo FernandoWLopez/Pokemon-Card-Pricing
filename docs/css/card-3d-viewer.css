@@ -150,7 +150,6 @@
   width: min(300px, 74vw, 48vh);
   aspect-ratio: 2.5 / 3.5;
   transform-style: preserve-3d;
-  will-change: transform;
   border-radius: 4.8% / 3.4%;
   --gx: 50%;
   --gy: 35%;
@@ -314,8 +313,11 @@
   max-height: 100%;
   object-fit: contain;
   border-radius: 10px;
-  will-change: transform;
   pointer-events: none;
+}
+.c3d-card.is-interacting,
+.c3d-photo-img.is-interacting {
+  will-change: transform;
 }
 
 .c3d-hint {

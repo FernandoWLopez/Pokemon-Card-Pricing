@@ -2778,11 +2778,12 @@ async function revalidateIndexManifestInBackground(activeCacheKey, wantAdapter) 
         await yieldToMain();
         loadDinov3ModelBackground();
         if (isMobileDevice()) {
-          // Defer eager OCR CRNN WASM warmup on constrained mobile devices so it does not
-          // compete with DINOv3 WASM compilation for RAM on startup (identifyCard remains safe).
-          setTimeout(() => {
-            initNumberReader().catch(() => false);
-          }, 1200);
+          // Chain CRNN warmup after DINOv3 WASM settles so mobile Safari avoids peak RAM spikes.
+          (state.modelPromise || Promise.resolve()).finally(() => {
+            setTimeout(() => {
+              initNumberReader().catch(() => false);
+            }, 800);
+          });
         } else {
           initNumberReader().catch(() => false);
         }
@@ -3350,12 +3351,14 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
   const useDinov2 = (state.modelReady || isDinov3Ready()) && !forcePhashOnly;
 
   const cropCanon = ensureCanonicalCanvas(cropCanvas);
+  let enhancedCanon = null;
+  try {
 
   // 0. Image quality assessment + gentle non-destructive glare/dark/cast enhancement
   const quality = hasFullQualityMetrics(qualityMetrics) ? qualityMetrics : measureImageQuality(cropCanon);
   const sharpnessScore = Number(quality.sharpnessScore ?? 100);
   const isBlurry = Boolean(quality.isBlurry ?? (sharpnessScore < v2.blurrySharpnessThreshold));
-  const enhancedCanon = enhanceForRecognition(cropCanon, quality);
+  enhancedCanon = enhanceForRecognition(cropCanon, quality);
 
   // Read canonical RGBA once and share across DINOv3 preprocessing, spatial layout, and pHash
   const enhancedImgData = (enhancedCanon.width === CANONICAL_W && enhancedCanon.height === CANONICAL_H)
@@ -3701,6 +3704,16 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
     releaseF32(colorScores);
   }
   return out;
+  } finally {
+    if (enhancedCanon && enhancedCanon !== cropCanon && enhancedCanon !== cropCanvas) {
+      enhancedCanon.width = 0;
+      enhancedCanon.height = 0;
+    }
+    if (cropCanon && cropCanon !== cropCanvas) {
+      cropCanon.width = 0;
+      cropCanon.height = 0;
+    }
+  }
 }
 
 function computeLookAlike(rankedList, ocrInfo, useDinov2) {
@@ -4125,9 +4138,17 @@ export async function identifyCard(cropCanvas, options = {}) {
         } else {
           mergeTimings(resFlip, res);
           releaseRankCtx(resFlip._ctx);
+          if (flipped && flipped !== winningCanvas) {
+            flipped.width = 0;
+            flipped.height = 0;
+          }
         }
       } else {
         releaseRankCtx(resFlip._ctx);
+        if (flipped && flipped !== winningCanvas) {
+          flipped.width = 0;
+          flipped.height = 0;
+        }
       }
     }
   }
@@ -4157,14 +4178,26 @@ export async function identifyCard(cropCanvas, options = {}) {
           const zR = Number(resRot.candidates[0].signals.zVisual ?? 0);
           if (zR > bestSideZ) {
             if (bestSideRes) releaseRankCtx(bestSideRes._ctx);
+            if (bestSideCanvas && bestSideCanvas !== winningCanvas) {
+              bestSideCanvas.width = 0;
+              bestSideCanvas.height = 0;
+            }
             bestSideZ = zR;
             bestSideRes = resRot;
             bestSideCanvas = rotCanvas;
           } else {
             releaseRankCtx(resRot._ctx);
+            if (rotCanvas && rotCanvas !== winningCanvas) {
+              rotCanvas.width = 0;
+              rotCanvas.height = 0;
+            }
           }
         } else {
           releaseRankCtx(resRot._ctx);
+          if (rotCanvas && rotCanvas !== winningCanvas) {
+            rotCanvas.width = 0;
+            rotCanvas.height = 0;
+          }
         }
       }
       if (bestSideRes && bestSideCanvas && bestSideZ >= bestZ0180 + winMargin90) {
@@ -4174,6 +4207,10 @@ export async function identifyCard(cropCanvas, options = {}) {
         winningCanvas = bestSideCanvas;
       } else if (bestSideRes) {
         releaseRankCtx(bestSideRes._ctx);
+        if (bestSideCanvas && bestSideCanvas !== winningCanvas) {
+          bestSideCanvas.width = 0;
+          bestSideCanvas.height = 0;
+        }
       }
     }
   }
@@ -4210,7 +4247,7 @@ export async function identifyCard(cropCanvas, options = {}) {
     margin: null,
   };
   let cands = res.candidates || [];
-  if (nrEnabled && useOcr && useDinov2 && isNumberReaderReady() && cands.length >= 2) {
+  if (nrEnabled && useOcr && useDinov2 && cands.length >= 2) {
     const c0 = cands[0];
     const c1 = cands[1];
     const vis0 = Number(c0.signals.visual ?? 0);
@@ -4224,7 +4261,10 @@ export async function identifyCard(cropCanvas, options = {}) {
       vis0 < nrTrigVis ||
       hasSameSpeciesPair(nrTargets)
     );
-    if (shouldRunNr) {
+    if (shouldRunNr && !isNumberReaderReady()) {
+      await initNumberReader().catch(() => false);
+    }
+    if (shouldRunNr && isNumberReaderReady()) {
       const tNr0 = performance.now();
       let nrRes = { ok: false, freeRead: null, fit: {} };
       try {
