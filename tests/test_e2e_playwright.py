@@ -3005,3 +3005,133 @@ def test_v11_collectr_dark_ui_lightweight_boot_binder_grid_and_auto_foil(docs_se
         "normHoloWithHolo": "holofoil",
         "uncertainFallback": "normal",
     }, f"Unexpected computeSuggestedFinish auto-foil results: {res}"
+
+
+def test_v12_autocapture_visual_hero_review_confirm_and_3d_viewer(docs_server: str, browser, tmp_path: Path):
+    """V12 real-Chromium check: bright emerald Auto ON/OFF toggle, price-first Review Card
+    with serial chip, finish/foil row, hero Ungraded Market USD price, match confirmation,
+    visual Next Best Cards, variant-specific links, and interactive 3D Card / Photo modal."""
+    photo_path = ROOT / "benchmarks" / "raw_photos" / "rw_edo_01.jpg"
+    if not photo_path.is_file():
+        photo_path = _make_synthetic_card_photo(tmp_path / "v12_card.jpg")
+
+    for viewport, label, is_mobile in (
+        ({"width": 390, "height": 844}, "mobile", True),
+        ({"width": 1440, "height": 900}, "desktop", False),
+    ):
+        ctx = browser.new_context(viewport=viewport, is_mobile=is_mobile, has_touch=is_mobile)
+        page = ctx.new_page()
+        console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+        page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector("#autoCaptureLabel", timeout=15000)
+
+        # Wait for DINOv3 WASM model ready
+        page.wait_for_function(
+            """() => {
+              const sub = document.querySelector('[data-engine-sub]')?.textContent || '';
+              return /dinov3.*ready \\(wasm\\)/i.test(sub) || /ready \\(wasm\\)/i.test(sub);
+            }""",
+            timeout=60000,
+        )
+
+        # 1. Auto-Capture bright emerald toggle ON -> OFF
+        lbl = page.locator("#autoCaptureLabel")
+        lbl.click()
+        page.wait_for_function(
+            "() => getComputedStyle(document.getElementById('autoCaptureLabel')).backgroundColor === 'rgb(16, 185, 129)'",
+            timeout=2000,
+        )
+        auto_on = page.evaluate(
+            """() => {
+              const el = document.getElementById('autoCaptureLabel');
+              return {
+                checked: Boolean(document.getElementById('autoCaptureToggle')?.checked),
+                hasClass: Boolean(el?.classList.contains('is-auto-on')),
+                text: document.getElementById('autoCaptureText')?.textContent?.trim(),
+                bg: el ? getComputedStyle(el).backgroundColor : '',
+              };
+            }"""
+        )
+        assert auto_on == {
+            "checked": True,
+            "hasClass": True,
+            "text": "Auto ON",
+            "bg": "rgb(16, 185, 129)",
+        }, f"Unexpected Auto ON state ({label}): {auto_on}"
+
+        lbl.click()
+        page.wait_for_timeout(120)
+        assert page.locator("#autoCaptureText").inner_text().strip() == "Auto OFF"
+        assert not page.locator("#autoCaptureLabel.is-auto-on").count()
+
+        # 2. Upload card & verify price-first V12 Review Card hierarchy
+        page.locator("#batchFileInput").set_input_files(str(photo_path))
+        page.wait_for_selector('#scanQueueList [data-q="hero-price"]', timeout=45000)
+        page.wait_for_timeout(1200)
+
+        review = page.evaluate(
+            """() => ({
+              heroPrice: document.querySelector('[data-q="hero-price"]')?.textContent?.trim() || '',
+              heroCaption: document.querySelector('[data-q="hero-price-caption"]')?.textContent?.trim() || '',
+              serialChip: document.querySelector('[data-q="serial-chip"]')?.textContent?.trim() || '',
+              confirmText: document.querySelector('[data-q="confirm-bar"]')?.textContent?.trim() || '',
+              linksLabel: document.querySelector('[data-q="links-variant-label"]')?.textContent?.trim() || '',
+              altThumbs: document.querySelectorAll('#scanQueueList .alt-card-thumb').length,
+              hasLinks: ['tcgplayer', 'ebay', 'pc'].every(k => Boolean(document.querySelector(`[data-link="${k}"]`))),
+            })"""
+        )
+        assert "Ungraded Market" in review["heroCaption"], f"Missing Ungraded Market caption: {review}"
+        assert review["serialChip"].startswith(("Serial", "✓ Serial")), f"Missing serial chip: {review}"
+        assert "Is this the right card?" in review["confirmText"], f"Missing match confirm prompt: {review}"
+        assert review["linksLabel"].startswith("Check "), f"Missing variant links label: {review}"
+        assert review["hasLinks"] is True, f"Missing marketplace deep links: {review}"
+        assert review["altThumbs"] >= 1, f"Expected visual next best cards with thumbs: {review}"
+        _assert_no_horizontal_overflow(page, f"v12-review-{label}")
+
+        # 3. Confirm match -> Change card focuses/highlights refine bar
+        page.locator('#scanQueueList [data-qaction="confirm-match"]').first.click()
+        page.wait_for_timeout(120)
+        assert "Right card confirmed" in page.locator('#scanQueueList [data-q="confirm-bar"]').first.inner_text()
+        page.locator('#scanQueueList [data-qaction="change-card"]').first.click()
+        page.wait_for_timeout(260)
+        assert page.locator('#scanQueueList [data-refine-bar].is-changing-focus').count() >= 1
+
+        # 4. Interactive 3D Card Viewer + Your Photo Lightbox
+        page.locator('#scanQueueList [data-qaction="inspect-3d"]').first.click()
+        page.wait_for_selector("#card3dModal:not([hidden])", timeout=10000)
+        page.wait_for_timeout(150)
+
+        stage_box = page.locator('#card3dModal [data-3d="stage"]').bounding_box()
+        assert stage_box is not None
+        cx = stage_box["x"] + stage_box["width"] / 2
+        cy = stage_box["y"] + stage_box["height"] / 2
+        page.mouse.move(cx, cy)
+        page.mouse.down()
+        page.mouse.move(cx + 80, cy - 50, steps=4)
+        tilted = page.locator('#card3dModal [data-3d="card"]').evaluate("el => el.style.transform")
+        page.mouse.up()
+        assert "rotateX(" in tilted and "rotateY(" in tilted, f"Expected 3D tilt transform, got {tilted!r}"
+
+        page.locator('#card3dModal [data-3d-action="flip"]').click()
+        page.wait_for_timeout(120)
+        assert page.locator('#card3dModal [data-3d="card"].is-flipped').count() == 1
+
+        page.locator('#card3dModal [data-3d-zoom="2"]').click()
+        page.wait_for_timeout(100)
+        zoomed_tf = page.locator('#card3dModal [data-3d="card"]').evaluate("el => el.style.transform")
+        assert "scale(2" in zoomed_tf, f"Expected 2x zoom scale, got {zoomed_tf!r}"
+
+        page.locator('#card3dModal [data-3d-mode="photo"]').click()
+        page.wait_for_timeout(120)
+        photo_src = page.locator('#card3dModal [data-3d="photo-img"]').get_attribute("src") or ""
+        assert photo_src.startswith("data:image"), f"Expected scanned photo data URL, got {photo_src[:40]!r}"
+        _assert_no_horizontal_overflow(page, f"v12-3d-modal-{label}")
+
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(120)
+        assert page.locator("#card3dModal:not([hidden])").count() == 0
+
+        assert not page_errors, f"V12 page errors ({label}): {page_errors}"
+        assert not local_404s, f"V12 local 404s ({label}): {local_404s}"
+        assert not [e for e in console_errors if "favicon" not in e.lower()], f"V12 console errors ({label}): {console_errors}"
+        ctx.close()

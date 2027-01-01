@@ -1,0 +1,421 @@
+/* ==========================================================================
+   PokéVault V12 Interactive 3D Card & Photo Viewer
+   Dark obsidian studio modal · Zero backdrop-filter · Zero contain: strict
+   ========================================================================== */
+
+.c3d-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(5, 7, 11, 0.94);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
+}
+
+.c3d-backdrop[hidden] {
+  display: none !important;
+}
+
+.c3d-shell {
+  width: min(560px, 100%);
+  height: min(820px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #0d1118;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  overflow: hidden;
+  color: #f3f5f8;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.c3d-topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: #111620;
+  flex-shrink: 0;
+}
+
+.c3d-title-wrap {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.c3d-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f3f5f8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.c3d-sub {
+  margin: 2px 0 0;
+  font-size: 0.74rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.c3d-mode-toggle {
+  display: inline-flex;
+  background: #090c12;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.c3d-seg-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #94a3b8;
+  font: 600 0.76rem/1 var(--font-ui, system-ui, sans-serif);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.c3d-seg-btn.is-active {
+  background: #1e293b;
+  color: #10b981;
+}
+
+.c3d-close-btn {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #18202c;
+  color: #f3f5f8;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.c3d-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 260px;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background:
+    radial-gradient(60% 50% at 50% 42%, rgba(16, 185, 129, 0.08), transparent 72%),
+    #070a10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+
+.c3d-stage:active {
+  cursor: grabbing;
+}
+
+.c3d-scene {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1100px;
+  padding: 18px 20px 38px;
+}
+
+.c3d-scene[hidden],
+.c3d-photo-pane[hidden] {
+  display: none !important;
+}
+
+.c3d-card {
+  position: relative;
+  width: min(300px, 74vw, 48vh);
+  aspect-ratio: 2.5 / 3.5;
+  transform-style: preserve-3d;
+  will-change: transform;
+  border-radius: 4.8% / 3.4%;
+  --gx: 50%;
+  --gy: 35%;
+  --foil-angle: 125deg;
+  --glare-op: 0.22;
+}
+
+.c3d-face {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.c3d-front {
+  background: #0d1118;
+}
+
+.c3d-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.c3d-foil,
+.c3d-glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+/* Finish-aware dynamic foil optics */
+.c3d-card[data-foil-kind="holo"] .c3d-foil {
+  background: linear-gradient(
+    var(--foil-angle),
+    transparent 12%,
+    rgba(255, 0, 128, 0.22) 26%,
+    rgba(255, 210, 0, 0.26) 40%,
+    rgba(0, 255, 190, 0.24) 54%,
+    rgba(56, 189, 248, 0.28) 68%,
+    rgba(167, 139, 250, 0.24) 80%,
+    transparent 92%
+  );
+  mix-blend-mode: color-dodge;
+  opacity: calc(var(--glare-op) * 0.92);
+}
+
+.c3d-card[data-foil-kind="reverse"] .c3d-foil {
+  background: linear-gradient(
+    var(--foil-angle),
+    transparent 18%,
+    rgba(226, 232, 240, 0.34) 36%,
+    rgba(196, 181, 253, 0.28) 52%,
+    rgba(148, 163, 184, 0.32) 66%,
+    transparent 84%
+  );
+  mix-blend-mode: screen;
+  opacity: calc(var(--glare-op) * 0.85);
+}
+
+.c3d-card[data-foil-kind="normal"] .c3d-foil {
+  display: none;
+}
+
+.c3d-glare {
+  background: radial-gradient(
+    circle at var(--gx) var(--gy),
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.14) 24%,
+    transparent 56%
+  );
+  opacity: var(--glare-op);
+}
+
+.c3d-card[data-foil-kind="normal"] .c3d-glare {
+  opacity: calc(var(--glare-op) * 0.42);
+}
+
+/* Sleek obsidian & brushed-gold PokéVault back face */
+.c3d-back {
+  transform: rotateY(180deg);
+  background: linear-gradient(145deg, #111827 0%, #090c14 55%, #172033 100%);
+  border: 2px solid rgba(212, 175, 55, 0.42);
+  padding: 14px;
+}
+
+.c3d-back-frame {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: radial-gradient(circle at 50% 42%, rgba(16, 185, 129, 0.12), transparent 62%);
+}
+
+.c3d-back-emblem {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  border: 3px solid rgba(212, 175, 55, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.c3d-back-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: rgba(212, 175, 55, 0.72);
+}
+
+.c3d-back-core {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #0d1118;
+  border: 3px solid #10b981;
+}
+
+.c3d-back-wordmark {
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #f3f5f8;
+}
+
+.c3d-back-sub {
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: #d4af37;
+}
+
+.c3d-photo-pane {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 16px 16px 38px;
+}
+
+.c3d-photo-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.c3d-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(15, 20, 30, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #94a3b8;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.c3d-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: #111620;
+  flex-shrink: 0;
+}
+
+.c3d-meta-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #0a0e15;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.c3d-meta-finish {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.c3d-meta-price {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #34d399;
+  font-variant-numeric: tabular-nums;
+}
+
+.c3d-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.c3d-zoom-group,
+.c3d-action-group {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.c3d-ctrl-btn {
+  min-width: 44px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #18202c;
+  color: #e2e8f0;
+  font: 600 0.8rem/1 var(--font-ui, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.c3d-ctrl-btn.is-active {
+  background: #10b981;
+  border-color: #34d399;
+  color: #04150e;
+}
+
+@media (max-width: 639px) {
+  .c3d-backdrop {
+    padding: 0;
+  }
+  .c3d-shell {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    border: 0;
+  }
+  .c3d-topbar {
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  }
+  .c3d-controls {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .c3d-card {
+    width: min(290px, 78vw, 46vh);
+  }
+}
