@@ -603,7 +603,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v23';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v24';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
@@ -1319,7 +1319,7 @@ def test_v7_dinov3_heavyweight_migration_contracts():
 
     # 3. docs/sw.js pokevault-static-v19, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v23';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v24';" in sw_src
     assert "'./js/dinov3-loader.js'" in sw_src
     assert "'./js/foil-detector.js'" in sw_src
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
@@ -1757,8 +1757,8 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
     sw = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert 'href="css/card-3d-viewer.css?v=19"' in html
-    assert "'./css/card-3d-viewer.css?v=19'" in sw
+    assert 'href="css/card-3d-viewer.css?v=20"' in html
+    assert "'./css/card-3d-viewer.css?v=20'" in sw
     assert "'./js/card-3d-viewer.js'" in sw
     assert 'id="autoCaptureLabel"' in html and 'id="autoCaptureText"' in html
 
@@ -1771,7 +1771,7 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
         "inspect-photo",
         "Is this the right card?",
         "Ungraded Market",
-        "card-3d-viewer.js?v=19",
+        "card-3d-viewer.js?v=20",
     ):
         assert sym in app_src, f"Missing {sym!r} in docs/js/app.js"
 
@@ -1810,7 +1810,7 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
 
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
     for sym in (
-        "const CACHE_NAME = 'pokevault-static-v23';",
+        "const CACHE_NAME = 'pokevault-static-v24';",
         "const IMG_CACHE_NAME = 'pokevault-img-v1';",
         "MAX_IMG_CACHE_ENTRIES = 240",
         "https://assets.tcgdex.net",
@@ -1838,8 +1838,8 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
     assert "ecoMode: true" in pf_js
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
-    assert 'id="settingsEcoModeCheck"' in html and "pv_sw_heal_v23" in html
-    assert "app.js?v=19" in html and "bubble.css?v=19" in html
+    assert 'id="settingsEcoModeCheck"' in html and "pv_sw_heal_v24" in html
+    assert "app.js?v=20" in html and "bubble.css?v=20" in html
 
     app_src = (JS / "app.js").read_text(encoding="utf-8")
     for sym in (
@@ -1896,3 +1896,39 @@ def test_v14_live_scan_hud_memory_relief_sound_and_asset_cleanup():
         "state.camera?.setSoundEnabled(state.settings.soundEffects !== false);",
     ):
         assert sym in app_src, f"Missing {sym!r} in docs/js/app.js"
+
+
+def test_v15_visual_fast_path_compact_crnn_and_rapid_camera():
+    """V15 contracts: visual-first OCR gating, compact-first 18-strip CRNN with strict
+    same-species >=0.78 free-read escalation guard, rapid mobile camera lock/snap, and
+    instant single-card UI paint wiring."""
+    se_src = (JS / "scanner-engine.js").read_text(encoding="utf-8")
+    for sym in (
+        "FAST_PATH_MIN_VISUAL = 0.78",
+        "FAST_PATH_MIN_Z = 5.2",
+        "FAST_PATH_MIN_SCORE_GAP = 0.08",
+        "COMPACT_CRNN_DECISIVE_MARGIN = 1.8",
+        "NEAR_SPECIES_MAX_VIS_GAP = 0.14",
+        "hasNearSameSpeciesPair(",
+        "fastPathVisualSkip",
+        "{ grid: 'compact' }",
+        ">= 0.78",
+        "nrFitSameSpecies && topBaseCompact",
+        "res.fastPath =",
+    ):
+        assert sym in se_src, f"Missing {sym!r} in docs/js/scanner-engine.js"
+
+    cam_src = (JS / "camera.js").read_text(encoding="utf-8")
+    for sym in (
+        "MOBILE_AUTO_CAPTURE_STREAK = 3",
+        "MOBILE_LOCK_READY_STREAK = 2",
+        "MOBILE_CARD_REMOVAL_STREAK = 2",
+        "MOBILE_CAPTURE_HOLD_MS = 950",
+        "MOBILE_AUTO_CAPTURE_COOLDOWN_MS = 1200",
+        "MOBILE_BURST_DURATION_MS = 280",
+    ):
+        assert sym in cam_src, f"Missing {sym!r} in docs/js/camera.js"
+
+    app_src = (JS / "app.js").read_text(encoding="utf-8")
+    assert "fastPath: state.settings.ecoMode !== false" in app_src
+    assert "if (crops.length === 1)" in app_src and "flushQueueRender()" in app_src

@@ -206,6 +206,13 @@ const FUSION_CONFIG = {
   },
 };
 
+// V15 Visual-First Fast Path & Compact-First CRNN thresholds
+const FAST_PATH_MIN_VISUAL = 0.78;
+const FAST_PATH_MIN_Z = 5.2;
+const FAST_PATH_MIN_SCORE_GAP = 0.08;
+const COMPACT_CRNN_DECISIVE_MARGIN = 1.8;
+const NEAR_SPECIES_MAX_VIS_GAP = 0.14;
+
 const DEFAULT_SPATIAL_CONFIG = {
   dim: 366,
   fullGrid: [8, 12],
@@ -3362,7 +3369,7 @@ function mergeTimings(primary, secondary) {
   };
 }
 
-async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly, excludePocket, qualityMetrics = null, returnContext = false }) {
+async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly, excludePocket, qualityMetrics = null, returnContext = false, fastPath = true }) {
   const t0 = performance.now();
   const count = state.count;
   const dim = state.dim;
@@ -3501,8 +3508,67 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
     colorScores[i] = cSim > 0 ? cSim : 0;
   }
 
-  // 3. Targeted OCR (automatically suppressed on blurry crops!)
-  const tOcr0 = performance.now();
+  // 3. Targeted OCR (automatically suppressed on blurry crops or clear visual-first winners!)
+  const pktMask = (excludePocket && state.hasPocketCards) ? state.isPocket : null;
+  const baseScores = ensureScratchF32('baseScores', count);
+  let fastPathVisualSkip = false;
+
+  if (useOcr && useDinov2 && fastPath && !isBlurry) {
+    const bw = isBlurry && FUSION_CONFIG.weights.blurNoOcr
+      ? FUSION_CONFIG.weights.blurNoOcr
+      : FUSION_CONFIG.weights.fullNoOcr;
+    const bwV = bw.visual;
+    const bwP = bw.phash;
+    const bwC = bw.color;
+    if (pktMask) {
+      for (let i = 0; i < count; i++) {
+        baseScores[i] = pktMask[i] ? -1 : (bwV * visualScores[i] + bwP * phashScores[i] + bwC * colorScores[i]);
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        baseScores[i] = bwV * visualScores[i] + bwP * phashScores[i] + bwC * colorScores[i];
+      }
+    }
+    const preK = Math.min(count, 12);
+    if (preK >= 2) {
+      if (!_scratch.heapIdx || _scratch.heapIdx.length < preK) {
+        _scratch.heapIdx = new Int32Array(preK);
+        _scratch.heapVal = new Float32Array(preK);
+      }
+      const preFilled = selectTopKIndices(baseScores, count, preK, _scratch.heapIdx, _scratch.heapVal);
+      const preVisualTop12 = [];
+      for (let k = 0; k < preFilled; k++) {
+        const idx = _scratch.heapIdx[k];
+        const row = state.meta[idx];
+        preVisualTop12.push({
+          id: row[0],
+          name: row[1],
+          localId: row[2],
+          setId: row[3],
+          setName: row[4],
+          setOfficial: row[5],
+          score: Math.round(baseScores[idx] * 100000) / 100000,
+          signals: {
+            visual: Math.round(visualScores[idx] * 100000) / 100000,
+            zVisual: Math.round(zVis[idx] * 10000) / 10000,
+            ocrSerial: 0,
+          },
+        });
+      }
+      preVisualTop12.sort((a, b) => b.score - a.score);
+      const preLa = computeLookAlike(preVisualTop12, {}, true);
+      const clearVisualWinner =
+        preVisualTop12.length >= 2 &&
+        preVisualTop12[0].signals.visual >= FAST_PATH_MIN_VISUAL &&
+        preVisualTop12[0].signals.zVisual >= FAST_PATH_MIN_Z &&
+        (preVisualTop12[0].score - preVisualTop12[1].score) >= FAST_PATH_MIN_SCORE_GAP &&
+        !preLa.lookAlikeWarning;
+      if (clearVisualWinner) {
+        fastPathVisualSkip = true;
+      }
+    }
+  }
+
   let ocrInfo = {
     rawName: '',
     cleanedName: '',
@@ -3513,20 +3579,20 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
     setTotal: null,
     skippedLowSharpness: false,
   };
-  if (useOcr) {
+  let ocrMs = 0;
+  if (useOcr && !fastPathVisualSkip) {
+    const tOcr0 = performance.now();
     ocrInfo = await runCardOcr(cropCanvas, { isBlurry });
+    ocrMs = performance.now() - tOcr0;
   }
-  const ocrMs = performance.now() - tOcr0;
 
   // 4. Shortlist & Visual-Gated Multi-Signal Fusion (mirrors ml/recognizer.py)
   const tRank0 = performance.now();
   const hasName = Boolean(ocrInfo.cleanedName && ocrInfo.cleanedName.length >= 3);
   const hasSerial = Boolean(ocrInfo.normalizedSerial);
-  const pktMask = (excludePocket && state.hasPocketCards) ? state.isPocket : null;
 
   let mode;
   let weights;
-  const baseScores = ensureScratchF32('baseScores', count);
   if (!useDinov2) {
     mode = 'phash-only';
     weights = (hasName || hasSerial) ? { ...FUSION_CONFIG.weights.phashOnlyWithOcr } : { ...FUSION_CONFIG.weights.phashOnlyNoOcr };
@@ -3567,19 +3633,21 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
       weights = FUSION_CONFIG.weights.fullNoOcr;
       mode = 'dinov3+phash';
     }
-    const bw = isBlurry && FUSION_CONFIG.weights.blurNoOcr
-      ? FUSION_CONFIG.weights.blurNoOcr
-      : FUSION_CONFIG.weights.fullNoOcr;
-    const bwV = bw.visual;
-    const bwP = bw.phash;
-    const bwC = bw.color;
-    if (pktMask) {
-      for (let i = 0; i < count; i++) {
-        baseScores[i] = pktMask[i] ? -1 : (bwV * visualScores[i] + bwP * phashScores[i] + bwC * colorScores[i]);
-      }
-    } else {
-      for (let i = 0; i < count; i++) {
-        baseScores[i] = bwV * visualScores[i] + bwP * phashScores[i] + bwC * colorScores[i];
+    if (!fastPathVisualSkip) {
+      const bw = isBlurry && FUSION_CONFIG.weights.blurNoOcr
+        ? FUSION_CONFIG.weights.blurNoOcr
+        : FUSION_CONFIG.weights.fullNoOcr;
+      const bwV = bw.visual;
+      const bwP = bw.phash;
+      const bwC = bw.color;
+      if (pktMask) {
+        for (let i = 0; i < count; i++) {
+          baseScores[i] = pktMask[i] ? -1 : (bwV * visualScores[i] + bwP * phashScores[i] + bwC * colorScores[i]);
+        }
+      } else {
+        for (let i = 0; i < count; i++) {
+          baseScores[i] = bwV * visualScores[i] + bwP * phashScores[i] + bwC * colorScores[i];
+        }
       }
     }
   }
@@ -3684,6 +3752,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
       skippedLowSharpness: Boolean(ocrInfo.skippedLowSharpness),
     },
     mode,
+    fastPathVisualSkip,
     timingsMs: {
       total: Math.round(totalMs * 100) / 100,
       embed: Math.round(embedMs * 100) / 100,
@@ -3865,6 +3934,19 @@ function hasSameSpeciesPair(cands) {
   return false;
 }
 
+function hasNearSameSpeciesPair(cands, maxVisGap = NEAR_SPECIES_MAX_VIS_GAP) {
+  if (!Array.isArray(cands) || cands.length < 2) return false;
+  const b0 = basePokemonName(cands[0]?.name || '');
+  if (!b0) return false;
+  const visFloor = Number(cands[0]?.signals?.visual ?? 0) - maxVisGap;
+  for (let i = 1; i < cands.length; i++) {
+    const c = cands[i];
+    if (basePokemonName(c?.name || '') !== b0) continue;
+    if (Number(c?.signals?.visual ?? 0) >= visFloor) return true;
+  }
+  return false;
+}
+
 function buildCandidateFromCtx(idx, ctx) {
   const row = state.meta[idx];
   const visS = ctx.visualScores[idx];
@@ -3957,6 +4039,7 @@ export async function identifyCard(cropCanvas, options = {}) {
   const useNumberReader = options.useNumberReader !== false;
   const useMarks = options.useMarks !== false;
   const useFoil = options.useFoil !== false;
+  const useFastPath = options.fastPath !== false;
   const excludePocket = options.includePocket !== undefined
     ? !options.includePocket
     : Boolean(FUSION_CONFIG.excludePocketByDefault);
@@ -3978,6 +4061,7 @@ export async function identifyCard(cropCanvas, options = {}) {
     excludePocket,
     qualityMetrics,
     returnContext: true,
+    fastPath: useFastPath,
   });
   let bestZ0180 = res.candidates.length > 0 ? Number(res.candidates[0].signals.zVisual ?? 0) : 0;
 
@@ -3995,6 +4079,7 @@ export async function identifyCard(cropCanvas, options = {}) {
         forcePhashOnly,
         excludePocket,
         returnContext: true,
+        fastPath: useFastPath,
       });
       if (resRing.candidates.length > 0) {
         const r0 = resRing.candidates[0];
@@ -4055,6 +4140,7 @@ export async function identifyCard(cropCanvas, options = {}) {
           forcePhashOnly,
           excludePocket,
           returnContext: true,
+          fastPath: useFastPath,
         });
         mergeTimings(resAlt, res);
         if (resAlt.candidates.length === 0) {
@@ -4128,6 +4214,7 @@ export async function identifyCard(cropCanvas, options = {}) {
         forcePhashOnly,
         excludePocket,
         returnContext: true,
+        fastPath: useFastPath,
       });
       if (resFlip.candidates.length > 0) {
         const f0 = resFlip.candidates[0];
@@ -4191,6 +4278,7 @@ export async function identifyCard(cropCanvas, options = {}) {
           forcePhashOnly,
           excludePocket,
           returnContext: true,
+          fastPath: useFastPath,
         });
         mergeTimings(resRot, res);
         if (resRot.candidates.length > 0) {
@@ -4274,22 +4362,78 @@ export async function identifyCard(cropCanvas, options = {}) {
       Number(c0.signals.ocrSerial ?? 0) >= 0.95 &&
       Number(c1.signals.ocrSerial ?? 0) < 0.50;
     let nrTargets = cands.slice(0, nrMaxCands);
-    const shouldRunNr = !clearOcrTop && (
-      Boolean(res.lookAlikeWarning) ||
-      (c0.score - c1.score) <= nrTrigGap ||
-      vis0 < nrTrigVis ||
-      hasSameSpeciesPair(nrTargets)
-    );
+    const sameSpeciesTrigger = useFastPath
+      ? hasNearSameSpeciesPair(nrTargets)
+      : hasSameSpeciesPair(nrTargets);
+    const shouldRunNr = (useFastPath && res.fastPathVisualSkip)
+      ? false
+      : (!clearOcrTop && (
+        Boolean(res.lookAlikeWarning) ||
+        (c0.score - c1.score) <= nrTrigGap ||
+        vis0 < nrTrigVis ||
+        sameSpeciesTrigger
+      ));
     if (shouldRunNr && !isNumberReaderReady()) {
       await initNumberReader().catch(() => false);
     }
     if (shouldRunNr && isNumberReaderReady()) {
       const tNr0 = performance.now();
       let nrRes = { ok: false, freeRead: null, fit: {} };
-      try {
-        nrRes = await readCardNumberAndFit(winningCanvas, nrTargets, { grid: nrGrid });
-      } catch (_) {
-        nrRes = { ok: false, freeRead: null, fit: {} };
+      if (useFastPath && nrGrid === 'balanced') {
+        try {
+          nrRes = await readCardNumberAndFit(winningCanvas, nrTargets, { grid: 'compact' });
+        } catch (_) {
+          nrRes = { ok: false, freeRead: null, fit: {} };
+        }
+        const topBaseCompact = basePokemonName(c0?.name || '');
+        let compactFreeHit = false;
+        if (nrRes?.ok && nrRes.freeRead && Number(nrRes.freeRead.votes ?? 0) >= nrVotesGate) {
+          const ocrFreeCompact = normalizeFreeRead(nrRes.freeRead);
+          if (ocrFreeCompact && ocrFreeCompact.normalizedSerial) {
+            for (const c of nrTargets) {
+              if (!c) continue;
+              if (topBaseCompact && basePokemonName(c.name || '') !== topBaseCompact) continue;
+              if (Number(scoreOcrSerial(ocrFreeCompact, c.localId, c.setId, c.setOfficial)) >= 0.78) {
+                compactFreeHit = true;
+                break;
+              }
+            }
+          }
+        }
+        let compactFitDecisive = false;
+        if (nrRes?.ok && nrRes.fit && typeof nrRes.fit === 'object') {
+          const compactLls = [];
+          for (const c of nrTargets) {
+            if (!c || !(c.id in nrRes.fit)) continue;
+            if (nrFitSameSpecies && topBaseCompact && basePokemonName(c.name || '') !== topBaseCompact) continue;
+            const rawLl = nrRes.fit[c.id];
+            if (rawLl === null || rawLl === undefined || rawLl === '') continue;
+            const llVal = Number(rawLl);
+            if (Number.isFinite(llVal)) compactLls.push(llVal);
+          }
+          if (compactLls.length >= 2) {
+            compactLls.sort((a, b) => b - a);
+            compactFitDecisive =
+              compactLls[0] >= nrNumfitGate &&
+              (compactLls[0] - compactLls[1]) >= COMPACT_CRNN_DECISIVE_MARGIN;
+          }
+        }
+        if (compactFreeHit || compactFitDecisive) {
+          nrMeta.grid = 'compact';
+        } else {
+          try {
+            nrRes = await readCardNumberAndFit(winningCanvas, nrTargets, { grid: nrGrid });
+          } catch (_) {
+            nrRes = { ok: false, freeRead: null, fit: {} };
+          }
+          nrMeta.grid = nrGrid;
+        }
+      } else {
+        try {
+          nrRes = await readCardNumberAndFit(winningCanvas, nrTargets, { grid: nrGrid });
+        } catch (_) {
+          nrRes = { ok: false, freeRead: null, fit: {} };
+        }
       }
       const nrMs = performance.now() - tNr0;
       res.timingsMs.numberReader = Math.round(nrMs * 100) / 100;
@@ -4406,6 +4550,11 @@ export async function identifyCard(cropCanvas, options = {}) {
   }
 
   res.numberReader = nrMeta;
+  res.fastPath = {
+    enabled: useFastPath,
+    skippedOcr: Boolean(res.fastPathVisualSkip),
+    nrGrid: nrMeta.ran ? nrMeta.grid : null,
+  };
   res.quadRescue = quadRescueMeta;
 
   // Two-Mode Glare-Masked Visual Verifier (offline-safe no-op):

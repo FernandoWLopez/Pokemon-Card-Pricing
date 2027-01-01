@@ -909,7 +909,7 @@ function resumeCameraAfterModal() {
 
 function loadCard3DViewerMod() {
   if (!_card3dModPromise) {
-    _card3dModPromise = import('./card-3d-viewer.js?v=19').catch((err) => {
+    _card3dModPromise = import('./card-3d-viewer.js?v=20').catch((err) => {
       _card3dModPromise = null;
       throw err;
     });
@@ -1339,6 +1339,7 @@ async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
       topK: 5,
       useOcr: Boolean(state.settings.useOcr),
       forcePhashOnly: Boolean(forcePhashOnly),
+      fastPath: state.settings.ecoMode !== false,
       qualityMetrics: qItem.qualityMetrics || null,
     });
     const latest = state.scanQueue.find((q) => q.qid === qid);
@@ -1556,6 +1557,7 @@ async function processInputImages(imageItems) {
               idRes = await state.scannerMod.identifyCard(crop.cropCanvas, {
                 topK: 5,
                 useOcr: Boolean(state.settings.useOcr),
+                fastPath: state.settings.ecoMode !== false,
                 qualityMetrics: cropQuality,
               });
             } catch (err) {
@@ -1610,7 +1612,11 @@ async function processInputImages(imageItems) {
           };
 
           state.scanQueue.unshift(qItem);
-          scheduleQueueRender();
+          if (crops.length === 1) {
+            flushQueueRender();
+          } else {
+            scheduleQueueRender();
+          }
           syncHeaderAndBadges();
 
           if (
