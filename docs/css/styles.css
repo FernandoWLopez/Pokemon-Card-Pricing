@@ -669,7 +669,7 @@ select.is-single-finish {
   stroke: #c5ff7a;
   stroke-width: 6;
 }
-.ring-overlay[data-ring-state="locked"] .ring-scanline {
+#bubbleRig[data-camera="live"] .ring-overlay[data-ring-state="locked"] .ring-scanline {
   stroke: rgba(120, 170, 60, 0.7);
   animation: scanSweep 1.3s ease-in-out infinite;
 }

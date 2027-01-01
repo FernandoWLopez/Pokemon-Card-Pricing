@@ -637,15 +637,56 @@ export function scoreOcrSerial(parsedSerial, cardLocalId, cardSetId, cardSetOffi
 
 // --- Lazy Tesseract.js WebWorker Runner ---
 
+export const OCR_IDLE_TIMEOUT_MS = 45000;
+
 let _tesseractWorker = null;
 let _tesseractPromise = null;
 let _tesseractFailed = false;
+let _ocrIdleTimer = null;
+let _ocrLifecycleWired = false;
+let _readabilityCanvas = null;
+let _readabilityCtx = null;
+let _readabilityGray = null;
+const _readabilityHist = new Uint32Array(256);
+
+function wireOcrLifecycleOnce() {
+  if (_ocrLifecycleWired || typeof document === 'undefined') return;
+  _ocrLifecycleWired = true;
+  try {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) terminateOcrWorker();
+    });
+  } catch {
+    // ignore
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', () => {
+      terminateOcrWorker();
+    });
+  }
+}
+
+export function scheduleOcrIdleTerminate() {
+  if (_ocrIdleTimer !== null) {
+    clearTimeout(_ocrIdleTimer);
+    _ocrIdleTimer = null;
+  }
+  if (!_tesseractWorker) return;
+  _ocrIdleTimer = setTimeout(() => {
+    _ocrIdleTimer = null;
+    terminateOcrWorker();
+  }, OCR_IDLE_TIMEOUT_MS);
+  if (typeof _ocrIdleTimer === 'object' && typeof _ocrIdleTimer.unref === 'function') {
+    _ocrIdleTimer.unref();
+  }
+}
 
 async function getOcrWorker() {
   if (_tesseractFailed) return null;
   if (_tesseractWorker) return _tesseractWorker;
   if (_tesseractPromise) return _tesseractPromise;
 
+  wireOcrLifecycleOnce();
   _tesseractPromise = (async () => {
     try {
       const mod = await import(/* @vite-ignore */ TESSERACT_CDN_URL);
@@ -653,6 +694,7 @@ async function getOcrWorker() {
       if (!createWorker) throw new Error('Tesseract createWorker not found');
       const worker = await createWorker('eng', 1, { logger: () => {} });
       _tesseractWorker = worker;
+      scheduleOcrIdleTerminate();
       return worker;
     } catch (err) {
       console.warn('[ocr-parser] Tesseract.js unavailable (offline or blocked); skipping OCR:', err);
@@ -665,6 +707,10 @@ async function getOcrWorker() {
 }
 
 export async function terminateOcrWorker() {
+  if (_ocrIdleTimer !== null) {
+    clearTimeout(_ocrIdleTimer);
+    _ocrIdleTimer = null;
+  }
   if (_tesseractWorker) {
     try {
       await _tesseractWorker.terminate();
@@ -761,10 +807,18 @@ function measureStripReadability(srcCanvas, box) {
   const cw = x1 - x0;
   const ch = y1 - y0;
 
-  const tmp = document.createElement('canvas');
-  tmp.width = cw;
-  tmp.height = ch;
-  const ctx = tmp.getContext('2d', { willReadFrequently: true });
+  if (!_readabilityCanvas) {
+    _readabilityCanvas = document.createElement('canvas');
+    _readabilityCanvas.width = cw;
+    _readabilityCanvas.height = ch;
+    _readabilityCtx = _readabilityCanvas.getContext('2d', { willReadFrequently: true });
+  } else if (_readabilityCanvas.width !== cw || _readabilityCanvas.height !== ch) {
+    _readabilityCanvas.width = cw;
+    _readabilityCanvas.height = ch;
+  } else {
+    _readabilityCtx.clearRect(0, 0, cw, ch);
+  }
+  const ctx = _readabilityCtx;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'medium';
   const sx0 = Math.max(0, Math.round(box[0] * srcCanvas.width));
@@ -775,8 +829,12 @@ function measureStripReadability(srcCanvas, box) {
 
   const d = ctx.getImageData(0, 0, cw, ch).data;
   const n = cw * ch;
-  const gray = new Float32Array(n);
-  const hist = new Uint32Array(256);
+  if (!_readabilityGray || _readabilityGray.length < n) {
+    _readabilityGray = new Float32Array(n);
+  }
+  const gray = _readabilityGray;
+  const hist = _readabilityHist;
+  hist.fill(0);
   for (let i = 0, p = 0; i < n; i++, p += 4) {
     const l = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
     gray[i] = l;
@@ -980,7 +1038,13 @@ export async function runCardOcr(cropCanvas, opts = {}) {
     if (canReadName) {
       for (let invIdx = 0; invIdx < 2; invIdx++) {
         const strip = makeEnhancedStripCanvas(ocrSrc, NAME_STRIP_BOX, nameScale, invIdx === 1);
-        const res = await worker.recognize(strip);
+        let res;
+        try {
+          res = await worker.recognize(strip);
+        } finally {
+          strip.width = 0;
+          strip.height = 0;
+        }
         const txt = extractConfidentOcrText(res, {
           minWordConf: MIN_WORD_CONFIDENCE,
           minOverallConf: MIN_OVERALL_CONFIDENCE,
@@ -1011,7 +1075,13 @@ export async function runCardOcr(cropCanvas, opts = {}) {
         const zone = SERIAL_ZONES[z];
         for (let invIdx = 0; invIdx < 2; invIdx++) {
           const strip = makeEnhancedStripCanvas(ocrSrc, zone, serialScale, invIdx === 1);
-          const res = await worker.recognize(strip);
+          let res;
+          try {
+            res = await worker.recognize(strip);
+          } finally {
+            strip.width = 0;
+            strip.height = 0;
+          }
           const txt = extractConfidentOcrText(res, {
             minWordConf: MIN_WORD_CONFIDENCE,
             minOverallConf: MIN_OVERALL_CONFIDENCE,
@@ -1050,5 +1120,7 @@ export async function runCardOcr(cropCanvas, opts = {}) {
   } catch (err) {
     console.warn('[ocr-parser] OCR pass failed:', err);
     return empty;
+  } finally {
+    scheduleOcrIdleTerminate();
   }
 }

@@ -1564,8 +1564,9 @@ select.is-single-finish {
   color: var(--ink);
   border: 1px solid var(--line-strong);
 }
-.toast.success { border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7; }
-.toast.error { border-color: rgba(248, 113, 113, 0.5); color: #fca5a5; }
+.toast.success { background: #0d1f19; border-color: rgba(16, 185, 129, 0.55); color: #6ee7b7; }
+.toast.warning { background: #221a0b; border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
+.toast.error { background: #241013; border-color: rgba(248, 113, 113, 0.55); color: #fca5a5; }
 
 /* Small-phone polish (< 640px) */
 @media (max-width: 639px) {
@@ -1634,4 +1635,49 @@ select.is-single-finish {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ── V13 Thermal-Cool & UX Polish ───────────────────────────────────────── */
+[hidden],
+[hidden] * {
+  animation: none !important;
+}
+
+#viewfinderStage {
+  cursor: pointer;
+}
+
+#torchBtn.is-suggested {
+  border-color: rgba(245, 158, 11, 0.78) !important;
+  color: #fde68a !important;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25) !important;
+}
+
+.toast.has-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.toast-msg {
+  min-width: 0;
+}
+
+.toast-undo-btn {
+  flex-shrink: 0;
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  min-height: 28px;
+}
+
+.toast-undo-btn:hover {
+  background: rgba(16, 185, 129, 0.28);
+  color: #ecfdf5;
 }

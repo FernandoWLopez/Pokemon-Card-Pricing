@@ -134,6 +134,7 @@ const state = {
   benchmarksLoaded: false,
   searchModalTargetQid: null, // null = add to portfolio/queue directly, string = override queue item
   camera: null,
+  resumeCameraAfterModal: false,
   processingCount: 0,
   eurToUsd: 1.08,
 };
@@ -569,19 +570,43 @@ function esc(val) {
     .replace(/'/g, '&#39;');
 }
 
-function showToast(message, variant = 'info', durationMs = 3000) {
+function showToast(message, variant = 'info', durationMs = 3000, action = null) {
   const container = document.getElementById('toastContainer');
   if (!container) return;
   const el = document.createElement('div');
-  el.className = `toast ${variant}`;
+  const hasAction = Boolean(action && action.label && typeof action.onClick === 'function');
+  el.className = `toast ${variant}${hasAction ? ' has-action' : ''}`;
   if (variant === 'error') {
     el.setAttribute('role', 'alert');
   }
-  el.textContent = message;
-  container.appendChild(el);
-  window.setTimeout(() => {
+  const timerId = window.setTimeout(() => {
     el.remove();
   }, durationMs);
+  if (hasAction) {
+    const span = document.createElement('span');
+    span.className = 'toast-msg';
+    span.textContent = message;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-undo-btn';
+    btn.setAttribute('data-toast-action', '');
+    btn.textContent = action.label;
+    let fired = false;
+    btn.addEventListener('click', () => {
+      if (fired) return;
+      fired = true;
+      window.clearTimeout(timerId);
+      el.remove();
+      Promise.resolve(action.onClick()).catch((err) => {
+        console.warn('[toast] Action failed:', err);
+      });
+    });
+    el.appendChild(span);
+    el.appendChild(btn);
+  } else {
+    el.textContent = message;
+  }
+  container.appendChild(el);
 }
 
 let _previewCanvas = null;
@@ -865,9 +890,25 @@ function updateEngineUI(info) {
 }
 
 let _card3dModPromise = null;
+function pauseCameraForModal() {
+  if (state.camera?.active) {
+    state.resumeCameraAfterModal = true;
+    state.camera.stop();
+    syncCameraButtonState();
+  }
+}
+
+function resumeCameraAfterModal() {
+  if (!state.resumeCameraAfterModal) return;
+  state.resumeCameraAfterModal = false;
+  if (state.activeTab === 'scan' && state.camera && !state.camera.active) {
+    state.camera.start().catch(() => {});
+  }
+}
+
 function loadCard3DViewerMod() {
   if (!_card3dModPromise) {
-    _card3dModPromise = import('./card-3d-viewer.js?v=17').catch((err) => {
+    _card3dModPromise = import('./card-3d-viewer.js?v=18').catch((err) => {
       _card3dModPromise = null;
       throw err;
     });
@@ -1117,9 +1158,12 @@ function initCameraAndInputs() {
         },
       ]);
     },
-    onStateChange: ({ active, quality, message, metrics, zoom }) => {
+    onStateChange: ({ active, quality, message, metrics, zoom, lowLight }) => {
       syncCameraButtonState();
       syncCameraZoomUI(active, zoom);
+      if (torchBtnEl) {
+        torchBtnEl.classList.toggle('is-suggested', Boolean(active && lowLight && !state.camera?.torchOn));
+      }
       if (confirmBannerEl) {
         confirmBannerEl.hidden = !(active && quality === 'captured');
       }
@@ -1148,6 +1192,7 @@ function initCameraAndInputs() {
   zoomSliderEl?.addEventListener('change', applyZoomFromSlider);
 
   state.camera.setAutoCapture(Boolean(state.settings.autoCapture));
+  state.camera.setEcoMode(state.settings.ecoMode !== false);
 
   // While the camera is opening, the bubble shows a short wait state instead of flicking back to idle
   const rigEl = document.getElementById('bubbleRig');
@@ -1163,6 +1208,17 @@ function initCameraAndInputs() {
   const startCameraAction = () => whileOpening(() => state.camera.start());
 
   document.getElementById('startCameraHeroBtn')?.addEventListener('click', startCameraAction);
+  document.getElementById('viewfinderStage')?.addEventListener('click', (e) => {
+    if (e.target.closest('button, input, label, a')) return;
+    if (!state.camera) return;
+    if (!state.camera.active) {
+      startCameraAction();
+    } else if (!state.camera.autoCapture) {
+      state.camera.captureFrame('camera-manual');
+    } else {
+      state.camera.markActivity();
+    }
+  });
   document.getElementById('toggleCameraBtn')?.addEventListener('click', async () => {
     if (state.camera.active) {
       state.camera.stop();
@@ -1440,7 +1496,11 @@ async function processInputImages(imageItems) {
           }
 
           const cropQuality = item.qualityMetrics || analyzeCanvasQuality(crop.cropCanvas) || null;
-          const previewDataUrl = crop.previewDataUrl || makeCompactPreviewUrl(crop.cropCanvas, 320, 0.78);
+          let previewDataUrl = crop.previewDataUrl || makeCompactPreviewUrl(crop.cropCanvas, 320, 0.78);
+          if (previewDataUrl && previewDataUrl.length > 90000 && crop.cropCanvas) {
+            const compact = makeCompactPreviewUrl(crop.cropCanvas, 560, 0.80);
+            if (compact) previewDataUrl = compact;
+          }
           const modelReadyNow = isVisionModelReady();
 
           if (!modelReadyNow) {
@@ -1550,6 +1610,24 @@ async function processInputImages(imageItems) {
           state.scanQueue.unshift(qItem);
           scheduleQueueRender();
           syncHeaderAndBadges();
+
+          if (
+            candidates[0] &&
+            typeof item.source === 'string' &&
+            item.source.startsWith('camera') &&
+            typeof window !== 'undefined' &&
+            window.innerWidth < 960
+          ) {
+            const qSec = document.getElementById('scanQueueSection');
+            if (qSec) {
+              requestAnimationFrame(() => {
+                const rect = qSec.getBoundingClientRect();
+                if (rect.top > window.innerHeight * 0.72) {
+                  qSec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+              });
+            }
+          }
 
           if (candidates[0]) {
             loadPricingForQueueItem(qItem.qid);
@@ -2825,7 +2903,7 @@ async function commitQueueItemToPortfolio(qid, { skipReload = false, silent = fa
   try {
     const availFinishes = getCardFinishes(q);
     const chosenFinish = availFinishes.includes(q.finish) ? q.finish : availFinishes[0];
-    await addOrMergePortfolioItem({
+    const savedRecord = await addOrMergePortfolioItem({
       cardId: card.id,
       name: card.name,
       localId: card.localId,
@@ -2856,7 +2934,25 @@ async function commitQueueItemToPortfolio(qid, { skipReload = false, silent = fa
       await reloadPortfolioAndSnapshot();
     }
     if (!silent) {
-      showToast(`Added ${q.qty}× ${card.name} (${q.condition})`, 'success');
+      const savedUid = savedRecord?.uid || null;
+      const prevQty = savedRecord?.qty ? Number(savedRecord.qty) : 0;
+      const addedQty = q.qty;
+      showToast(
+        `Added ${addedQty}× ${card.name} (${q.condition})`,
+        'success',
+        4500,
+        savedUid && prevQty <= addedQty
+          ? {
+              label: 'Undo',
+              onClick: async () => {
+                await deletePortfolioItem(savedUid);
+                portfolioRowCache.delete(savedUid);
+                await reloadPortfolioAndSnapshot();
+                showToast(`Undid ${card.name}`);
+              },
+            }
+          : null
+      );
     }
     return true;
   } catch (err) {
@@ -3661,8 +3757,10 @@ function renderSettingsTab(force = false) {
   );
   const useOcrCheck = document.getElementById('settingsUseOcrCheck');
   if (useOcrCheck) useOcrCheck.checked = Boolean(state.settings.useOcr);
+  const ecoCheck = document.getElementById('settingsEcoModeCheck');
+  if (ecoCheck) ecoCheck.checked = state.settings.ecoMode !== false;
 
-  const settingsSig = `${_valuationRev}|${state.settings.useOcr}`;
+  const settingsSig = `${_valuationRev}|${state.settings.useOcr}|${state.settings.ecoMode !== false}`;
   if (!force && _settingsRenderedSig === settingsSig) {
     const keyInput = document.getElementById('justTcgKeyInput');
     if (keyInput && document.activeElement !== keyInput) keyInput.value = getJustTcgApiKey();
@@ -3780,6 +3878,7 @@ function openSearchModal(targetQid = null) {
 
   if (!modal) return;
   if (modal.hidden) {
+    pauseCameraForModal();
     lastSearchTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     _prevBodyOverflow = document.body.style.overflow;
   }
@@ -3810,6 +3909,7 @@ function closeSearchModal() {
     if (!document.querySelector('.cl-modal-backdrop')) {
       document.body.style.overflow = _prevBodyOverflow;
     }
+    resumeCameraAfterModal();
     const trigger = lastSearchTrigger;
     lastSearchTrigger = null;
     if (trigger && trigger.isConnected && typeof trigger.focus === 'function') {
@@ -4111,6 +4211,7 @@ function wireGlobalEvents() {
         if (!card) return;
         const d = buildMatchedCardViewData(qItem);
         const mod = await loadCard3DViewerMod();
+        pauseCameraForModal();
         mod.openCard3DViewer({
           mode: action === 'inspect-photo' ? 'photo' : '3d',
           cardName: card.name,
@@ -4123,6 +4224,7 @@ function wireGlobalEvents() {
           cardLowUrl: cardImageUrl(card.imageBase, 'low'),
           cardHighUrl: cardImageUrl(card.imageBase, 'high'),
           userPhotoUrl: qItem.previewDataUrl || '',
+          onClose: resumeCameraAfterModal,
         });
       } else if (action === 'override') {
         openSearchModal(qid);
@@ -4422,6 +4524,7 @@ function wireGlobalEvents() {
       if (action === 'inspect-3d') {
         const val = valuateItem(item, state.settings);
         const mod = await loadCard3DViewerMod();
+        pauseCameraForModal();
         mod.openCard3DViewer({
           mode: '3d',
           cardName: item.name,
@@ -4434,6 +4537,7 @@ function wireGlobalEvents() {
           cardLowUrl: cardImageUrl(item.imageBase, 'low'),
           cardHighUrl: cardImageUrl(item.imageBase, 'high'),
           userPhotoUrl: '',
+          onClose: resumeCameraAfterModal,
         });
       } else if (action === 'qty-inc') {
         await savePortfolioItem({ ...item, qty: curQty + 1 });
@@ -4507,10 +4611,18 @@ function wireGlobalEvents() {
           showToast(`Could not refresh ${item.name}`, 'error');
         }
       } else if (action === 'delete') {
+        const removedCopy = { ...item };
         await deletePortfolioItem(uid);
         portfolioRowCache.delete(uid);
         await reloadPortfolioAndSnapshot();
-        showToast(`Removed ${item.name}`);
+        showToast(`Removed ${removedCopy.name}`, 'info', 5000, {
+          label: 'Undo',
+          onClick: async () => {
+            await savePortfolioItem(removedCopy);
+            await reloadPortfolioAndSnapshot();
+            showToast(`Restored ${removedCopy.name}`, 'success');
+          },
+        });
       }
     } catch (err) {
       console.warn('[portfolio] Item action failed:', err);
@@ -4554,6 +4666,18 @@ function wireGlobalEvents() {
     } catch (err) {
       console.warn('[settings] Failed to save OCR preference:', err);
       showToast('Could not save OCR setting', 'error');
+    }
+  });
+
+  document.getElementById('settingsEcoModeCheck')?.addEventListener('change', async (e) => {
+    try {
+      state.settings.ecoMode = e.target.checked;
+      state.camera?.setEcoMode(e.target.checked);
+      await saveSettings(state.settings);
+      showToast(e.target.checked ? 'Cool & Battery Saver ON' : 'Cool & Battery Saver OFF');
+    } catch (err) {
+      console.warn('[settings] Failed to save eco mode:', err);
+      showToast('Could not save battery saver setting', 'error');
     }
   });
 
@@ -4805,6 +4929,9 @@ function wireGlobalEvents() {
         }
       }
       await resetAllData();
+      if (typeof caches !== 'undefined' && typeof caches.delete === 'function') {
+        await caches.delete('pokevault-img-v1').catch(() => {});
+      }
       setJustTcgApiKey('');
       setGeminiApiKey('');
       state.settings = structuredClone(DEFAULT_SETTINGS);

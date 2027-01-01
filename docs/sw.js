@@ -5,8 +5,11 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v21';
+const CACHE_NAME = 'pokevault-static-v22';
 const MODEL_CACHE_NAME = 'pokevault-models-v1';
+const IMG_CACHE_NAME = 'pokevault-img-v1';
+const MAX_IMG_CACHE_ENTRIES = 240;
+const TCGDEX_IMG_ORIGIN = 'https://assets.tcgdex.net';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -16,14 +19,14 @@ const CORE_ASSETS = [
   './assets/icon-192.png?v=2',
   './assets/icon-512.png?v=2',
   './assets/card-edges.bin.gz',
-  './css/styles.css?v=17',
-  './css/condition-lab.css?v=17',
-  './css/bubble.css?v=17',
-  './css/card-3d-viewer.css?v=17',
-  './css/intro.css?v=17',
+  './css/styles.css?v=18',
+  './css/condition-lab.css?v=18',
+  './css/bubble.css?v=18',
+  './css/card-3d-viewer.css?v=18',
+  './css/intro.css?v=18',
   './js/intro.js?v=6',
-  './js/bubble-ui.js?v=17',
-  './js/app.js?v=17',
+  './js/bubble-ui.js?v=18',
+  './js/app.js?v=18',
   './js/card-3d-viewer.js',
   './js/camera.js',
   './js/pricing.js',
@@ -43,6 +46,17 @@ const CORE_ASSETS = [
   './js/dinov3-loader.js',
   './js/scanner-engine.js',
 ];
+
+async function pruneImageCache(cache) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= MAX_IMG_CACHE_ENTRIES) return;
+    const dropCount = keys.length - MAX_IMG_CACHE_ENTRIES;
+    await Promise.all(keys.slice(0, dropCount).map((k) => cache.delete(k).catch(() => {})));
+  } catch {
+    // ignore quota or iteration errors
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -68,7 +82,8 @@ self.addEventListener('activate', (event) => {
               (k) =>
                 k !== CACHE_NAME &&
                 k !== MODEL_CACHE_NAME &&
-                k !== 'pokevault-models-v1'
+                k !== 'pokevault-models-v1' &&
+                k !== IMG_CACHE_NAME
             )
             .map((k) => caches.delete(k))
         )
@@ -82,7 +97,35 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept cross-origin requests (external APIs, card artwork CDN, ONNX CDN)
+
+  // Bounded CORS-safe card artwork cache (saves cellular data & speeds binder/3D/verifier loads)
+  if (url.origin === TCGDEX_IMG_ORIGIN) {
+    event.respondWith(
+      caches
+        .open(IMG_CACHE_NAME)
+        .then(async (cache) => {
+          const cached = await cache.match(url.href);
+          if (cached) return cached;
+          let resp;
+          try {
+            resp = await fetch(new Request(url.href, { mode: 'cors', credentials: 'omit' }));
+          } catch (_) {
+            resp = await fetch(req);
+          }
+          if (resp && resp.ok && resp.type === 'cors') {
+            cache
+              .put(url.href, resp.clone())
+              .then(() => pruneImageCache(cache))
+              .catch(() => {});
+          }
+          return resp;
+        })
+        .catch(() => fetch(req))
+    );
+    return;
+  }
+
+  // Never intercept other cross-origin requests (external APIs, ONNX/HF CDNs)
   if (url.origin !== self.location.origin) {
     return;
   }
@@ -90,6 +133,27 @@ self.addEventListener('fetch', (event) => {
   const pathname = url.pathname;
   // Video needs byte-range responses (Safari), so leave the intro to the browser's own cache
   if (pathname.endsWith('.mp4')) return;
+
+  const isBinaryData =
+    pathname.includes('/data/') &&
+    (pathname.endsWith('.bin.gz') || pathname.endsWith('.onnx.gz'));
+  if (isBinaryData) {
+    event.respondWith(
+      caches
+        .open(CACHE_NAME)
+        .then(async (cache) => {
+          const cached = await cache.match(url.origin + url.pathname);
+          if (cached) return cached;
+          const resp = await fetch(req);
+          if (resp && resp.ok && resp.type === 'basic') {
+            cache.put(url.origin + url.pathname, resp.clone()).catch(() => {});
+          }
+          return resp;
+        })
+        .catch(() => fetch(req))
+    );
+    return;
+  }
 
   const isData = pathname.includes('/data/');
   const isCode = pathname.endsWith('.js') || pathname.endsWith('.css');

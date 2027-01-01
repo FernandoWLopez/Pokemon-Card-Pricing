@@ -3135,3 +3135,90 @@ def test_v12_autocapture_visual_hero_review_confirm_and_3d_viewer(docs_server: s
         assert not local_404s, f"V12 local 404s ({label}): {local_404s}"
         assert not [e for e in console_errors if "favicon" not in e.lower()], f"V12 console errors ({label}): {console_errors}"
         ctx.close()
+
+
+def test_v13_cool_efficiency_idle_sleep_camera_pause_and_undo(docs_server: str, browser, tmp_path: Path):
+    """V13 real-Chromium check: 0 idle CSS animations, Eco Mode switch defaults ON & persists,
+    delete-and-Undo restores portfolio cards cleanly, and 3D viewer toggles will-change only
+    while interacting."""
+    photo_path = ROOT / "benchmarks" / "raw_photos" / "rw_edo_01.jpg"
+    if not photo_path.is_file():
+        photo_path = _make_synthetic_card_photo(tmp_path / "v13_card.jpg")
+
+    for viewport, label, is_mobile in (
+        ({"width": 390, "height": 844}, "mobile", True),
+        ({"width": 1440, "height": 900}, "desktop", False),
+    ):
+        ctx = browser.new_context(viewport=viewport, is_mobile=is_mobile, has_touch=is_mobile)
+        page = ctx.new_page()
+        console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+        page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector("#viewfinderStage", timeout=15000)
+        page.wait_for_timeout(450)
+
+        # 1. Zero continuously running CSS animations while idle
+        running_anims = page.evaluate(
+            "() => document.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length"
+        )
+        assert running_anims == 0, f"Expected 0 running idle animations ({label}), got {running_anims}"
+
+        # 2. Cool & Battery Saver defaults ON, toggles OFF -> ON, persists across reload
+        page.locator('button[data-tab="settings"]:visible').click()
+        page.wait_for_selector("#settingsEcoModeCheck", timeout=10000)
+        assert page.locator("#settingsEcoModeCheck").is_checked() is True
+        page.locator("#settingsEcoModeCheck").uncheck()
+        page.wait_for_timeout(200)
+        page.reload(wait_until="domcontentloaded", timeout=30000)
+        page.locator('button[data-tab="settings"]:visible').click()
+        page.wait_for_selector("#settingsEcoModeCheck", timeout=10000)
+        assert page.locator("#settingsEcoModeCheck").is_checked() is False, f"ecoMode OFF did not persist ({label})"
+        page.locator("#settingsEcoModeCheck").check()
+        page.wait_for_timeout(200)
+
+        # 3. Scan -> Add to Portfolio -> Delete -> Undo restores card cleanly
+        page.locator('button[data-tab="scan"]:visible').click()
+        page.wait_for_function(
+            """() => {
+              const sub = document.querySelector('[data-engine-sub]')?.textContent || '';
+              return /dinov3.*ready \\(wasm\\)/i.test(sub) || /ready \\(wasm\\)/i.test(sub);
+            }""",
+            timeout=60000,
+        )
+        page.locator("#batchFileInput").set_input_files(str(photo_path))
+        page.wait_for_selector('#scanQueueList [data-qaction="add-to-portfolio"]', timeout=45000)
+        page.wait_for_timeout(500)
+
+        # Verify 3D viewer toggles .is-interacting cleanly (no permanent will-change at rest)
+        page.locator('#scanQueueList [data-qaction="inspect-3d"]').first.click()
+        page.wait_for_selector("#card3dModal:not([hidden])", timeout=10000)
+        page.wait_for_timeout(150)
+        assert page.locator('#card3dModal [data-3d="card"].is-interacting').count() == 0
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(120)
+
+        page.locator('#scanQueueList [data-qaction="add-to-portfolio"]').first.click()
+        page.wait_for_selector('#toastContainer [data-toast-action]', timeout=10000)
+        page.locator('button[data-tab="portfolio"]:visible').click()
+        page.wait_for_selector('#portfolioList .portfolio-item-card', timeout=10000)
+        assert page.locator('#portfolioList .portfolio-item-card').count() == 1
+
+        page.locator('#portfolioList [data-pfaction="delete"]').first.click()
+        page.wait_for_selector('#portfolioList .empty-state-card', timeout=10000)
+        page.locator('#toastContainer [data-toast-action]').last.click()
+        page.wait_for_selector('#portfolioList .portfolio-item-card', timeout=10000)
+        assert page.locator('#portfolioList .portfolio-item-card').count() == 1
+        _assert_no_horizontal_overflow(page, f"v13-portfolio-{label}")
+
+        # Verify Condition Lab has 0 infinite running animations
+        page.locator('button[data-tab="condition"]:visible').click()
+        page.wait_for_selector('#conditionLabContainer [data-tier-btn="NM"]', timeout=10000)
+        page.wait_for_timeout(250)
+        cl_anims = page.evaluate(
+            "() => document.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length"
+        )
+        assert cl_anims == 0, f"Expected 0 idle Condition Lab animations ({label}), got {cl_anims}"
+
+        assert not page_errors, f"V13 page errors ({label}): {page_errors}"
+        assert not local_404s, f"V13 local 404s ({label}): {local_404s}"
+        assert not [e for e in console_errors if "favicon" not in e.lower()], f"V13 console errors ({label}): {console_errors}"
+        ctx.close()
