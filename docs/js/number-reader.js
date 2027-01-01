@@ -348,6 +348,26 @@ export async function initNumberReader(options = {}) {
   return _initPromise;
 }
 
+/**
+ * Release the active CRNN ONNX session and pooled strip tensors to reclaim mobile RAM.
+ * Safe to call repeatedly; `initNumberReader()` reloads cleanly from IndexedDB on demand.
+ */
+export async function disposeNumberReaderSession() {
+  const sess = _session;
+  _session = null;
+  _initPromise = null;
+  _modelUrlLoaded = null;
+  _stripTensorPool.length = 0;
+  await _inferQueue.catch(() => {});
+  if (sess && typeof sess.release === 'function') {
+    try {
+      await sess.release();
+    } catch {
+      // ignore already-released session errors
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Candidate number spellings & constrained CTC forward log-likelihood
 // ---------------------------------------------------------------------------

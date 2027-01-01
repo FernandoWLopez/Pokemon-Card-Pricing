@@ -136,6 +136,7 @@ export class GreenRingCamera {
     this.zoomCaps = defaultZoomCapabilities();
     this.autoCapture = false;
     this.ecoMode = true;
+    this.soundEnabled = true;
     this.autoPausedReason = null;
     this.active = false;
     this.qualityState = 'idle'; // 'idle' | 'searching' | 'aligning' | 'locked' | 'glare' | 'blurry' | 'capturing' | 'captured' | 'swap'
@@ -189,6 +190,17 @@ export class GreenRingCamera {
     this.ecoMode = Boolean(enabled);
     this._idleSearchStreak = 0;
     this.markActivity();
+  }
+
+  setSoundEnabled(enabled) {
+    this.soundEnabled = Boolean(enabled);
+    if (!this.soundEnabled && this._audioCtx && typeof this._audioCtx.suspend === 'function') {
+      try {
+        Promise.resolve(this._audioCtx.suspend()).catch(() => {});
+      } catch {
+        // ignore
+      }
+    }
   }
 
   markActivity() {
@@ -1267,6 +1279,7 @@ export class GreenRingCamera {
   }
 
   _playCaptureChime() {
+    if (!this.soundEnabled) return;
     try {
       const AudioCtx =
         (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) ||

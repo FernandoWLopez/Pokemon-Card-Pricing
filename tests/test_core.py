@@ -603,7 +603,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v22';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v23';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
@@ -1319,7 +1319,7 @@ def test_v7_dinov3_heavyweight_migration_contracts():
 
     # 3. docs/sw.js pokevault-static-v19, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v22';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v23';" in sw_src
     assert "'./js/dinov3-loader.js'" in sw_src
     assert "'./js/foil-detector.js'" in sw_src
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
@@ -1757,8 +1757,8 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
     sw = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert 'href="css/card-3d-viewer.css?v=18"' in html
-    assert "'./css/card-3d-viewer.css?v=18'" in sw
+    assert 'href="css/card-3d-viewer.css?v=19"' in html
+    assert "'./css/card-3d-viewer.css?v=19'" in sw
     assert "'./js/card-3d-viewer.js'" in sw
     assert 'id="autoCaptureLabel"' in html and 'id="autoCaptureText"' in html
 
@@ -1771,7 +1771,7 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
         "inspect-photo",
         "Is this the right card?",
         "Ungraded Market",
-        "card-3d-viewer.js?v=18",
+        "card-3d-viewer.js?v=19",
     ):
         assert sym in app_src, f"Missing {sym!r} in docs/js/app.js"
 
@@ -1810,7 +1810,7 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
 
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
     for sym in (
-        "const CACHE_NAME = 'pokevault-static-v22';",
+        "const CACHE_NAME = 'pokevault-static-v23';",
         "const IMG_CACHE_NAME = 'pokevault-img-v1';",
         "MAX_IMG_CACHE_ENTRIES = 240",
         "https://assets.tcgdex.net",
@@ -1838,8 +1838,8 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
     assert "ecoMode: true" in pf_js
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
-    assert 'id="settingsEcoModeCheck"' in html and "pv_sw_heal_v22" in html
-    assert "app.js?v=18" in html and "bubble.css?v=18" in html
+    assert 'id="settingsEcoModeCheck"' in html and "pv_sw_heal_v23" in html
+    assert "app.js?v=19" in html and "bubble.css?v=19" in html
 
     app_src = (JS / "app.js").read_text(encoding="utf-8")
     for sym in (
@@ -1849,5 +1849,50 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
         "settingsEcoModeCheck",
         "caches.delete('pokevault-img-v1')",
         "is-suggested",
+    ):
+        assert sym in app_src, f"Missing {sym!r} in docs/js/app.js"
+
+
+def test_v14_live_scan_hud_memory_relief_sound_and_asset_cleanup():
+    """V14 contracts: dead legacy assets removed (~232 KiB reclaimed), CRNN/verifier/fallback
+    memory relief hooks, Capture Sound toggle, Live Stack-Scan HUD, smart low-radio batch
+    refresh, and bootstrap camera preference sync."""
+    for dead in (
+        DOCS / "assets" / "scene-wide.webp",
+        DOCS / "assets" / "scene-tall.webp",
+        DOCS / "assets" / "fonts" / "fredoka.woff2",
+    ):
+        assert not dead.exists(), f"Unused legacy asset should be removed: {dead}"
+
+    nr_src = (JS / "number-reader.js").read_text(encoding="utf-8")
+    assert "export async function disposeNumberReaderSession(" in nr_src
+
+    ver_src = (JS / "card-verifier.js").read_text(encoding="utf-8")
+    assert "merged.cacheMaxEntries = 120;" in ver_src
+
+    pr_src = (JS / "pricing.js").read_text(encoding="utf-8")
+    assert "export function releaseFallbackIndex(" in pr_src and "onProgress" in pr_src
+
+    se_src = (JS / "scanner-engine.js").read_text(encoding="utf-8")
+    assert "export async function releaseTransientMemory(" in se_src
+
+    cam_src = (JS / "camera.js").read_text(encoding="utf-8")
+    assert "setSoundEnabled(" in cam_src and "if (!this.soundEnabled) return;" in cam_src
+
+    pf_src = (JS / "portfolio.js").read_text(encoding="utf-8")
+    st_src = (JS / "storage.js").read_text(encoding="utf-8")
+    assert "soundEffects: true" in pf_src and "saved.soundEffects" in st_src
+
+    html = (DOCS / "index.html").read_text(encoding="utf-8")
+    assert 'id="liveScanHud"' in html and 'id="settingsSoundCheck"' in html
+
+    app_src = (JS / "app.js").read_text(encoding="utf-8")
+    for sym in (
+        "renderLiveScanHud(",
+        "releaseFallbackIndex(",
+        "releaseTransientMemory",
+        "settingsSoundCheck",
+        "state.camera?.setEcoMode(state.settings.ecoMode !== false);",
+        "state.camera?.setSoundEnabled(state.settings.soundEffects !== false);",
     ):
         assert sym in app_src, f"Missing {sym!r} in docs/js/app.js"

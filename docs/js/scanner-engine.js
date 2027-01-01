@@ -38,13 +38,15 @@ import {
   runCardOcr,
   scoreOcrName,
   scoreOcrSerial,
+  terminateOcrWorker,
 } from './ocr-parser.js?v=13';
 import {
   initNumberReader,
   isNumberReaderReady,
   readCardNumberAndFit,
+  disposeNumberReaderSession,
 } from './number-reader.js?v=13';
-import { verifyCandidates } from './card-verifier.js?v=13';
+import { verifyCandidates, clearVerifierCache } from './card-verifier.js?v=13';
 import { detectCardMarks } from './card-marks.js?v=13';
 import { classifyFoil, scoreFinishCompatibility } from './foil-detector.js?v=13';
 import {
@@ -2816,6 +2818,23 @@ async function revalidateIndexManifestInBackground(activeCacheKey, wantAdapter) 
         });
       }
     }
+  }
+}
+
+/**
+ * Release transient search/verifier/OCR (and optionally CRNN) RAM when backgrounded on mobile.
+ * Never touches `state.embeddings`, `state.meta`, or the active DINOv3 session.
+ */
+export async function releaseTransientMemory({ includeNumberReader = false } = {}) {
+  state.searchIndex = null;
+  try {
+    clearVerifierCache();
+  } catch {
+    // ignore
+  }
+  await terminateOcrWorker().catch(() => {});
+  if (includeNumberReader) {
+    await disposeNumberReaderSession().catch(() => {});
   }
 }
 
