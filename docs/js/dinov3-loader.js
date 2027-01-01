@@ -1137,13 +1137,19 @@ export async function embedCardCrop(canvasOrImageData, options = {}) {
   // "Session already started" if two callers overlap, and only return pooled
   // tensorData to _tensorPool after session.run() finishes consuming it.
   const runOp = async () => {
+    let inputTensor = null;
     try {
-      const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, inputSize, inputSize]);
+      inputTensor = new ort.Tensor('float32', tensorData, [1, 3, inputSize, inputSize]);
       const tInf0 = performance.now();
       const outputs = await session.run({ [inputName]: inputTensor }, [outputName]);
       const tInf1 = performance.now();
       return { outputs, inferenceMs: tInf1 - tInf0 };
     } finally {
+      try {
+        inputTensor?.dispose?.();
+      } catch {
+        // ignore unsupported dispose
+      }
       if (ownsTensorBuf) {
         releaseTensorBuf(tensorData);
       }
@@ -1154,68 +1160,84 @@ export async function embedCardCrop(canvasOrImageData, options = {}) {
   _inferQueue = chained.then(() => {}, () => {});
   const { outputs, inferenceMs } = await chained;
 
-  const hidden = outputs[outputName] || outputs.last_hidden_state || Object.values(outputs)[0];
-  if (!hidden || !hidden.data) {
-    throw new Error('DINOv3 InferenceSession returned empty output');
-  }
-
-  const raw = hidden.data;
-  const seqLen = Math.floor(raw.length / dim);
-  if (seqLen <= patchTokenStart) {
-    throw new Error(`Unexpected DINOv3 output shape: length=${raw.length}, dim=${dim}, patchTokenStart=${patchTokenStart}`);
-  }
-
-  // 1. CLS token (token 0), L2-normalized
-  const cls = new Float32Array(dim);
-  let clsSq = 0.0;
-  for (let d = 0; d < dim; d++) {
-    const v = raw[d];
-    cls[d] = v;
-    clsSq += v * v;
-  }
-  const invCls = 1.0 / Math.max(Math.sqrt(clsSq), 1e-12);
-  for (let d = 0; d < dim; d++) {
-    cls[d] *= invCls;
-  }
-
-  // 2. Patch mean over tokens [patchTokenStart .. seqLen - 1] (5..200), L2-normalized
-  if (!_patchAccBuf || _patchAccBuf.length < dim) {
-    _patchAccBuf = new Float64Array(dim);
-  } else {
-    _patchAccBuf.fill(0, 0, dim);
-  }
-  const patchAcc = _patchAccBuf;
-  const numPatches = seqLen - patchTokenStart;
-  for (let t = patchTokenStart; t < seqLen; t++) {
-    const off = t * dim;
-    for (let d = 0; d < dim; d++) {
-      patchAcc[d] += raw[off + d];
+  let cls;
+  let patchMean;
+  let blurProto;
+  let seqLen;
+  try {
+    const hidden = outputs[outputName] || outputs.last_hidden_state || Object.values(outputs)[0];
+    if (!hidden || !hidden.data) {
+      throw new Error('DINOv3 InferenceSession returned empty output');
     }
-  }
-  const invPatches = 1.0 / numPatches;
-  let patchSq = 0.0;
-  for (let d = 0; d < dim; d++) {
-    const v = patchAcc[d] * invPatches;
-    patchAcc[d] = v;
-    patchSq += v * v;
-  }
-  const invPatch = 1.0 / Math.max(Math.sqrt(patchSq), 1e-12);
-  const patchMean = new Float32Array(dim);
-  for (let d = 0; d < dim; d++) {
-    patchMean[d] = patchAcc[d] * invPatch;
-  }
 
-  // 3. Blur prototype: L2Norm(cls + patchMeanAlpha * patchMean)
-  const blurProto = new Float32Array(dim);
-  let blurSq = 0.0;
-  for (let d = 0; d < dim; d++) {
-    const v = cls[d] + patchMeanAlpha * patchMean[d];
-    blurProto[d] = v;
-    blurSq += v * v;
-  }
-  const invBlur = 1.0 / Math.max(Math.sqrt(blurSq), 1e-12);
-  for (let d = 0; d < dim; d++) {
-    blurProto[d] *= invBlur;
+    const raw = hidden.data;
+    seqLen = Math.floor(raw.length / dim);
+    if (seqLen <= patchTokenStart) {
+      throw new Error(`Unexpected DINOv3 output shape: length=${raw.length}, dim=${dim}, patchTokenStart=${patchTokenStart}`);
+    }
+
+    // 1. CLS token (token 0), L2-normalized
+    cls = new Float32Array(dim);
+    let clsSq = 0.0;
+    for (let d = 0; d < dim; d++) {
+      const v = raw[d];
+      cls[d] = v;
+      clsSq += v * v;
+    }
+    const invCls = 1.0 / Math.max(Math.sqrt(clsSq), 1e-12);
+    for (let d = 0; d < dim; d++) {
+      cls[d] *= invCls;
+    }
+
+    // 2. Patch mean over tokens [patchTokenStart .. seqLen - 1] (5..200), L2-normalized
+    if (!_patchAccBuf || _patchAccBuf.length < dim) {
+      _patchAccBuf = new Float64Array(dim);
+    } else {
+      _patchAccBuf.fill(0, 0, dim);
+    }
+    const patchAcc = _patchAccBuf;
+    const numPatches = seqLen - patchTokenStart;
+    for (let t = patchTokenStart; t < seqLen; t++) {
+      const off = t * dim;
+      for (let d = 0; d < dim; d++) {
+        patchAcc[d] += raw[off + d];
+      }
+    }
+    const invPatches = 1.0 / numPatches;
+    let patchSq = 0.0;
+    for (let d = 0; d < dim; d++) {
+      const v = patchAcc[d] * invPatches;
+      patchAcc[d] = v;
+      patchSq += v * v;
+    }
+    const invPatch = 1.0 / Math.max(Math.sqrt(patchSq), 1e-12);
+    patchMean = new Float32Array(dim);
+    for (let d = 0; d < dim; d++) {
+      patchMean[d] = patchAcc[d] * invPatch;
+    }
+
+    // 3. Blur prototype: L2Norm(cls + patchMeanAlpha * patchMean)
+    blurProto = new Float32Array(dim);
+    let blurSq = 0.0;
+    for (let d = 0; d < dim; d++) {
+      const v = cls[d] + patchMeanAlpha * patchMean[d];
+      blurProto[d] = v;
+      blurSq += v * v;
+    }
+    const invBlur = 1.0 / Math.max(Math.sqrt(blurSq), 1e-12);
+    for (let d = 0; d < dim; d++) {
+      blurProto[d] *= invBlur;
+    }
+  } finally {
+    if (outputs && typeof outputs === 'object') {
+      for (const key of Object.keys(outputs)) {
+        try {
+          outputs[key]?.dispose?.();
+        } catch {
+          // ignore unsupported dispose
+        }
+      }
+    }
   }
 
   const tEnd = performance.now();

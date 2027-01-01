@@ -212,13 +212,30 @@ _FINISH_ALIASES = {
 }
 
 
-def compute_suggested_finish(marks: dict[str, Any] | None, finish_mask: int = 0) -> str:
-    """Compute smart default finish from vintage marks + 1-byte card finish bitmask."""
+def compute_suggested_finish(
+    marks: dict[str, Any] | None,
+    finish_mask: int = 0,
+    foil_res: dict[str, Any] | None = None,
+) -> str:
+    """Compute smart default finish from vintage marks + foil detection + 1-byte card finish bitmask."""
     mask = int(finish_mask or 0)
     if marks and marks.get("firstEdition"):
         return "1stEditionHolofoil" if (mask & FINISH_HOLOFOIL) else "1stEditionNormal"
     if marks and marks.get("ecardReading") == "bars" and (mask & FINISH_REVERSE_HOLOFOIL):
         return "reverseHolofoil"
+    if foil_res and isinstance(foil_res, dict):
+        pred = str(foil_res.get("predictedFinish") or "uncertain").strip().lower()
+        conf = float(foil_res.get("confidence") or 0.0)
+        if pred != "uncertain" and conf >= 0.45:
+            if pred in ("reverse-holofoil", "reverseholofoil") and (mask & FINISH_REVERSE_HOLOFOIL):
+                return "reverseHolofoil"
+            if pred == "holofoil":
+                if mask & (FINISH_HOLOFOIL | FINISH_FULL_ART_OR_ULTRA):
+                    return "holofoil"
+                if (mask & FINISH_REVERSE_HOLOFOIL) and (mask & FINISH_NORMAL):
+                    return "reverseHolofoil"
+            if pred == "normal" and (mask & FINISH_NORMAL):
+                return "normal"
     if (mask & FINISH_HOLOFOIL) and not (mask & FINISH_NORMAL):
         return "holofoil"
     if (mask & FINISH_NORMAL) and not (mask & FINISH_HOLOFOIL):
@@ -2350,7 +2367,7 @@ class CardRecognizer:
             }
 
         top_mask = int(res["candidates"][0].get("finishMask", 0)) if res["candidates"] else 0
-        res["suggestedFinish"] = compute_suggested_finish(res.get("marks"), top_mask)
+        res["suggestedFinish"] = compute_suggested_finish(res.get("marks"), top_mask, res.get("foil"))
 
         # V5 Contextual Sibling Surfacing (never modifies Top-1; replaces weak unrelated slots 1..top_k-1)
         self.inject_contextual_siblings(

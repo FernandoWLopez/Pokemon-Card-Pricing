@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#f3c48f" />
+  <meta name="theme-color" content="#0b0e14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="PokéVault" />
@@ -13,15 +13,14 @@
   <link rel="icon" href="assets/icon.svg?v=2" type="image/svg+xml" />
   <link rel="icon" href="assets/icon-192.png?v=2" sizes="192x192" type="image/png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=2" />
-  <link rel="preload" href="assets/fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="css/styles.css?v=15" />
-  <link rel="stylesheet" href="css/condition-lab.css?v=15" />
-  <link rel="stylesheet" href="css/bubble.css?v=15" />
-  <link rel="stylesheet" href="css/intro.css?v=15" />
+  <link rel="stylesheet" href="css/styles.css?v=16" />
+  <link rel="stylesheet" href="css/condition-lab.css?v=16" />
+  <link rel="stylesheet" href="css/bubble.css?v=16" />
+  <link rel="stylesheet" href="css/intro.css?v=16" />
 </head>
 <body data-view="scan">
-  <!-- Opening animation: runs before the app so the app never flashes first -->
-  <script src="js/intro.js?v=5"></script>
+  <!-- Opt-in opening animation (?intro=1 only): zero MP4 bytes on normal launches -->
+  <script src="js/intro.js?v=6"></script>
   <!-- Golden hour scenery: background only, driven by js/bubble-ui.js -->
   <div class="scene" aria-hidden="true">
     <div class="scene-rays"><i></i><i></i><i></i><i></i></div>
@@ -42,21 +41,21 @@
         <nav class="dock dock-top" role="tablist" aria-label="App Sections">
           <span class="dock-bubble" aria-hidden="true"></span>
           <button class="nav-btn is-active" data-tab="scan" type="button" role="tab" aria-selected="true" aria-controls="tab-scan">
-            <svg width="30" height="30" class="nav-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="14" y="11" width="20" height="26" rx="5" fill="#fff" stroke="#2f2747" stroke-width="3"/><circle cx="24" cy="24" r="4.5" fill="#f29a72" stroke="#2f2747" stroke-width="2.4"/><path d="M5 14v-3a6 6 0 0 1 6-6h3M34 5h3a6 6 0 0 1 6 6v3M43 34v3a6 6 0 0 1-6 6h-3M14 43h-3a6 6 0 0 1-6-6v-3" stroke="#2f2747" stroke-width="4" stroke-linecap="round"/></svg>
+            <svg width="20" height="20" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
             <span>Scan</span>
             <span class="nav-badge" data-queue-badge hidden>0</span>
           </button>
           <button class="nav-btn" data-tab="portfolio" type="button" role="tab" aria-selected="false" aria-controls="tab-portfolio">
-            <svg width="30" height="30" class="nav-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="35" cy="13" r="7" fill="#ffc94a" stroke="#2f2747" stroke-width="3"/><path d="M5 36c6-2 8-13 14-13s7 6 12 3 6-6 12-7v17a6 6 0 0 1-6 6H11a6 6 0 0 1-6-6z" fill="#9cc057" stroke="#2f2747" stroke-width="3" stroke-linejoin="round"/><path d="M11 37c5-2 6-8 9-8s6 5 11 3 5-4 7-5" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>
+            <svg width="20" height="20" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-6"/></svg>
             <span>Portfolio</span>
             <span class="nav-badge" data-portfolio-badge hidden>0</span>
           </button>
           <button class="nav-btn" data-tab="condition" type="button" role="tab" aria-selected="false" aria-controls="tab-condition">
-            <svg width="30" height="30" class="nav-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="6" y="6" width="25" height="34" rx="6" fill="#fff" stroke="#2f2747" stroke-width="3"/><path d="M12 14h9M12 20h5" stroke="#f29a72" stroke-width="3.4" stroke-linecap="round"/><path d="M36 37l6 6" stroke="#2f2747" stroke-width="6" stroke-linecap="round"/><circle cx="29" cy="29" r="10" fill="#cfe8fb" stroke="#2f2747" stroke-width="3"/><path d="M24.5 29l3.2 3.2 5.8-6.2" stroke="#4f7d1f" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg width="20" height="20" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="m8.5 11 1.7 1.7 3.3-3.4"/></svg>
             <span>Condition Lab</span>
           </button>
           <button class="nav-btn" data-tab="settings" type="button" role="tab" aria-selected="false" aria-controls="tab-settings">
-            <svg width="30" height="30" class="nav-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 4c3 0 3.5 4.5 6 5.5s6-1.5 8 .5-1.5 5.5-.5 8 5.5 3 5.5 6-4.5 3.5-5.5 6 2.5 6-.5 8-5.5-1.5-8-.5-3 6-6 6-3.5-5-6-6-6 2.5-8 .5 1.5-5.5.5-8S5 27 5 24s4.5-3.5 5.5-6-2.5-6-.5-8 5.5 1.5 8 .5S21 4 24 4z" fill="#f4b08c" stroke="#2f2747" stroke-width="3" stroke-linejoin="round"/><circle cx="24" cy="24" r="7" fill="#fff6ea" stroke="#2f2747" stroke-width="3"/></svg>
+            <svg width="20" height="20" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></svg>
             <span>Settings</span>
           </button>
         </nav>
@@ -123,7 +122,7 @@
                   <!-- Shown whenever the camera is off -->
                   <div class="camera-fallback" id="cameraFallback">
                     <svg class="fallback-corners" viewBox="0 0 256 358" fill="none" aria-hidden="true"><path d="M3 58V33A30 30 0 0 1 33 3h25M198 3h25a30 30 0 0 1 30 30v25M253 300v25a30 30 0 0 1-30 30h-25M58 355H33a30 30 0 0 1-30-30v-25" stroke-linecap="round"/></svg>
-                    <div class="fallback-icon"><svg width="96" height="96" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M16 13l2.6-4.4A3 3 0 0 1 21.2 7h5.6a3 3 0 0 1 2.6 1.6L32 13h5a6 6 0 0 1 6 6v15a6 6 0 0 1-6 6H11a6 6 0 0 1-6-6V19a6 6 0 0 1 6-6z" fill="#fff" stroke="#2f2747" stroke-width="3" stroke-linejoin="round"/><path d="M6.5 27h35v7a4.5 4.5 0 0 1-4.5 4.5H11A4.5 4.5 0 0 1 6.5 34z" fill="#ffd9ae"/><circle cx="24" cy="26" r="9" fill="#8fc7ee" stroke="#2f2747" stroke-width="3"/><circle cx="24" cy="26" r="4" fill="#2f2747"/><circle cx="21.3" cy="23" r="2.2" fill="#fff"/><circle cx="37" cy="19" r="2.3" fill="#f7b02e"/></svg></div>
+                    <div class="fallback-icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.5"/></svg></div>
                     <h2 class="fallback-title">Ready to Scan</h2>
                     <p class="fallback-msg" data-camera-fallback-msg>Center card in frame.</p>
                     <button class="btn btn-secondary" id="heroUploadBtn" type="button" hidden>Upload Photos</button>
@@ -140,19 +139,20 @@
                   </svg>
                 </div>
 
-                <button class="orbit orbit-tl" id="torchBtn" type="button" title="Flash" aria-label="Toggle flash" aria-pressed="false" disabled><svg width="32" height="32" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M27 4 10 27c-1 1.4 0 3 1.6 3H21l-3 13c-.4 1.8 1.6 2.7 2.8 1.3L38.5 22c1.1-1.4.1-3.3-1.6-3.3H28l2.2-13C30.5 3.8 28.2 2.5 27 4z" fill="#ffc94a" stroke="#2f2747" stroke-width="3.4" stroke-linejoin="round"/><path d="M25 12l-7.5 10.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg></button>
-                <button class="orbit orbit-tr" id="switchCameraBtn" type="button" title="Switch camera" aria-label="Switch camera"><svg width="33" height="33" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="7" fill="#8fc7ee" stroke="#2f2747" stroke-width="3.2"/><path d="M7 25A17 17 0 0 1 36 12.5" stroke="#2f2747" stroke-width="4.2" stroke-linecap="round"/><path d="M41 23A17 17 0 0 1 12 35.5" stroke="#2f2747" stroke-width="4.2" stroke-linecap="round"/><path d="M38.5 4.5v9.5H29" fill="#f29a72" stroke="#2f2747" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 43.5V34H19" fill="#f29a72" stroke="#2f2747" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-                <button class="orbit orbit-bl" id="nativeHdCameraBtn" type="button" title="Native HD camera" aria-label="Take HD photo with phone camera"><svg width="34" height="34" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="5" y="8" width="38" height="32" rx="8" fill="#ffe3bd" stroke="#2f2747" stroke-width="3.2"/><circle cx="33" cy="18" r="4.5" fill="#f7b02e"/><path d="M7 33c5-8 9-10 14-5 3 3 5 1 8-1 4-2.5 8 0 12 5v1a5.5 5.5 0 0 1-5.5 5.5h-23A5.5 5.5 0 0 1 7 33z" fill="#8fb34a"/><path d="M7 32c5-8 9-9 14-4s5 1 8-1 8 0 12 5" stroke="#2f2747" stroke-width="2.8" stroke-linecap="round"/></svg></button>
+                <button class="orbit orbit-tl" id="torchBtn" type="button" title="Flash" aria-label="Toggle flash" aria-pressed="false" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span class="util-label">Flash</span></button>
+                <button class="orbit orbit-tr" id="switchCameraBtn" type="button" title="Switch camera" aria-label="Switch camera"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg><span class="util-label">Flip</span></button>
+                <button class="orbit orbit-bl" id="nativeHdCameraBtn" type="button" title="Native HD camera" aria-label="Take HD photo with phone camera"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg><span class="util-label">HD Shot</span></button>
                 <label class="orbit orbit-br" title="Auto-capture on lock">
                   <input type="checkbox" id="autoCaptureToggle" aria-label="Auto-capture" />
-                  <svg width="34" height="34" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="8" y="9" width="23" height="32" rx="6" transform="rotate(-8 19 25)" fill="#fff" stroke="#2f2747" stroke-width="3.2"/><path d="M15 29l5 5 8-11" stroke="#6f9f35" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M38 5c1 6 2.5 7.5 8 8.5-5.5 1-7 2.5-8 8.5-1-6-2.5-7.5-8-8.5 5.5-1 7-2.5 8-8.5z" fill="#ffc94a" stroke="#2f2747" stroke-width="2.6" stroke-linejoin="round"/></svg>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+                  <span class="util-label">Auto</span>
                   <span class="orbit-state" aria-hidden="true"></span>
                 </label>
 
                 <div class="rig-main">
-                  <button class="start-bubble" id="startCameraHeroBtn" type="button"><svg width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M6 15v-4a5 5 0 0 1 5-5h4M33 6h4a5 5 0 0 1 5 5v4M42 33v4a5 5 0 0 1-5 5h-4M15 42h-4a5 5 0 0 1-5-5v-4" stroke="#2f2747" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="24" r="10.2" fill="#fffdf9" fill-opacity=".92" stroke="#2f2747" stroke-width="2.8"/><circle cx="24" cy="24" r="5.5" fill="#2f2747"/><circle cx="22.1" cy="22.1" r="1.8" fill="#fffdf9"/><circle cx="35.5" cy="12.5" r="2.4" fill="#f59e0b" stroke="#2f2747" stroke-width="1.5"/></svg><span>Start Camera</span></button>
+                  <button class="start-bubble" id="startCameraHeroBtn" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.5"/></svg><span>Start Camera</span></button>
                   <div class="rig-wait" role="status"><i></i><i></i><i></i><span>Starting camera…</span></div>
-                  <button class="shutter-btn" id="shutterBtn" type="button" title="Capture" aria-label="Capture card photo" disabled><svg width="58" height="58" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#fff6d8" stroke="#2f2747" stroke-width="3"/><path d="M6.5 27c6.5-8.5 11.5 4 17.5-2s11-8.5 17.5-3" stroke="#f29a2e" stroke-width="4.5" stroke-linecap="round"/><path d="M24 10v4M17.5 12l1.7 3.3M30.5 12l-1.7 3.3" stroke="#c9791f" stroke-width="2.8" stroke-linecap="round"/></svg></button>
+                  <button class="shutter-btn" id="shutterBtn" type="button" title="Capture" aria-label="Capture card photo" disabled><span class="shutter-core" aria-hidden="true"></span></button>
                   <button class="stop-bubble" id="toggleCameraBtn" type="button" title="Stop camera" aria-label="Start or stop camera"><span id="toggleCameraLabel">Start</span></button>
                 </div>
               </div>
@@ -174,8 +174,8 @@
                 <p class="section-sub">Drop or paste cards or binder pages.</p>
               </div>
               <div class="upload-strip-actions">
-                <button class="btn btn-secondary" id="uploadTriggerBtn" type="button"><svg width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M14 38a10 10 0 0 1-1.5-19.9A13 13 0 0 1 37.5 20 9.2 9.2 0 0 1 36 38z" fill="#cfe8fb" stroke="#2f2747" stroke-width="3.2" stroke-linejoin="round"/><path d="M24 43V26M17 32l7-7 7 7" stroke="#2f2747" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload Photos</button>
-                <button class="btn btn-secondary" id="manualAddScanBtn" type="button"><svg width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M31 31l11 11" stroke="#2f2747" stroke-width="8" stroke-linecap="round"/><path d="M33 33l8.5 8.5" stroke="#f29a72" stroke-width="3" stroke-linecap="round"/><circle cx="20.5" cy="20.5" r="14" fill="#cfe8fb" stroke="#2f2747" stroke-width="3.2"/><path d="M12 19a9 9 0 0 1 7-7" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/></svg>Search Catalog</button>
+                <button class="btn btn-secondary" id="uploadTriggerBtn" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Upload Photos</button>
+                <button class="btn btn-secondary" id="manualAddScanBtn" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Search Catalog</button>
               </div>
             </div>
 
@@ -313,6 +313,10 @@
             </div>
 
             <div class="toolbar-secondary-actions">
+              <div class="view-toggle" id="portfolioViewToggle" role="group" aria-label="Portfolio layout">
+                <button class="view-toggle-btn is-active" type="button" data-view-mode="list" aria-pressed="true" title="List view">List</button>
+                <button class="view-toggle-btn" type="button" data-view-mode="grid" aria-pressed="false" title="Binder grid view">Binder</button>
+              </div>
               <button class="btn btn-ghost btn-sm" id="exportCsvBtn" type="button">CSV</button>
               <button class="btn btn-ghost btn-sm" id="exportJsonBtn" type="button">Backup</button>
               <button class="btn btn-ghost btn-sm" id="importJsonBtn" type="button">Restore</button>
@@ -475,21 +479,21 @@
     <nav class="dock dock-bottom" role="tablist" aria-label="Mobile Navigation">
       <span class="dock-bubble" aria-hidden="true"></span>
       <button class="mnav-btn is-active" data-tab="scan" type="button" role="tab" aria-selected="true" aria-controls="tab-scan">
-        <svg width="30" height="30" class="nav-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="14" y="11" width="20" height="26" rx="5" fill="#fff" stroke="#2f2747" stroke-width="3"/><circle cx="24" cy="24" r="4.5" fill="#f29a72" stroke="#2f2747" stroke-width="2.4"/><path d="M5 14v-3a6 6 0 0 1 6-6h3M34 5h3a6 6 0 0 1 6 6v3M43 34v3a6 6 0 0 1-6 6h-3M14 43h-3a6 6 0 0 1-6-6v-3" stroke="#2f2747" stroke-width="4" stroke-linecap="round"/></svg>
+        <svg width="22" height="22" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
         <span>Scan</span>
         <span class="mnav-badge" data-queue-badge hidden>0</span>
       </button>
       <button class="mnav-btn" data-tab="portfolio" type="button" role="tab" aria-selected="false" aria-controls="tab-portfolio">
-        <svg width="30" height="30" class="nav-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="35" cy="13" r="7" fill="#ffc94a" stroke="#2f2747" stroke-width="3"/><path d="M5 36c6-2 8-13 14-13s7 6 12 3 6-6 12-7v17a6 6 0 0 1-6 6H11a6 6 0 0 1-6-6z" fill="#9cc057" stroke="#2f2747" stroke-width="3" stroke-linejoin="round"/><path d="M11 37c5-2 6-8 9-8s6 5 11 3 5-4 7-5" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>
+        <svg width="22" height="22" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-6"/></svg>
         <span>Portfolio</span>
         <span class="mnav-badge" data-portfolio-badge hidden>0</span>
       </button>
       <button class="mnav-btn" data-tab="condition" type="button" role="tab" aria-selected="false" aria-controls="tab-condition">
-        <svg width="30" height="30" class="nav-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="6" y="6" width="25" height="34" rx="6" fill="#fff" stroke="#2f2747" stroke-width="3"/><path d="M12 14h9M12 20h5" stroke="#f29a72" stroke-width="3.4" stroke-linecap="round"/><path d="M36 37l6 6" stroke="#2f2747" stroke-width="6" stroke-linecap="round"/><circle cx="29" cy="29" r="10" fill="#cfe8fb" stroke="#2f2747" stroke-width="3"/><path d="M24.5 29l3.2 3.2 5.8-6.2" stroke="#4f7d1f" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg width="22" height="22" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="m8.5 11 1.7 1.7 3.3-3.4"/></svg>
         <span>Condition</span>
       </button>
       <button class="mnav-btn" data-tab="settings" type="button" role="tab" aria-selected="false" aria-controls="tab-settings">
-        <svg width="30" height="30" class="nav-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 4c3 0 3.5 4.5 6 5.5s6-1.5 8 .5-1.5 5.5-.5 8 5.5 3 5.5 6-4.5 3.5-5.5 6 2.5 6-.5 8-5.5-1.5-8-.5-3 6-6 6-3.5-5-6-6-6 2.5-8 .5 1.5-5.5.5-8S5 27 5 24s4.5-3.5 5.5-6-2.5-6-.5-8 5.5 1.5 8 .5S21 4 24 4z" fill="#f4b08c" stroke="#2f2747" stroke-width="3" stroke-linejoin="round"/><circle cx="24" cy="24" r="7" fill="#fff6ea" stroke="#2f2747" stroke-width="3"/></svg>
+        <svg width="22" height="22" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></svg>
         <span>Settings</span>
       </button>
     </nav>
@@ -524,7 +528,7 @@
   <script>
     (function () {
       if (!('serviceWorker' in navigator)) return;
-      var KEY = 'pv_sw_heal_v19';
+      var KEY = 'pv_sw_heal_v20';
       navigator.serviceWorker.register('./sw.js')
         .then(function (r) { if (r && r.update) r.update().catch(function () {}); })
         .catch(function () {});
@@ -538,7 +542,7 @@
       });
     })();
   </script>
-  <script type="module" src="js/app.js?v=15"></script>
-  <script type="module" src="js/bubble-ui.js?v=15"></script>
+  <script type="module" src="js/app.js?v=16"></script>
+  <script type="module" src="js/bubble-ui.js?v=16"></script>
 </body>
 </html>

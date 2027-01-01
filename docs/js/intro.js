@@ -7,8 +7,8 @@
  * Classic script on purpose: it runs before the app module, so the app never flashes first.
  * It must never block the app. Any problem (no autoplay, slow network, no H.264) removes it.
  *
- * Plays on every page load. Skipped for reduced motion and data saver.
- * Add ?intro=1 to the address to force it, or ?intro=0 to skip it.
+ * Opt-in only (?intro=1) so normal iPhone launches download 0 B of MP4 and open instantly.
+ * Skipped for reduced motion and data saver.
  *
  * After editing this file, raise the ?v= number in index.html and sw.js so returning visitors get it.
  */
@@ -27,8 +27,7 @@
 
   function wanted() {
     var force = new URLSearchParams(location.search).get('intro');
-    if (force === '1') return true;
-    if (force === '0') return false;
+    if (force !== '1') return false;
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
     if (navigator.connection && navigator.connection.saveData) return false;
     return true;
