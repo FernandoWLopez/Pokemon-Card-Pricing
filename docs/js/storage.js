@@ -933,6 +933,7 @@ function deepMergeSettings(base, saved) {
 
   if (typeof saved.autoCapture === 'boolean') out.autoCapture = saved.autoCapture;
   if (typeof saved.ecoMode === 'boolean') out.ecoMode = saved.ecoMode;
+  if (typeof saved.soundEffects === 'boolean') out.soundEffects = saved.soundEffects;
   if (typeof saved.useOcr === 'boolean') out.useOcr = saved.useOcr;
   return out;
 }

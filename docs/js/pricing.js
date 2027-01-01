@@ -345,6 +345,11 @@ async function decodeMaybeGzipResponse(resp) {
   return await resp.text();
 }
 
+export function releaseFallbackIndex() {
+  fallbackIndexMap = null;
+  fallbackIndexPromise = null;
+}
+
 export async function loadFallbackIndex() {
   if (fallbackIndexMap && fallbackIndexMap.size > 0) return fallbackIndexMap;
   if (fallbackIndexPromise) return fallbackIndexPromise;
@@ -1481,7 +1486,7 @@ export async function fetchCardPricing(card, { forceRefresh = false } = {}) {
  */
 export async function fetchCardPricingBatch(
   cards,
-  { forceRefresh = false, concurrency = 4 } = {}
+  { forceRefresh = false, concurrency = 4, onProgress = null } = {}
 ) {
   const results = new Map();
   if (!Array.isArray(cards) || cards.length === 0) return results;
@@ -1517,7 +1522,35 @@ export async function fetchCardPricingBatch(
     }
   }
 
-  if (misses.length === 0) return results;
+  if (misses.length === 0) {
+    if (typeof onProgress === 'function') {
+      try {
+        onProgress(uniqueCards.length, uniqueCards.length);
+      } catch {
+        // ignore progress listener errors
+      }
+    }
+    return results;
+  }
+
+  let completedCount = uniqueCards.length - misses.length;
+  const emitBatchProgress = () => {
+    completedCount += 1;
+    if (typeof onProgress === 'function') {
+      try {
+        onProgress(Math.min(completedCount, uniqueCards.length), uniqueCards.length);
+      } catch {
+        // ignore progress listener errors
+      }
+    }
+  };
+  if (completedCount > 0 && typeof onProgress === 'function') {
+    try {
+      onProgress(completedCount, uniqueCards.length);
+    } catch {
+      // ignore progress listener errors
+    }
+  }
 
   const freshToCache = [];
   const rawConcurrency = Number(concurrency);
@@ -1572,6 +1605,8 @@ export async function fetchCardPricingBatch(
         }
       } catch {
         // ignore individual failure in batch
+      } finally {
+        emitBatchProgress();
       }
     }
   };

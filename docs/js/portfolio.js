@@ -258,6 +258,7 @@ export const DEFAULT_SETTINGS = {
   },
   autoCapture: false,
   ecoMode: true,
+  soundEffects: true,
   useOcr: true,
 };
 

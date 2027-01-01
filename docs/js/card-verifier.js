@@ -401,6 +401,7 @@ function resolveConfig(override) {
   let explicitH = false;
   let explicitShift = false;
   let explicitArtKeep = false;
+  let explicitCacheMax = false;
   if (override) {
     for (const [k, v] of Object.entries(override)) {
       const canon = SNAKE_TO_CAMEL[k] || k;
@@ -410,8 +411,16 @@ function resolveConfig(override) {
         else if (canon === 'workHeight') explicitH = true;
         else if (canon === 'maxShift') explicitShift = true;
         else if (canon === 'artKeep') explicitArtKeep = true;
+        else if (canon === 'cacheMaxEntries') explicitCacheMax = true;
       }
     }
+  }
+  if (
+    !explicitCacheMax &&
+    typeof navigator !== 'undefined' &&
+    /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '')
+  ) {
+    merged.cacheMaxEntries = 120;
   }
   if (merged.sameArtworkMode) {
     if (!explicitW) merged.workWidth = SAME_ART_WORK_WIDTH;

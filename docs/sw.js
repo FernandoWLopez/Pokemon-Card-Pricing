@@ -5,7 +5,7 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v22';
+const CACHE_NAME = 'pokevault-static-v23';
 const MODEL_CACHE_NAME = 'pokevault-models-v1';
 const IMG_CACHE_NAME = 'pokevault-img-v1';
 const MAX_IMG_CACHE_ENTRIES = 240;
@@ -19,14 +19,14 @@ const CORE_ASSETS = [
   './assets/icon-192.png?v=2',
   './assets/icon-512.png?v=2',
   './assets/card-edges.bin.gz',
-  './css/styles.css?v=18',
-  './css/condition-lab.css?v=18',
-  './css/bubble.css?v=18',
-  './css/card-3d-viewer.css?v=18',
-  './css/intro.css?v=18',
+  './css/styles.css?v=19',
+  './css/condition-lab.css?v=19',
+  './css/bubble.css?v=19',
+  './css/card-3d-viewer.css?v=19',
+  './css/intro.css?v=19',
   './js/intro.js?v=6',
-  './js/bubble-ui.js?v=18',
-  './js/app.js?v=18',
+  './js/bubble-ui.js?v=19',
+  './js/app.js?v=19',
   './js/card-3d-viewer.js',
   './js/camera.js',
   './js/pricing.js',

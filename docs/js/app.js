@@ -19,6 +19,7 @@ import {
   formatFinishLabel,
   formatPriceSourceStrip,
   getEurToUsdRate,
+  releaseFallbackIndex,
 } from './pricing.js?v=15';
 import {
   DEFAULT_SETTINGS,
@@ -908,7 +909,7 @@ function resumeCameraAfterModal() {
 
 function loadCard3DViewerMod() {
   if (!_card3dModPromise) {
-    _card3dModPromise = import('./card-3d-viewer.js?v=18').catch((err) => {
+    _card3dModPromise = import('./card-3d-viewer.js?v=19').catch((err) => {
       _card3dModPromise = null;
       throw err;
     });
@@ -1193,6 +1194,7 @@ function initCameraAndInputs() {
 
   state.camera.setAutoCapture(Boolean(state.settings.autoCapture));
   state.camera.setEcoMode(state.settings.ecoMode !== false);
+  state.camera.setSoundEnabled(state.settings.soundEffects !== false);
 
   // While the camera is opening, the bubble shows a short wait state instead of flicking back to idle
   const rigEl = document.getElementById('bubbleRig');
@@ -1632,6 +1634,10 @@ async function processInputImages(imageItems) {
           if (candidates[0]) {
             loadPricingForQueueItem(qItem.qid);
           }
+
+          if (crops.length > 1 && ci > 0) {
+            await new Promise((r) => setTimeout(r, 16));
+          }
         }
       } catch (err) {
         console.warn('[scan] Failed to process input photo:', err);
@@ -2065,6 +2071,46 @@ async function resetRefineForQueueItem(qid) {
 
 // ── Render Scan Review Queue (Keyed by data-qid with In-Place DOM Patching) ─
 
+let _lastLiveHudSig = '';
+
+function renderLiveScanHud() {
+  const hud = document.getElementById('liveScanHud');
+  if (!hud) return;
+  const topQ = state.scanQueue.find((q) => q.candidates?.[q.selectedIdx]);
+  if (!topQ) {
+    if (!hud.hidden) hud.hidden = true;
+    if (_lastLiveHudSig !== '') {
+      _lastLiveHudSig = '';
+      hud.innerHTML = '';
+    }
+    return;
+  }
+  const d = buildMatchedCardViewData(topQ);
+  if (!d?.card) {
+    hud.hidden = true;
+    return;
+  }
+  const finishTxt = formatFinishLabel(d.selectedFinish);
+  const sig = `${topQ.qid}|${d.card.id}|${d.selectedFinish}|${d.heroPriceText}|${d.condDef.code}`;
+  if (hud.hidden) hud.hidden = false;
+  if (_lastLiveHudSig === sig) return;
+  _lastLiveHudSig = sig;
+  hud.innerHTML = `
+    <img class="live-hud-thumb" src="${esc(cardImageUrl(d.card.imageBase, 'low'))}" alt="${esc(d.card.name)}" data-hudaction="inspect-3d" data-qid="${esc(topQ.qid)}" onerror="this.src='assets/icon.svg?v=2'" />
+    <div class="live-hud-info">
+      <strong>${esc(d.card.name)}</strong>
+      <span>${esc(d.serialText)} · ${esc(finishTxt)}</span>
+    </div>
+    <div class="live-hud-right">
+      <span class="live-hud-price">${esc(d.heroPriceText)}</span>
+      <div class="live-hud-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-hudaction="quick-add" data-qid="${esc(topQ.qid)}">+ Add</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-hudaction="jump-review" data-qid="${esc(topQ.qid)}">View</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderScanQueue() {
   const queueSec = document.getElementById('scanQueueSection');
   const listEl = document.getElementById('scanQueueList');
@@ -2074,6 +2120,7 @@ function renderScanQueue() {
   if (queueSec) {
     queueSec.classList.toggle('is-empty', state.scanQueue.length === 0);
   }
+  renderLiveScanHud();
   if (!listEl) return;
 
   const count = state.scanQueue.length;
@@ -3504,13 +3551,25 @@ async function refreshAllPortfolioPrices() {
         finishMask: item.finishMask ?? 0,
       });
     }
+    const staleThresholdMs = 10 * 60 * 1000;
+    const nowMs = Date.now();
+    const staleCards = uniqueCards.filter((card) => {
+      const sample = state.portfolio.find((p) => p.cardId === card.id);
+      const fetchedMs = sample?.pricing?.fetchedAt ? Date.parse(sample.pricing.fetchedAt) : NaN;
+      return !Number.isFinite(fetchedMs) || nowMs - fetchedMs > staleThresholdMs;
+    });
+    const targets = staleCards.length > 0 ? staleCards : uniqueCards;
+    const refreshConcurrency = state.settings.ecoMode !== false && typeof window !== 'undefined' && window.innerWidth < 960 ? 2 : 4;
     if (btn) {
-      btn.textContent = `Refreshing ${uniqueCards.length} ${uniqueCards.length === 1 ? 'card' : 'cards'}…`;
+      btn.textContent = `Refreshing 0/${targets.length}…`;
     }
 
-    const bundles = await fetchCardPricingBatch(uniqueCards, {
+    const bundles = await fetchCardPricingBatch(targets, {
       forceRefresh: true,
-      concurrency: 4,
+      concurrency: refreshConcurrency,
+      onProgress: (done, total) => {
+        if (btn) btn.textContent = `Refreshing ${done}/${total}…`;
+      },
     });
 
     const snapshotUids = state.portfolio.map((item) => item.uid);
@@ -3759,8 +3818,10 @@ function renderSettingsTab(force = false) {
   if (useOcrCheck) useOcrCheck.checked = Boolean(state.settings.useOcr);
   const ecoCheck = document.getElementById('settingsEcoModeCheck');
   if (ecoCheck) ecoCheck.checked = state.settings.ecoMode !== false;
+  const soundCheck = document.getElementById('settingsSoundCheck');
+  if (soundCheck) soundCheck.checked = state.settings.soundEffects !== false;
 
-  const settingsSig = `${_valuationRev}|${state.settings.useOcr}|${state.settings.ecoMode !== false}`;
+  const settingsSig = `${_valuationRev}|${state.settings.useOcr}|${state.settings.ecoMode !== false}|${state.settings.soundEffects !== false}`;
   if (!force && _settingsRenderedSig === settingsSig) {
     const keyInput = document.getElementById('justTcgKeyInput');
     if (keyInput && document.activeElement !== keyInput) keyInput.value = getJustTcgApiKey();
@@ -4115,6 +4176,48 @@ async function applyPickedCatalogCard(card) {
 function wireGlobalEvents() {
   window.addEventListener('pagehide', () => {
     state.camera?.stop();
+    releaseFallbackIndex();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    releaseFallbackIndex();
+    const isNarrowEco = state.settings.ecoMode !== false && typeof window !== 'undefined' && window.innerWidth < 960;
+    state.scannerMod?.releaseTransientMemory?.({ includeNumberReader: isNarrowEco })?.catch?.(() => {});
+  });
+
+  document.getElementById('liveScanHud')?.addEventListener('click', async (e) => {
+    const actEl = e.target.closest('[data-hudaction]');
+    if (!actEl) return;
+    const action = actEl.getAttribute('data-hudaction');
+    const qid = actEl.getAttribute('data-qid');
+    if (!qid) return;
+    if (action === 'quick-add') {
+      await commitQueueItemToPortfolio(qid);
+    } else if (action === 'jump-review') {
+      document.getElementById('scanQueueSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (action === 'inspect-3d') {
+      const qItem = state.scanQueue.find((q) => q.qid === qid);
+      const card = qItem?.candidates?.[qItem.selectedIdx];
+      if (!card) return;
+      const d = buildMatchedCardViewData(qItem);
+      const mod = await loadCard3DViewerMod();
+      pauseCameraForModal();
+      mod.openCard3DViewer({
+        mode: '3d',
+        cardName: card.name,
+        cardId: card.id,
+        serialText: d.serialText,
+        setLabel: d.setLabel,
+        finish: d.selectedFinish,
+        finishLabel: formatFinishLabel(d.selectedFinish),
+        priceText: d.heroPriceText !== '—' ? `${d.heroPriceText} (${d.condDef.code})` : '—',
+        cardLowUrl: cardImageUrl(card.imageBase, 'low'),
+        cardHighUrl: cardImageUrl(card.imageBase, 'high'),
+        userPhotoUrl: qItem.previewDataUrl || '',
+        onClose: resumeCameraAfterModal,
+      });
+    }
   });
 
   // Navigation tabs (sidebar + mobile bottom nav)
@@ -4681,6 +4784,18 @@ function wireGlobalEvents() {
     }
   });
 
+  document.getElementById('settingsSoundCheck')?.addEventListener('change', async (e) => {
+    try {
+      state.settings.soundEffects = e.target.checked;
+      state.camera?.setSoundEnabled(e.target.checked);
+      await saveSettings(state.settings);
+      showToast(e.target.checked ? 'Capture sound ON' : 'Capture sound muted');
+    } catch (err) {
+      console.warn('[settings] Failed to save sound setting:', err);
+      showToast('Could not save sound setting', 'error');
+    }
+  });
+
   document.getElementById('preloadModelBtn')?.addEventListener('click', async () => {
     const btn = document.getElementById('preloadModelBtn');
     const statusText = document.getElementById('preloadStatusText');
@@ -4898,6 +5013,7 @@ function wireGlobalEvents() {
   document.getElementById('clearPriceCacheBtn')?.addEventListener('click', async () => {
     try {
       await clearPriceCache();
+      releaseFallbackIndex();
       showToast('Cleared price cache', 'success');
     } catch (err) {
       console.warn('[storage] Clear price cache failed:', err);
@@ -4929,6 +5045,7 @@ function wireGlobalEvents() {
         }
       }
       await resetAllData();
+      releaseFallbackIndex();
       if (typeof caches !== 'undefined' && typeof caches.delete === 'function') {
         await caches.delete('pokevault-img-v1').catch(() => {});
       }
@@ -5075,9 +5192,11 @@ async function bootstrap() {
     state.snapshots = loadedSnapshots;
     invalidateValuationCache();
 
-    // Sync persisted autoCapture toggle once settings resolve
+    // Sync persisted camera preferences once settings resolve
     syncAutoCaptureUI(Boolean(state.settings.autoCapture));
     state.camera?.setAutoCapture(Boolean(state.settings.autoCapture));
+    state.camera?.setEcoMode(state.settings.ecoMode !== false);
+    state.camera?.setSoundEnabled(state.settings.soundEffects !== false);
 
     syncHeaderAndBadges();
     if (state.activeTab === 'portfolio') {

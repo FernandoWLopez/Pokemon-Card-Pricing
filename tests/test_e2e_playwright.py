@@ -3222,3 +3222,70 @@ def test_v13_cool_efficiency_idle_sleep_camera_pause_and_undo(docs_server: str, 
         assert not local_404s, f"V13 local 404s ({label}): {local_404s}"
         assert not [e for e in console_errors if "favicon" not in e.lower()], f"V13 console errors ({label}): {console_errors}"
         ctx.close()
+
+
+def test_v14_live_scan_hud_quick_add_sound_and_memory_relief(docs_server: str, browser, tmp_path: Path):
+    """V14 real-Chromium check: Live Stack-Scan HUD hidden when empty, Capture Sound persists
+    across reload, HUD appears with USD price after scan, quick-add moves card to Portfolio
+    and hides HUD, Binder Grid renders cleanly with 0 overflow and 0 idle animations."""
+    photo_path = ROOT / "benchmarks" / "raw_photos" / "rw_edo_01.jpg"
+    if not photo_path.is_file():
+        photo_path = _make_synthetic_card_photo(tmp_path / "v14_card.jpg")
+
+    for viewport, label, is_mobile in (
+        ({"width": 390, "height": 844}, "mobile", True),
+        ({"width": 1440, "height": 900}, "desktop", False),
+    ):
+        ctx = browser.new_context(viewport=viewport, is_mobile=is_mobile, has_touch=is_mobile)
+        page = ctx.new_page()
+        console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+        page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector("#viewfinderStage", timeout=15000)
+        page.wait_for_timeout(350)
+
+        assert page.locator("#liveScanHud[hidden]").count() == 1, f"Expected #liveScanHud hidden when empty ({label})"
+
+        # Capture Sound defaults ON, persists OFF across reload, then restore ON
+        page.locator('button[data-tab="settings"]:visible').click()
+        page.wait_for_selector("#settingsSoundCheck", timeout=10000)
+        assert page.locator("#settingsSoundCheck").is_checked() is True
+        page.locator("#settingsSoundCheck").uncheck()
+        page.wait_for_timeout(200)
+        page.reload(wait_until="domcontentloaded", timeout=30000)
+        page.locator('button[data-tab="settings"]:visible').click()
+        page.wait_for_selector("#settingsSoundCheck", timeout=10000)
+        assert page.locator("#settingsSoundCheck").is_checked() is False, f"soundEffects OFF did not persist ({label})"
+        page.locator("#settingsSoundCheck").check()
+        page.wait_for_timeout(150)
+
+        # Scan card -> Live Stack-Scan HUD appears with USD price -> Quick-Add to Portfolio
+        page.locator('button[data-tab="scan"]:visible').click()
+        page.wait_for_function(
+            "() => /dinov3.*ready \\(wasm\\)|ready \\(wasm\\)/i.test(document.querySelector('[data-engine-sub]')?.textContent || '')",
+            timeout=60000,
+        )
+        page.locator("#batchFileInput").set_input_files(str(photo_path))
+        page.wait_for_selector("#liveScanHud:not([hidden])", timeout=45000)
+        page.wait_for_timeout(700)
+        hud_txt = page.locator("#liveScanHud").inner_text()
+        assert "USD" in hud_txt or "—" in hud_txt, f"Unexpected HUD text ({label}): {hud_txt!r}"
+        _assert_no_horizontal_overflow(page, f"v14-hud-{label}")
+
+        page.locator('#liveScanHud [data-hudaction="quick-add"]').click()
+        page.wait_for_selector("#liveScanHud[hidden]", timeout=10000, state="attached")
+
+        page.locator('button[data-tab="portfolio"]:visible').click()
+        page.wait_for_selector('#portfolioList .portfolio-item-card', timeout=10000)
+        page.locator('#portfolioViewToggle [data-view-mode="grid"]').click()
+        page.wait_for_timeout(200)
+        assert page.locator('#portfolioList.is-grid-view .portfolio-item-card').count() == 1
+        _assert_no_horizontal_overflow(page, f"v14-binder-{label}")
+
+        running_anims = page.evaluate(
+            "() => document.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length"
+        )
+        assert running_anims == 0, f"Expected 0 idle animations ({label}), got {running_anims}"
+        assert not page_errors, f"V14 page errors ({label}): {page_errors}"
+        assert not local_404s, f"V14 local 404s ({label}): {local_404s}"
+        assert not [e for e in console_errors if "favicon" not in e.lower()], f"V14 console errors ({label}): {console_errors}"
+        ctx.close()
