@@ -3289,3 +3289,91 @@ def test_v14_live_scan_hud_quick_add_sound_and_memory_relief(docs_server: str, b
         assert not local_404s, f"V14 local 404s ({label}): {local_404s}"
         assert not [e for e in console_errors if "favicon" not in e.lower()], f"V14 console errors ({label}): {console_errors}"
         ctx.close()
+
+
+def test_v15_visual_fast_path_speedup_and_reprint_accuracy(docs_server: str, browser):
+    """V15 real-Chromium WASM benchmark & safety check: verifies visual-first fastPath
+    cuts scan time on clear unique cards (or reports cleanly if look-alike) while NEVER
+    skipping OCR/CRNN on look-alike reprints like Rainbow Energy (rw_edo_01.jpg)."""
+    p_clear = ROOT / "benchmarks" / "raw_photos" / "rw_edo_02.jpg"
+    p_reprint = ROOT / "benchmarks" / "raw_photos" / "rw_edo_01.jpg"
+    if not p_clear.is_file() or not p_reprint.is_file():
+        pytest.skip("rw_edo_01.jpg / rw_edo_02.jpg not present locally")
+
+    import base64
+    b64_clear = base64.b64encode(p_clear.read_bytes()).decode("ascii")
+    b64_reprint = base64.b64encode(p_reprint.read_bytes()).decode("ascii")
+
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    page = ctx.new_page()
+    console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+    page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+    page.wait_for_function(
+        "() => /dinov3.*ready \\(wasm\\)|ready \\(wasm\\)/i.test(document.querySelector('[data-engine-sub]')?.textContent || '')",
+        timeout=60000,
+    )
+
+    out = page.evaluate(
+        """async ({ b64Clear, b64Reprint }) => {
+          const se = await import('./js/scanner-engine.js?v=16');
+          await se.initScanner();
+          async function decodeCrop(b64) {
+            const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+            const bm = await createImageBitmap(new Blob([bin], { type: 'image/jpeg' }), { imageOrientation: 'from-image' });
+            const c = document.createElement('canvas');
+            c.width = bm.width; c.height = bm.height;
+            c.getContext('2d', { willReadFrequently: true }).drawImage(bm, 0, 0);
+            const crops = await se.detectCardsInImage(c, { maxCards: 1, assumeSingleCard: true });
+            return crops[0].cropCanvas;
+          }
+          const cClear = await decodeCrop(b64Clear);
+          const cReprint = await decodeCrop(b64Reprint);
+
+          const fullClear = await se.identifyCard(cClear, { topK: 5, useOcr: true, fastPath: false });
+          const fastClear = await se.identifyCard(cClear, { topK: 5, useOcr: true, fastPath: true });
+
+          const fullRep = await se.identifyCard(cReprint, { topK: 5, useOcr: true, fastPath: false });
+          const fastRep = await se.identifyCard(cReprint, { topK: 5, useOcr: true, fastPath: true });
+
+          return {
+            clear: {
+              fullTop1: fullClear.candidates?.[0]?.id,
+              fastTop1: fastClear.candidates?.[0]?.id,
+              fullMs: fullClear.timingsMs?.total,
+              fastMs: fastClear.timingsMs?.total,
+              fastMeta: fastClear.fastPath,
+              fastOcrMs: fastClear.timingsMs?.ocr,
+              fastNrRan: Boolean(fastClear.numberReader?.ran),
+              lookAlike: Boolean(fastClear.lookAlikeWarning),
+              vis0: fastClear.candidates?.[0]?.signals?.visual,
+              z0: fastClear.candidates?.[0]?.signals?.zVisual,
+            },
+            reprint: {
+              fullTop1: fullRep.candidates?.[0]?.id,
+              fastTop1: fastRep.candidates?.[0]?.id,
+              fullMs: fullRep.timingsMs?.total,
+              fastMs: fastRep.timingsMs?.total,
+              fastMeta: fastRep.fastPath,
+              lookAlike: Boolean(fastRep.lookAlikeWarning),
+            },
+          };
+        }""",
+        {"b64Clear": b64_clear, "b64Reprint": b64_reprint},
+    )
+    print("V15_BENCH:", out)
+
+    assert out["clear"]["fastTop1"] == out["clear"]["fullTop1"], f"Clear card top-1 diverged: {out['clear']}"
+    assert out["reprint"]["fastTop1"] == out["reprint"]["fullTop1"], f"Reprint top-1 diverged: {out['reprint']}"
+    assert out["reprint"]["lookAlike"] is True, f"Expected look-alike warning on rw_edo_01: {out['reprint']}"
+    assert out["reprint"]["fastMeta"]["skippedOcr"] is False, f"Must NOT skip OCR on look-alike reprint: {out['reprint']}"
+
+    if not out["clear"]["lookAlike"]:
+        assert out["clear"]["fastMeta"]["skippedOcr"] is True, f"Expected fastPath OCR skip on clear card: {out['clear']}"
+        assert out["clear"]["fastOcrMs"] == 0
+        assert out["clear"]["fastNrRan"] is False
+        assert out["clear"]["fastMs"] < out["clear"]["fullMs"] * 0.70, f"Expected >=30% speedup: {out['clear']}"
+
+    assert not page_errors, f"V15 page errors: {page_errors}"
+    assert not local_404s, f"V15 local 404s: {local_404s}"
+    assert not [e for e in console_errors if "favicon" not in e.lower()], f"V15 console errors: {console_errors}"
+    ctx.close()

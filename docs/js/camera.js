@@ -20,6 +20,12 @@ const MOBILE_SAMPLE_INTERVAL_MS = 125; // ~8 Hz timer-paced mobile cadence (zero
 const MOBILE_IDLE_SAMPLE_MS = 280; // ~3.5 Hz idle thermal-cool mobile cadence
 const MOBILE_MANUAL_SAMPLE_MS = 260; // ~3.8 Hz manual-shutter mobile cadence
 const MOBILE_SWAP_SAMPLE_MS = 220; // ~4.5 Hz post-capture swap-watch cadence
+const MOBILE_AUTO_CAPTURE_STREAK = 3; // Rapid mobile auto-lock streak
+const MOBILE_LOCK_READY_STREAK = 2; // Rapid mobile Locked state streak
+const MOBILE_CARD_REMOVAL_STREAK = 2; // Rapid mobile card-swap detection streak
+const MOBILE_CAPTURE_HOLD_MS = 950; // Rapid mobile post-capture confirmation hold
+const MOBILE_AUTO_CAPTURE_COOLDOWN_MS = 1200; // Rapid mobile auto-capture cooldown
+const MOBILE_BURST_DURATION_MS = 280; // Shorter mobile burst window for soft/glary frames
 const MOBILE_IDLE_SLEEP_MS = 45000; // Auto-rest rear camera after 45s idle searching on phone
 const DESKTOP_IDLE_SLEEP_MS = 90000; // Auto-rest webcam after 90s idle searching on desktop
 const IDLE_SEARCH_BACKOFF_FRAMES = 6; // Enter idle cadence after 6 empty search frames
@@ -786,10 +792,11 @@ export class GreenRingCamera {
 
     const mobile = isMobilePhone();
     const defaultBurst = mobile ? MOBILE_BURST_FRAME_COUNT : BURST_FRAME_COUNT;
+    const defaultBurstDuration = mobile && this.ecoMode ? MOBILE_BURST_DURATION_MS : BURST_DURATION_MS;
     const topStackCap = mobile ? MOBILE_BURST_TOP_STACK_COUNT : BURST_TOP_STACK_COUNT;
     const captureMaxEdge = mobile ? MOBILE_MAX_CAPTURE_LONG_EDGE : MAX_UPLOAD_LONG_EDGE;
     const burstCount = Math.max(1, Math.min(12, Number(opts.burstFrames) || defaultBurst));
-    const totalMs = Math.max(0, Number(opts.burstDurationMs ?? BURST_DURATION_MS));
+    const totalMs = Math.max(0, Number(opts.burstDurationMs ?? defaultBurstDuration));
     const stepMs = burstCount > 1 ? Math.max(30, Math.round(totalMs / (burstCount - 1))) : 0;
 
     this._capturingBurst = true;
@@ -899,6 +906,18 @@ export class GreenRingCamera {
         } else {
           outCanvas.width = 0;
           outCanvas.height = 0;
+        }
+
+        if (
+          mobile &&
+          this.ecoMode &&
+          !opts.burstFrames &&
+          i <= 1 &&
+          metrics.sharpness >= CRISP_BURST_SKIP_SHARPNESS &&
+          metrics.glareRatio < 0.08 &&
+          !metrics.isBlurry
+        ) {
+          break;
         }
 
         if (i < burstCount - 1 && stepMs > 0) {
@@ -1361,8 +1380,9 @@ export class GreenRingCamera {
       this._captureConfirmTimer = null;
     }
 
+    const holdMs = isMobilePhone() && this.ecoMode ? MOBILE_CAPTURE_HOLD_MS : CAPTURE_HOLD_MS;
     this._lastCaptureThumb = this._extractGrayThumb();
-    this._captureConfirmUntil = Date.now() + CAPTURE_HOLD_MS;
+    this._captureConfirmUntil = Date.now() + holdMs;
     this._awaitingCardRemoval = Boolean(this.autoCapture || sourceLabel === 'camera-auto');
     this._removalStreak = 0;
 
@@ -1384,7 +1404,7 @@ export class GreenRingCamera {
       } else {
         this._setRingState('searching', 'Center card in ring');
       }
-    }, CAPTURE_HOLD_MS);
+    }, holdMs);
   }
 
   _detectTorchSupport() {
@@ -1547,6 +1567,11 @@ export class GreenRingCamera {
 
     this._samplingFrame = true;
     try {
+      const mobileEco = isMobilePhone() && this.ecoMode;
+      const removalReq = mobileEco ? MOBILE_CARD_REMOVAL_STREAK : CARD_REMOVAL_STREAK;
+      const lockReadyReq = mobileEco ? MOBILE_LOCK_READY_STREAK : LOCK_READY_STREAK;
+      const autoStreakReq = mobileEco ? MOBILE_AUTO_CAPTURE_STREAK : AUTO_CAPTURE_STREAK;
+      const cooldownReq = mobileEco ? MOBILE_AUTO_CAPTURE_COOLDOWN_MS : AUTO_CAPTURE_COOLDOWN_MS;
       const roi = this._computeVideoRingRect(0.03);
       this.sampleCtx.drawImage(
         this.videoEl,
@@ -1576,7 +1601,7 @@ export class GreenRingCamera {
         } else {
           this._removalStreak = 0;
         }
-        if (this._removalStreak >= CARD_REMOVAL_STREAK) {
+        if (this._removalStreak >= removalReq) {
           this._awaitingCardRemoval = false;
           this._lastCaptureThumb = null;
           this._removalStreak = 0;
@@ -1611,7 +1636,7 @@ export class GreenRingCamera {
       } else if (metrics.edgeContrast >= 14 && metrics.sharpness >= 65 && !metrics.isBlurry && metrics.interiorStd >= 22) {
         this.blurStreak = 0;
         this.lockStreak += 1;
-        if (this.lockStreak >= LOCK_READY_STREAK) {
+        if (this.lockStreak >= lockReadyReq) {
           nextState = 'locked';
           message = this.autoCapture ? 'Locked — Auto-capturing…' : 'Locked — Ready!';
         } else {
@@ -1645,8 +1670,8 @@ export class GreenRingCamera {
       if (
         this.autoCapture &&
         nextState === 'locked' &&
-        this.lockStreak >= AUTO_CAPTURE_STREAK &&
-        Date.now() - this.lastAutoCaptureTs >= AUTO_CAPTURE_COOLDOWN_MS
+        this.lockStreak >= autoStreakReq &&
+        Date.now() - this.lastAutoCaptureTs >= cooldownReq
       ) {
         this.lastAutoCaptureTs = Date.now();
         this.lockStreak = 0;
