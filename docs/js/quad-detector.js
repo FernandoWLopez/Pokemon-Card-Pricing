@@ -1523,7 +1523,17 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
       }
 
       if (score >= 0.46) {
-        candidates.push({ score, quad: ordered, areaFrac, wasRotated });
+        candidates.push({
+          score,
+          quad: ordered,
+          areaFrac,
+          wasRotated,
+          edgeSup,
+          edgesHit,
+          meanChroma,
+          fillRatio,
+          aspect,
+        });
       }
     }
   }
@@ -1553,6 +1563,19 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
         cand.score >= 0.62 &&
         candPolyArea / workArea <= 0.78 &&
         candPolyArea >= existPolyArea * 1.65;
+      const borderOuterUpgrade =
+        assumeSingleCard &&
+        !ringAligned &&
+        iou > 0.72 &&
+        cand.areaFrac >= existing.areaFrac * 1.12 &&
+        cand.areaFrac <= existing.areaFrac * 1.40 &&
+        cand.score >= existing.score - 0.08 &&
+        (cand.edgeSup >= existing.edgeSup + 0.05 || (cand.edgeSup >= 0.96 && existing.edgeSup < 0.95)) &&
+        cand.aspect >= 0.65 &&
+        cand.aspect <= 0.78 &&
+        cand.fillRatio >= 0.90 &&
+        cand.edgesHit <= existing.edgesHit &&
+        (!cand.wasRotated || existing.wasRotated);
       const countOtherOverlaps = () => {
         let c = 0;
         for (let j = 0; j < kept.length; j++) {
@@ -1562,7 +1585,7 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
       };
       if (iou > 0.40) {
         if (
-          ((cand.areaFrac > existing.areaFrac * 1.55 && cand.score >= existing.score - 0.12) || perpOuterUpgrade) &&
+          ((cand.areaFrac > existing.areaFrac * 1.55 && cand.score >= existing.score - 0.12) || perpOuterUpgrade || borderOuterUpgrade) &&
           countOtherOverlaps() === 0
         ) {
           kept[k] = cand;
@@ -1651,6 +1674,8 @@ function segmentAtScale(srcCanvas, origW, origH, origRatio, workMaxSide, assumeS
     areaFrac: item.areaFrac,
     source: sourceTag,
     wasRotated: Boolean(item.wasRotated),
+    edgesHit: item.edgesHit || 0,
+    meanChroma: item.meanChroma || 0,
     quad: item.quad.map(([x, y]) => [
       Math.max(0, Math.min(origW, x * sx)),
       Math.max(0, Math.min(origH, y * sy)),
@@ -1680,11 +1705,14 @@ function selectMultiscaleKept(normalKept, coarseKept, origW, origH, assumeSingle
   if (!ringAligned) {
     const origArea = Math.max(1, origW * origH);
     const nPaf = polygonArea(n.quad) / origArea;
+    const nChr = n.meanChroma || 0;
     for (const item of coarseKept) {
       const cPaf = polygonArea(item.quad) / origArea;
+      const cChr = item.meanChroma || 0;
       if (
         Boolean(item.wasRotated) !== Boolean(n.wasRotated) &&
         item.score >= 0.64 &&
+        cChr >= Math.max(18, nChr * 0.45) &&
         cPaf >= nPaf * 1.70 &&
         cPaf <= 0.78 &&
         quadCenterInside(n.quad, item.quad)
@@ -2203,24 +2231,54 @@ export async function detectCardsInCanvas(source, options = {}) {
   }
 
   // Pass 3: Directional edge-projection rescue for sharp non-ring single cards when segmentation
-  // failed or returned weak confidence (< 0.56) — rescues binder-merged and hand-occluded cards!
-  if (
-    assumeSingleCard &&
-    !ringAligned &&
-    !quality.isBlurry &&
-    (kept.length === 0 || kept[0].score < EDGE_PROJ_TRIGGER_CONF)
-  ) {
-    const ep = edgeProjectionRescue(srcCanvas, origW, origH);
-    if (ep) {
-      const minAccept = kept.length === 0 ? EDGE_PROJ_EMPTY_ACCEPT_SCORE : EDGE_PROJ_ACCEPT_SCORE;
-      if (ep.score >= minAccept) {
-        kept = [{
-          score: Math.min(0.95, ep.score * 0.85),
-          areaFrac: ep.areaFrac,
-          source: 'quad',
-          wasRotated: false,
-          quad: ep.quad,
-        }];
+  // failed, returned weak confidence (< 0.56), returned a weak edge-clipped rotated card, or
+  // latched onto a tiny rotated landscape inner-artwork box inside an upright full card.
+  if (assumeSingleCard && !ringAligned && !quality.isBlurry) {
+    let epMode = '';
+    if (kept.length === 0) {
+      epMode = 'empty';
+    } else {
+      const top = kept[0];
+      const topPaf = polygonArea(top.quad) / Math.max(1, origW * origH);
+      const topRot = Boolean(top.wasRotated);
+      const topEhit = top.edgesHit || 0;
+      if (top.score < EDGE_PROJ_TRIGGER_CONF) epMode = 'weak';
+      else if (topRot && topEhit >= 1 && top.score < 0.72) epMode = 'clipped_rot';
+      else if (topRot && topPaf < 0.18) epMode = 'tiny_rot';
+    }
+    if (epMode) {
+      const ep = edgeProjectionRescue(srcCanvas, origW, origH);
+      if (ep) {
+        let acceptEp = false;
+        if (epMode === 'empty') {
+          acceptEp = ep.score >= EDGE_PROJ_EMPTY_ACCEPT_SCORE;
+        } else if (epMode === 'weak') {
+          acceptEp = ep.score >= EDGE_PROJ_ACCEPT_SCORE;
+        } else if (epMode === 'clipped_rot') {
+          const epEhit = quadEdgesTouchingFrame(ep.quad, origW, origH);
+          acceptEp = ep.score >= EDGE_PROJ_ACCEPT_SCORE && epEhit === 0 && ep.areaFrac >= 0.15;
+        } else if (epMode === 'tiny_rot') {
+          const topQ = kept[0].quad;
+          const origArea = Math.max(1, origW * origH);
+          const topPaf = polygonArea(topQ) / origArea;
+          const epPaf = polygonArea(ep.quad) / origArea;
+          acceptEp =
+            ep.score >= EDGE_PROJ_ACCEPT_SCORE &&
+            quadCenterInside(topQ, ep.quad) &&
+            epPaf >= topPaf * 1.70 &&
+            epPaf <= 0.78;
+        }
+        if (acceptEp) {
+          kept = [{
+            score: Math.min(0.95, ep.score * 0.85),
+            areaFrac: ep.areaFrac,
+            source: 'quad',
+            wasRotated: false,
+            edgesHit: 0,
+            meanChroma: 0,
+            quad: ep.quad,
+          }];
+        }
       }
     }
   }

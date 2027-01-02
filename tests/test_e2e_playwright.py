@@ -29,11 +29,15 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
         return
 
 
+class _QuietHTTPServer(http.server.ThreadingHTTPServer):
+    request_queue_size = 128
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 def _start_static_server(directory: Path):
     handler = functools.partial(_QuietHandler, directory=str(directory))
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    httpd.daemon_threads = True
-    httpd.allow_reuse_address = True
+    httpd = _QuietHTTPServer(("127.0.0.1", 0), handler)
     port = httpd.server_address[1]
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -3544,3 +3548,249 @@ def test_v16_not_a_card_best_guess_best_price_and_collectr_ui(docs_server: str, 
         assert nr_parity["st2"]["freeRead"] == nr_parity["full"]["freeRead"]
         for k, v in nr_parity["full"]["fit"].items():
             assert abs(float(nr_parity["st2"]["fit"][k]) - float(v)) < 1e-3, f"Incremental CRNN fit mismatch for {k}: {nr_parity}"
+
+
+def test_v17_result_sheet_cad_collection_3d_and_rip_pnl_flow(docs_server: str, browser, tmp_path: Path):
+    """V17 real-Chromium check: 5-tab dock zero overflow & 0 idle anims, default Price Check mode,
+    USD <-> CAD currency toggle, Pack P&L sealed catalog + manual pull + move to Collection,
+    Collection ticker + FAB + direct artwork tap -> 3D viewer, and Scan Result Bottom Sheet."""
+    v17_dir = SCREENSHOTS / "v17"
+    v17_dir.mkdir(parents=True, exist_ok=True)
+
+    photo_path = ROOT / "benchmarks" / "raw_photos" / "rw_edo_01.jpg"
+    if not photo_path.is_file():
+        photo_path = _make_synthetic_card_photo(tmp_path / "v17_card.jpg")
+
+    for viewport, label, is_mobile in (
+        ({"width": 390, "height": 844}, "mobile", True),
+        ({"width": 1440, "height": 900}, "desktop", False),
+    ):
+        ctx = browser.new_context(viewport=viewport, is_mobile=is_mobile, has_touch=is_mobile)
+        page = ctx.new_page()
+        console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+        page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector("#scanDestBar", timeout=15000)
+        page.wait_for_function(
+            "() => /dinov3.*ready \\(wasm\\)|ready \\(wasm\\)/i.test(document.querySelector('[data-engine-sub]')?.textContent || '')",
+            timeout=60000,
+        )
+        page.wait_for_timeout(300)
+
+        # 1. Zero horizontal overflow (including 5-tab dock) and 0 idle animations
+        _assert_no_horizontal_overflow(page, f"v17-dock-{label}")
+        if is_mobile:
+            dock_overflow = page.evaluate(
+                """() => {
+                  const nav = document.querySelector('.dock-bottom');
+                  if (!nav) return { missing: true };
+                  const nr = nav.getBoundingClientRect();
+                  const btns = Array.from(nav.querySelectorAll('.mnav-btn'));
+                  return {
+                    missing: false,
+                    count: btns.length,
+                    scrollW: nav.scrollWidth,
+                    clientW: nav.clientWidth,
+                    clipped: btns.some(b => {
+                      const r = b.getBoundingClientRect();
+                      return r.right > nr.right + 1 || r.left < nr.left - 1;
+                    }),
+                  };
+                }"""
+            )
+            assert dock_overflow["missing"] is False and dock_overflow["count"] == 5, (
+                f"Expected 5-tab mobile dock: {dock_overflow}"
+            )
+            assert dock_overflow["scrollW"] <= dock_overflow["clientW"] + 1 and dock_overflow["clipped"] is False, (
+                f"Mobile 5-tab dock overflowed at 390x844: {dock_overflow}"
+            )
+
+        running_anims = page.evaluate(
+            "() => document.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length"
+        )
+        assert running_anims == 0, f"Expected 0 running idle animations ({label}), got {running_anims}"
+
+        # 2. Default #scanDestBar has Price Check active
+        check_pill = page.locator('#scanDestBar [data-scan-mode="check"]')
+        assert "is-active" in (check_pill.get_attribute("class") or ""), (
+            f"Expected Price Check active by default ({label})"
+        )
+        assert check_pill.get_attribute("aria-pressed") == "true"
+        if label == "mobile":
+            page.screenshot(path=str(v17_dir / "mobile_01_scan_dest.png"), full_page=False)
+
+        # 3. Toggle USD -> CAD -> USD via #currencyToggleBtn
+        cur_btn = page.locator("#currencyToggleBtn")
+        assert cur_btn.is_visible(), f"Expected #currencyToggleBtn visible ({label})"
+        assert cur_btn.locator(".cur-opt.is-usd.is-selected").count() == 1 or "USD" in cur_btn.inner_text()
+        cur_btn.click()
+        page.wait_for_timeout(200)
+        cad_state = page.evaluate(
+            """() => ({
+              aria: document.getElementById('currencyToggleBtn')?.getAttribute('aria-pressed') || '',
+              btnText: document.getElementById('currencyToggleBtn')?.textContent?.trim() || '',
+              activeCad: Boolean(document.querySelector('#currencyToggleBtn [data-cur-opt="CAD"].is-active, #currencyToggleBtn .is-cad.is-active')),
+              ripTag: document.getElementById('ripCostCurrencyTag')?.textContent?.trim() || '',
+              portfolioBadge: document.getElementById('portfolioCurrencyBadge')?.textContent?.trim() || '',
+            })"""
+        )
+        assert cad_state["ripTag"] == "CAD" or "CAD" in cad_state["portfolioBadge"] or cad_state["activeCad"], (
+            f"Currency toggle did not switch to CAD ({label}): {cad_state}"
+        )
+        cur_btn.click()
+        page.wait_for_timeout(200)
+        usd_tag = page.evaluate("() => document.getElementById('ripCostCurrencyTag')?.textContent?.trim() || ''")
+        assert usd_tag == "USD", f"Currency toggle did not switch back to USD ({label}): {usd_tag!r}"
+
+        # 4. Pack P&L tab: sealed catalog loads -> select modern Booster Box -> start -> add manual pull -> move to Collection
+        assert _click_tab(page, "rip"), f"Failed to switch to Pack P&L tab ({label})"
+        page.wait_for_function(
+            """() => {
+              const ss = document.getElementById('ripSetSelect');
+              const ps = document.getElementById('ripProductSelect');
+              return Boolean(ss && ss.options.length > 10 && ps && ps.options.length >= 1);
+            }""",
+            timeout=20000,
+        )
+        chosen_set = page.evaluate(
+            """() => {
+              const ss = document.getElementById('ripSetSelect');
+              const opts = Array.from(ss.options).map(o => ({ val: o.value, text: o.textContent || '' }));
+              const sv01 = opts.find(o => o.val === 'sv01');
+              const live = opts.find(o => o.text.includes('Live'));
+              const pick = sv01 || live || opts[0];
+              if (pick) {
+                ss.value = pick.val;
+                ss.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+              return pick;
+            }"""
+        )
+        assert chosen_set is not None
+        page.wait_for_timeout(250)
+        page.evaluate(
+            """() => {
+              const ps = document.getElementById('ripProductSelect');
+              if (!ps) return;
+              const bbIdx = Array.from(ps.options).findIndex(o => /booster box/i.test(o.textContent || ''));
+              if (bbIdx >= 0) {
+                ps.selectedIndex = bbIdx;
+                ps.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+            }"""
+        )
+        page.wait_for_timeout(150)
+        page.locator("#startRipBtn").click()
+        page.wait_for_selector("#ripPnlCard:not([hidden])", timeout=10000)
+        assert page.locator("#ripScanFab").is_visible(), f"Expected #ripScanFab visible ({label})"
+
+        # Manual add pull via search modal
+        page.locator("#ripManualAddBtn").click()
+        page.wait_for_selector("#searchModal:not([hidden])", timeout=10000)
+        page.locator("#catalogSearchInput").fill("Charizard")
+        page.wait_for_selector('#catalogSearchResults button[data-pick-idx]', timeout=10000)
+        page.locator('#catalogSearchResults button[data-pick-idx]').first.click()
+        page.wait_for_selector('#ripPullsList .rip-pull-row', timeout=20000)
+        page.wait_for_timeout(700)
+
+        pnl_snap = page.evaluate(
+            """() => ({
+              netPnl: document.getElementById('ripNetPnl')?.textContent?.trim() || '',
+              bePct: document.getElementById('ripBreakevenPct')?.textContent?.trim() || '',
+              beVisible: Boolean(document.getElementById('ripBreakevenTrack')?.offsetParent),
+              moveDisabled: Boolean(document.getElementById('moveRipToCollectionBtn')?.disabled),
+            })"""
+        )
+        assert pnl_snap["netPnl"] != "" and "USD" in pnl_snap["netPnl"], f"Bad Rip Net P&L ({label}): {pnl_snap}"
+        assert pnl_snap["bePct"].endswith("%") and pnl_snap["beVisible"] is True, f"Break-even bar hidden ({label}): {pnl_snap}"
+        assert page.locator("#ripScanFab").is_visible() and pnl_snap["moveDisabled"] is False, f"Unexpected Rip controls ({label}): {pnl_snap}"
+        _assert_no_horizontal_overflow(page, f"v17-rip-{label}")
+        page.locator("#ripPnlCard").scroll_into_view_if_needed()
+        page.wait_for_timeout(150)
+        page.screenshot(path=str(v17_dir / f"{label}_04_rip_pnl.png"), full_page=False)
+
+        page.locator("#moveRipToCollectionBtn").click()
+        page.wait_for_selector("#toastContainer .toast", timeout=10000)
+        page.wait_for_timeout(250)
+
+        # 5. Collection tab: ticker value, FAB bottom-right (no dock/card clipping), tap artwork -> 3D viewer
+        assert _click_tab(page, "portfolio"), f"Failed to switch to Collection tab ({label})"
+        page.wait_for_selector(".collection-ticker-card", timeout=10000)
+        page.wait_for_selector("#portfolioList .portfolio-item-card", timeout=10000)
+        page.wait_for_timeout(250)
+
+        ticker_txt = page.locator(".collection-ticker-card").inner_text()
+        assert "USD" in ticker_txt, f"Expected USD total value in .collection-ticker-card ({label}): {ticker_txt!r}"
+        fab = page.locator("#collectionScanFab")
+        assert fab.is_visible(), f"Expected #collectionScanFab visible ({label})"
+        if is_mobile:
+            fab_check = page.evaluate(
+                """() => {
+                  const f = document.getElementById('collectionScanFab')?.getBoundingClientRect();
+                  const nav = document.querySelector('.dock-bottom')?.getBoundingClientRect();
+                  return {
+                    fabBottom: f?.bottom ?? 9999,
+                    fabRight: f?.right ?? 9999,
+                    navTop: nav?.top ?? 0,
+                    vw: window.innerWidth,
+                  };
+                }"""
+            )
+            assert fab_check["fabBottom"] <= fab_check["navTop"] + 2, (
+                f"#collectionScanFab clips mobile dock: {fab_check}"
+            )
+            assert fab_check["fabRight"] <= fab_check["vw"] + 1, (
+                f"#collectionScanFab clips right viewport edge: {fab_check}"
+            )
+        _assert_no_horizontal_overflow(page, f"v17-collection-{label}")
+        if label == "mobile":
+            page.screenshot(path=str(v17_dir / "mobile_03_collection_ticker.png"), full_page=False)
+
+        # Tap artwork directly to open 3D Card Viewer, then close it
+        page.locator('#portfolioList .pf-thumb-wrap[data-pfaction="inspect-3d"]').first.click()
+        page.wait_for_selector("#card3dModal:not([hidden])", timeout=10000)
+        page.wait_for_timeout(150)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(120)
+        assert page.locator("#card3dModal:not([hidden])").count() == 0
+
+        # 6. Scan tab: switch back to Price Check mode (startNewRipSession sets scanMode='rip'), upload photo -> open #scanResultSheet via Details -> verify & close with Scan Next Card
+        assert _click_tab(page, "scan"), f"Failed to switch back to Scan tab ({label})"
+        page.locator('#scanDestBar [data-scan-mode="check"]').click()
+        page.wait_for_timeout(120)
+        assert "is-active" in (page.locator('#scanDestBar [data-scan-mode="check"]').get_attribute("class") or "")
+        page.locator("#batchFileInput").set_input_files(str(photo_path))
+        page.wait_for_selector('#scanQueueList [data-qaction="open-sheet"]', timeout=45000)
+        page.wait_for_timeout(900)
+        page.locator('#scanQueueList [data-qaction="open-sheet"]').first.click()
+        page.wait_for_selector("#scanResultSheet:not([hidden])", timeout=10000)
+        page.wait_for_timeout(300)
+
+        sheet_snap = page.evaluate(
+            """() => ({
+              status: document.getElementById('scanSheetStatusPill')?.textContent?.trim() || '',
+              price: document.getElementById('scanSheetPrice')?.textContent?.trim() || '',
+              thumbVisible: Boolean(document.getElementById('scanSheetThumbBtn')?.offsetParent),
+              primaryBtn: document.getElementById('scanSheetPrimaryBtn')?.textContent?.trim() || '',
+            })"""
+        )
+        assert any(s in sheet_snap["status"] for s in ("Scan Complete", "Best Guess")), (
+            f"Unexpected #scanResultSheet status ({label}): {sheet_snap}"
+        )
+        assert sheet_snap["price"] != "", f"Missing price in #scanResultSheet ({label}): {sheet_snap}"
+        assert sheet_snap["thumbVisible"] is True, f"Missing 3D thumb in #scanResultSheet ({label}): {sheet_snap}"
+        assert sheet_snap["primaryBtn"] == "Scan Next Card", (
+            f"Expected 'Scan Next Card' CTA in Price Check mode ({label}): {sheet_snap}"
+        )
+        if label == "mobile":
+            page.screenshot(path=str(v17_dir / "mobile_02_result_sheet.png"), full_page=False)
+
+        page.locator("#scanSheetPrimaryBtn").click()
+        page.wait_for_timeout(150)
+        assert page.locator("#scanResultSheet:not([hidden])").count() == 0
+
+        assert not page_errors, f"V17 page errors ({label}): {page_errors}"
+        assert not local_404s, f"V17 local 404s ({label}): {local_404s}"
+        assert not [e for e in console_errors if "favicon" not in e.lower()], (
+            f"V17 console errors ({label}): {console_errors}"
+        )
+        ctx.close()

@@ -322,3 +322,36 @@ Python and JS both mirror the same weights & thresholds stored in `ml/fusion_con
 - `docs/assets/wordmark.svg` (header), `docs/assets/logo.svg` (card back in the Condition Lab and 3D viewer) and `docs/assets/icon.svg` plus PNGs (app icon and missing-picture thumbnail) are built by `tools/build_brand.py`. When one changes, raise its `?v=` in `docs/index.html`, `docs/manifest.json`, `docs/sw.js` and the JS that uses it.
 - Colours: `--prism-*` in `docs/css/bubble.css` and `--accent` in `docs/css/styles.css`. Blue to violet marks actions, selection and focus. Green (`--emerald`) is kept for prices, success and Near Mint.
 - `#prismStroke` in `docs/index.html` colours the idle scan frame.
+
+---
+
+## V17 UI Contracts & Claude Opus UX/UI Polish Lane
+
+V17 ships capture-first workflows, global `USD | CAD` conversion, a Collection stock-ticker header, direct 3D tap, and Pack / Box P&L on top of the Prism dark theme.
+
+### Claude Opus UX/UI Polish Ownership Boundary
+- **CSS / visual layout / branding polish:** `docs/css/*`, `docs/assets/*`, `docs/js/bubble-ui.js`, `docs/js/intro.js`, `docs/js/condition-guide.js`, `docs/js/specimen.js`, `docs/js/card-look.js`, and visual layout markup in `docs/index.html`.
+- **Functional / data / ML seam:** Keep `docs/js/camera.js`, `docs/js/pricing.js`, `docs/js/portfolio.js`, `docs/js/storage.js`, `docs/js/rip-pnl.js`, `docs/js/scanner-engine.js`, and `docs/data/*` untouched from UI-only polish PRs, and preserve every DOM ID / `data-*` hook below.
+
+### V17 Navigation & Global Currency Hooks
+- **5-tab dock** in both `.dock-top` and `.dock-bottom`: `data-tab="scan"` (`Scan`), `data-tab="portfolio"` (`Collection`), `data-tab="rip"` (`Pack P&L`), `data-tab="condition"` (`Condition Lab` / `Condition`), `data-tab="settings"` (`Settings`), plus `[data-rip-badge]` showing pulled card count for the active rip session.
+- **Currency toggle:** `#currencyToggleBtn` (topbar), inline quick-toggle mirrors `[data-action="toggle-currency"]` (with `[data-cur-opt="USD"|"CAD"]` and `[data-currency-label]`), and `#settingsCurrencySelect` (`USD` / `CAD`) inside Settings. Rates refresh lazily via `getFxRates()` from `docs/js/pricing.js?v=15` and format via `formatMoney(...)` from `docs/js/portfolio.js?v=15`.
+
+### V17 Scan Modes, Viewport Pause & Scan-Complete Bottom Sheet
+- **Scan mode bar:** `#scanDestBar` above `#viewfinderStage` with `[data-scan-mode="check"|"collection"|"rip"]` and `#scanModeRipBtn`. Default mode is `'check'` (Price Check).
+- **Floating Action Buttons:** `#collectionScanFab` (inside `#tab-portfolio`, launches Scan in `'collection'` mode) and `#ripScanFab` (inside `#tab-rip`, visible when an active rip session exists, launches Scan in `'rip'` mode).
+- **Viewport pause:** `IntersectionObserver` on `#viewfinderStage` (`threshold: [0, 0.35]`) calls `camera.setViewportPaused(true)` when scrolled off-screen (`intersectionRatio < 0.35`).
+- **Scan-complete bottom sheet:** `#scanResultSheet` (`#closeScanSheetBtn`, `#scanSheetStatusPill`, `#scanSheetModePill`, `#scanSheetThumbBtn`, `#scanSheetThumbImg`, `#scanSheetTitle`, `#scanSheetMeta`, `#scanSheetFinishSelect`, `#scanSheetCondSelect`, `#scanSheetPriceCard`, `#scanSheetPrice`, `#scanSheetPriceBadge`, `#scanSheetRationale`, `#scanSheetRange`, `#scanSheetCash`, `#scanSheetCredit`, `#scanSheetPrimaryBtn`, `#scanSheetSecondaryBtn`, `#scanSheetFixBtn`, `#scanSheetRetakeBtn`). Camera captures hold scanning via `camera.setReviewHold(true)` while open and resume via `camera.setReviewHold(false)` on close unless `#settingsRapidStackCheck` (`rapidStackMode`) is enabled.
+- **Queue/HUD review triggers:** `[data-hudaction="open-sheet"]` and `[data-qaction="open-sheet"]`.
+
+### V17 Collection Ticker & Direct 3D Tap
+- **Ticker container:** `.collection-ticker-card` wraps `#portfolioKpiGrid`, `#kpiMarket`, `#kpiDeltaBadge`, `#kpiMarketSub`, `#portfolioSparkline`, `#kpiCash`, `#kpiCashLabel`, `#kpiCashSub`, `#kpiCredit`, `#kpiCreditLabel`, `#kpiCreditSub`, `#kpiCount`, `#kpiCountSub`.
+- **Direct 3D tap:** `.pf-thumb-wrap` / `.pf-3d-badge` and `.pf-card-tap-area` open `card-3d-viewer.js?v=23` in both List and Binder Grid views (clicks on `button, select, input, a, label` are ignored).
+
+### V17 Pack / Box P&L Panel (`#tab-rip`)
+- **Rip builder:** `#ripSetSelect`, `#ripProductSelect`, `#ripProductMeta`, `#ripCostInput`, `#ripCostCurrencyTag`, `#ripQtyInput`, `#startRipBtn`, `#ripSessionsWrap`, `#ripSessionList`.
+- **P&L ticker:** `#ripEmptyCard`, `#ripPnlCard`, `#ripActiveProductLabel`, `#ripActiveSetLabel`, `#ripStatusPill`, `#deleteActiveRipBtn`, `#ripNetPnl`, `#ripRoiPill`, `#ripKpiCost`, `#ripKpiPulls`, `#ripKpiTopHit`, `#ripBreakevenTrack`, `#ripBreakevenBar`, `#ripBreakevenPct`, `#ripBreakevenNote`, `#ripScanPullsBtn`, `#ripManualAddBtn`, `#moveRipToCollectionBtn`, `#ripPullsCountPill`, `#ripPullsList`.
+- **Persistence:** `loadRipSessions()`, `saveRipSession()`, `deleteRipSession()`, `clearRipSessions()` from `docs/js/storage.js?v=15` and sealed product/P&L math from `docs/js/rip-pnl.js` + `docs/data/sealed-products.json.gz`.
+
+### V17 Cache & Service Worker
+- `docs/sw.js`: `CACHE_NAME = 'pokevault-static-v27'`, precaches `./js/rip-pnl.js` and `./data/sealed-products.json.gz`, assets bumped `?v=22 → ?v=23` (`pv_sw_heal_v27`). Brand assets remain `wordmark.svg?v=1`, `logo.svg?v=1`, `icon*.png?v=3`, `icon.svg?v=3`.

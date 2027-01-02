@@ -2485,7 +2485,7 @@ select.is-single-finish {
 .toast-container {
   position: fixed;
   right: calc(14px + var(--safe-right));
-  bottom: calc(74px + var(--safe-bottom));
+  bottom: calc(134px + var(--safe-bottom));
   z-index: 120;
   display: flex;
   flex-direction: column;
@@ -2496,8 +2496,8 @@ select.is-single-finish {
 
 @media (min-width: 900px) {
   .toast-container {
-    right: calc(14px + var(--safe-right));
-    bottom: calc(20px + var(--safe-bottom));
+    right: calc(24px + var(--safe-right));
+    bottom: calc(84px + var(--safe-bottom));
   }
 }
 
