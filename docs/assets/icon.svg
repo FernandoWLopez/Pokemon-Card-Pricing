@@ -1,1 +1,80 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="PokéVault"><defs><radialGradient id="g" cx=".5" cy=".42" r=".72"><stop stop-color="#26306a"/><stop offset=".5" stop-color="#141a38"/><stop offset="1" stop-color="#0b0e14"/></radialGradient><radialGradient id="h"><stop stop-color="#6f8cff" stop-opacity=".42"/><stop offset="1" stop-color="#6f8cff" stop-opacity="0"/></radialGradient></defs><rect width="512" height="512" fill="url(#g)"/><ellipse cx="256" cy="262" rx="236" ry="220" fill="url(#h)"/><path d="M84,74L150,228L104,262Z" fill="#38c0cd" stroke="#38c0cd" stroke-linejoin="round"/><path d="M84,74L206,214L150,228Z" fill="#8adef1" stroke="#8adef1" stroke-linejoin="round"/><path d="M104,262L150,228L196,300Z" fill="#58caf1" stroke="#58caf1" stroke-linejoin="round"/><path d="M150,228L206,214L196,300Z" fill="#79ccfb" stroke="#79ccfb" stroke-linejoin="round"/><path d="M206,214L256,250L196,300Z" fill="#aad7ff" stroke="#aad7ff" stroke-linejoin="round"/><path d="M104,262L196,300L122,330Z" fill="#3ba7ce" stroke="#3ba7ce" stroke-linejoin="round"/><path d="M122,330L196,300L190,408Z" fill="#49b7f5" stroke="#49b7f5" stroke-linejoin="round"/><path d="M196,300L256,372L190,408Z" fill="#79baff" stroke="#79baff" stroke-linejoin="round"/><path d="M196,300L256,250L256,372Z" fill="#98c5ff" stroke="#98c5ff" stroke-linejoin="round"/><path d="M190,408L256,372L256,446Z" fill="#527cc8" stroke="#527cc8" stroke-linejoin="round"/><path d="M428,74L362,228L408,262Z" fill="#916fce" stroke="#916fce" stroke-linejoin="round"/><path d="M428,74L306,214L362,228Z" fill="#b7a8ff" stroke="#b7a8ff" stroke-linejoin="round"/><path d="M408,262L362,228L316,300Z" fill="#a287fc" stroke="#a287fc" stroke-linejoin="round"/><path d="M362,228L306,214L316,300Z" fill="#9fa0ff" stroke="#9fa0ff" stroke-linejoin="round"/><path d="M306,214L256,250L316,300Z" fill="#b0c1ff" stroke="#b0c1ff" stroke-linejoin="round"/><path d="M408,262L316,300L390,330Z" fill="#8267c4" stroke="#8267c4" stroke-linejoin="round"/><path d="M390,330L316,300L322,408Z" fill="#8d77e5" stroke="#8d77e5" stroke-linejoin="round"/><path d="M316,300L256,372L322,408Z" fill="#919aff" stroke="#919aff" stroke-linejoin="round"/><path d="M316,300L256,250L256,372Z" fill="#98b3ff" stroke="#98b3ff" stroke-linejoin="round"/><path d="M322,408L256,372L256,446Z" fill="#5864b3" stroke="#5864b3" stroke-linejoin="round"/><path d="M146,290L176,276L214,300L222,328L186,336L158,320Z" fill="#0d1030" stroke="#0d1030" stroke-width="10" stroke-linejoin="round"/><circle cx="194" cy="299" r="11" fill="#fff"/><circle cx="176" cy="317" r="5" fill="#8fd0ff"/><path d="M366,290L336,276L298,300L290,328L326,336L354,320Z" fill="#0d1030" stroke="#0d1030" stroke-width="10" stroke-linejoin="round"/><circle cx="326" cy="299" r="11" fill="#fff"/><circle cx="308" cy="317" r="5" fill="#8fd0ff"/><path d="M244,370L268,370L256,384Z" fill="#0d1030" stroke="#0d1030" stroke-width="5" stroke-linejoin="round"/><path d="M256,94L260.4,123.6L290,128L260.4,132.4L256,162L251.6,132.4L222,128L251.6,123.6Z" fill="#fff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="PokéVault">
+  <defs>
+    <radialGradient id="bg" cx=".5" cy=".45" r=".72">
+      <stop offset="0" stop-color="#2b1f4c"/>
+      <stop offset=".52" stop-color="#17142b"/>
+      <stop offset="1" stop-color="#0b0e14"/>
+    </radialGradient>
+    <radialGradient id="halo" cx=".5" cy=".34" r=".48">
+      <stop offset="0" stop-color="#b83276" stop-opacity=".22"/>
+      <stop offset=".55" stop-color="#6b44a8" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#0b0e14" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sh" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#03050c" stop-opacity=".58"/>
+      <stop offset=".7" stop-color="#03050c" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#03050c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="topShell" cx=".38" cy=".24" r=".78">
+      <stop offset="0" stop-color="#8b7bd6"/>
+      <stop offset=".34" stop-color="#5e4ea2"/>
+      <stop offset=".78" stop-color="#3e3373"/>
+      <stop offset="1" stop-color="#28204f"/>
+    </radialGradient>
+    <radialGradient id="domeL" cx=".58" cy=".36" r=".76">
+      <stop offset="0" stop-color="#ff99c6"/>
+      <stop offset=".28" stop-color="#cc4280"/>
+      <stop offset=".75" stop-color="#8d2153"/>
+      <stop offset="1" stop-color="#5c1336"/>
+    </radialGradient>
+    <radialGradient id="domeR" cx=".42" cy=".36" r=".76">
+      <stop offset="0" stop-color="#ff99c6"/>
+      <stop offset=".28" stop-color="#cc4280"/>
+      <stop offset=".75" stop-color="#8d2153"/>
+      <stop offset="1" stop-color="#5c1336"/>
+    </radialGradient>
+    <radialGradient id="botShell" cx=".44" cy=".42" r=".72">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".58" stop-color="#f1f2f8"/>
+      <stop offset=".85" stop-color="#cfd3e0"/>
+      <stop offset="1" stop-color="#8e94a8"/>
+    </radialGradient>
+    <radialGradient id="btnFace" cx=".40" cy=".34" r=".7">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".68" stop-color="#d8dce8"/>
+      <stop offset="1" stop-color="#8d93a8"/>
+    </radialGradient>
+    <clipPath id="ballClip">
+      <circle cx="256" cy="252" r="200"/>
+    </clipPath>
+    <clipPath id="topClip">
+      <path d="M52 248 A204 204 0 0 1 460 248 C398 292 312 312 256 312 C200 312 114 292 52 248 Z"/>
+    </clipPath>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="230" r="228" fill="url(#halo)"/>
+  <ellipse cx="256" cy="456" rx="164" ry="26" fill="url(#sh)"/>
+  <g clip-path="url(#ballClip)">
+    <circle cx="256" cy="252" r="200" fill="url(#botShell)"/>
+    <path d="M50 244 C114 288 188 308 256 308 C324 308 398 288 462 244 L462 276 C398 320 324 338 256 338 C188 338 114 320 50 276 Z" fill="#16181f"/>
+    <path d="M52 274 C114 316 188 334 256 334 C324 334 398 316 460 274" fill="none" stroke="#0b0d12" stroke-width="6"/>
+    <path d="M52 276 C114 318 188 336 256 336 C324 336 398 318 460 276" fill="none" stroke="#c8cedd" stroke-width="2.5" opacity=".55"/>
+    <path d="M50 48 H462 V248 C398 292 314 312 256 312 C198 312 114 292 50 248 Z" fill="url(#topShell)"/>
+    <g clip-path="url(#topClip)">
+      <path d="M58 192 C78 122 138 72 212 52 C194 114 140 166 58 192 Z" fill="url(#domeL)" stroke="#0d0f14" stroke-width="7"/>
+      <path d="M454 192 C434 122 374 72 300 52 C318 114 372 166 454 192 Z" fill="url(#domeR)" stroke="#0d0f14" stroke-width="7"/>
+      <ellipse cx="144" cy="112" rx="32" ry="13" transform="rotate(-34 144 112)" fill="#ffffff" opacity=".46"/>
+      <ellipse cx="368" cy="112" rx="32" ry="13" transform="rotate(34 368 112)" fill="#ffffff" opacity=".40"/>
+      <ellipse cx="222" cy="114" rx="38" ry="18" transform="rotate(-26 222 114)" fill="#e8e5ff" opacity=".26"/>
+      <circle cx="198" cy="134" r="9" fill="#ffffff" opacity=".8"/>
+    </g>
+    <path d="M168 214 L208 134 L256 176 L304 134 L344 214 L308 220 L294 184 L256 216 L218 184 L204 220 Z" fill="#f6f7fb" stroke="#0d0f14" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M180 206 L210 146 L256 186 L236 190 L214 172 L198 208 Z" fill="#ffffff" opacity=".7"/>
+    <path d="M52 248 C114 290 188 308 256 308 C324 308 398 290 460 248" fill="none" stroke="#0d0f14" stroke-width="8"/>
+  </g>
+  <circle cx="256" cy="252" r="200" fill="none" stroke="#0d0f14" stroke-width="9"/>
+  <circle cx="256" cy="306" r="64" fill="#0d0f14"/>
+  <circle cx="256" cy="306" r="46" fill="#232730" stroke="#0d0f14" stroke-width="4"/>
+  <circle cx="256" cy="306" r="36" fill="url(#btnFace)" stroke="#0d0f14" stroke-width="4"/>
+  <ellipse cx="246" cy="294" rx="14" ry="8" transform="rotate(-24 246 294)" fill="#ffffff" opacity=".65"/>
+</svg>
