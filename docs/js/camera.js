@@ -65,7 +65,7 @@ const BLUR_TENENGRAD_SOFT_MIN = 220;
 const CAPTURE_HOLD_MS = 1800;
 const CARD_REMOVAL_STREAK = 4; // ~300ms at 75ms cadence
 const CARD_SWAP_L1_DIFF = 26;
-const FRAME_STABLE_L1_MAX = 14;
+const FRAME_STABLE_L1_MAX = 18;
 const THUMB_W = 16;
 const THUMB_H = 22;
 const SHUTTER_REENABLE_MS = 450;
@@ -146,11 +146,13 @@ export class GreenRingCamera {
     this.soundEnabled = true;
     this.autoPausedReason = null;
     this.active = false;
-    this.qualityState = 'idle'; // 'idle' | 'searching' | 'aligning' | 'locked' | 'glare' | 'blurry' | 'capturing' | 'captured' | 'swap'
+    this.qualityState = 'idle'; // 'idle' | 'searching' | 'aligning' | 'locked' | 'glare' | 'blurry' | 'capturing' | 'captured' | 'swap' | 'paused'
     this.lockStreak = 0;
     this.blurStreak = 0;
     this._idleSearchStreak = 0;
     this._lastActivityTs = 0;
+    this._reviewHold = false;
+    this._viewportPaused = false;
     this.lastAutoCaptureTs = 0;
     this.sampleTimer = null;
     this._sampleTimeout = null;
@@ -214,6 +216,43 @@ export class GreenRingCamera {
 
   markActivity() {
     this._lastActivityTs = Date.now();
+  }
+
+  setReviewHold(held) {
+    const next = Boolean(held);
+    if (next === this._reviewHold) return;
+    this._reviewHold = next;
+    this._syncPauseState();
+  }
+
+  setViewportPaused(paused) {
+    const next = Boolean(paused);
+    if (next === this._viewportPaused) return;
+    this._viewportPaused = next;
+    this._syncPauseState();
+  }
+
+  _syncPauseState() {
+    if (this._reviewHold || this._viewportPaused) {
+      this.lockStreak = 0;
+      this.blurStreak = 0;
+      this._captureConfirmUntil = 0;
+      this._clearCaptureConfirmTimer();
+      this._setRingState(
+        'paused',
+        this._reviewHold ? '✓ Scan Complete — Review card' : 'Camera paused while scrolling'
+      );
+      return;
+    }
+    if (this.active) {
+      this._awaitingCardRemoval = false;
+      this._removalStreak = 0;
+      this._lastCaptureThumb = null;
+      this._prevSampleThumb = null;
+      this.lockStreak = 0;
+      this.markActivity();
+      this._setRingState('searching', 'Center card in ring');
+    }
   }
 
   async start() {
@@ -392,6 +431,8 @@ export class GreenRingCamera {
     this._hideFallback();
     this.active = true;
     this.autoPausedReason = null;
+    this._reviewHold = false;
+    this._viewportPaused = false;
     this.lockStreak = 0;
     this.blurStreak = 0;
     this._idleSearchStreak = 0;
@@ -500,6 +541,9 @@ export class GreenRingCamera {
   }
 
   _computeNextMobileDelay() {
+    if (this._reviewHold || this._viewportPaused) {
+      return 500;
+    }
     if (Date.now() < this._captureConfirmUntil) {
       return Math.max(MOBILE_SAMPLE_INTERVAL_MS, this._captureConfirmUntil - Date.now() + 20);
     }
@@ -511,6 +555,10 @@ export class GreenRingCamera {
   }
 
   _shouldIdleSleep() {
+    if (this._reviewHold) {
+      this.markActivity();
+      return false;
+    }
     if (!this.ecoMode || this._capturingBurst || this._lastActivityTs <= 0) return false;
     const sleepLimit = isMobilePhone() ? MOBILE_IDLE_SLEEP_MS : DESKTOP_IDLE_SLEEP_MS;
     if (Date.now() - this._lastActivityTs < sleepLimit) return false;
@@ -724,6 +772,8 @@ export class GreenRingCamera {
       this.videoEl.srcObject = null;
     }
     this.active = false;
+    this._reviewHold = false;
+    this._viewportPaused = false;
     this.torchOn = false;
     this.torchSupported = false;
     this.zoomCaps = defaultZoomCapabilities();
@@ -1078,7 +1128,7 @@ export class GreenRingCamera {
           if (this.shutterBtnEl && this.active) {
             this.shutterBtnEl.disabled = false;
           }
-          if (this.active) {
+          if (this.active && !this._reviewHold && !this._viewportPaused) {
             this._setRingState('searching', 'Center card in ring');
           }
         }
@@ -1364,22 +1414,7 @@ export class GreenRingCamera {
     }
   }
 
-  _clearCaptureTimers() {
-    const clearT =
-      typeof window !== 'undefined' && typeof window.clearTimeout === 'function'
-        ? window.clearTimeout.bind(window)
-        : clearTimeout;
-    if (this._captureConfirmTimer !== null) {
-      clearT(this._captureConfirmTimer);
-      this._captureConfirmTimer = null;
-    }
-    if (this._shutterEnableTimer !== null) {
-      clearT(this._shutterEnableTimer);
-      this._shutterEnableTimer = null;
-    }
-  }
-
-  _enterCapturedState(sourceLabel, sessionId = this._sessionId) {
+  _clearCaptureConfirmTimer() {
     if (this._captureConfirmTimer !== null) {
       const clearT =
         typeof window !== 'undefined' && typeof window.clearTimeout === 'function'
@@ -1388,6 +1423,22 @@ export class GreenRingCamera {
       clearT(this._captureConfirmTimer);
       this._captureConfirmTimer = null;
     }
+  }
+
+  _clearCaptureTimers() {
+    const clearT =
+      typeof window !== 'undefined' && typeof window.clearTimeout === 'function'
+        ? window.clearTimeout.bind(window)
+        : clearTimeout;
+    this._clearCaptureConfirmTimer();
+    if (this._shutterEnableTimer !== null) {
+      clearT(this._shutterEnableTimer);
+      this._shutterEnableTimer = null;
+    }
+  }
+
+  _enterCapturedState(sourceLabel, sessionId = this._sessionId) {
+    this._clearCaptureConfirmTimer();
 
     const holdMs = isMobilePhone() && this.ecoMode ? MOBILE_CAPTURE_HOLD_MS : CAPTURE_HOLD_MS;
     this._lastCaptureThumb = this._extractGrayThumb();
@@ -1406,7 +1457,15 @@ export class GreenRingCamera {
         : setTimeout;
     this._captureConfirmTimer = setT(() => {
       this._captureConfirmTimer = null;
-      if (sessionId !== this._sessionId || !this.active || this._capturingBurst) return;
+      if (
+        sessionId !== this._sessionId ||
+        !this.active ||
+        this._capturingBurst ||
+        this._reviewHold ||
+        this._viewportPaused
+      ) {
+        return;
+      }
       this._captureConfirmUntil = 0;
       if (this._awaitingCardRemoval) {
         this._setRingState('swap', 'Captured — Swap to next card');
@@ -1557,6 +1616,9 @@ export class GreenRingCamera {
   }
 
   _sampleFrame() {
+    if (this._reviewHold || this._viewportPaused) {
+      return;
+    }
     if (
       this._samplingFrame ||
       this._capturingBurst ||
@@ -1581,7 +1643,7 @@ export class GreenRingCamera {
       const lockReadyReq = mobileEco ? MOBILE_LOCK_READY_STREAK : LOCK_READY_STREAK;
       const autoStreakReq = mobileEco ? MOBILE_AUTO_CAPTURE_STREAK : AUTO_CAPTURE_STREAK;
       const cooldownReq = mobileEco ? MOBILE_AUTO_CAPTURE_COOLDOWN_MS : AUTO_CAPTURE_COOLDOWN_MS;
-      const roi = this._computeVideoRingRect(0.03);
+      const roi = this._computeVideoRingRect(0.07);
       this.sampleCtx.drawImage(
         this.videoEl,
         roi.x,
@@ -1634,11 +1696,11 @@ export class GreenRingCamera {
       // Evaluate ring quality state + Focus / Blur Coach
       const edgesWellFramed =
         (metrics.sidesAligned ?? 4) >= 3 ||
-        (metrics.edgeContrast >= 22 && (metrics.sidesAligned ?? 4) >= 2);
+        (metrics.edgeContrast >= 20 && (metrics.sidesAligned ?? 4) >= 2);
       let nextState = 'searching';
       let message = 'Center card in ring';
 
-      if (metrics.glareRatio > 0.22) {
+      if (metrics.glareRatio > 0.30) {
         nextState = 'glare';
         message = 'Tilt slightly to cut glare';
         this.lockStreak = 0;
@@ -1656,9 +1718,9 @@ export class GreenRingCamera {
       } else if (
         metrics.edgeContrast >= 14 &&
         edgesWellFramed &&
-        metrics.sharpness >= 65 &&
+        metrics.sharpness >= 58 &&
         !metrics.isBlurry &&
-        metrics.interiorStd >= 22
+        metrics.interiorStd >= 20
       ) {
         this.blurStreak = 0;
         if (!metrics.isSteady) {
@@ -1681,7 +1743,7 @@ export class GreenRingCamera {
         if (!edgesWellFramed) {
           message = 'Align all 4 card edges';
         } else {
-          message = metrics.sharpness < 65 ? 'Focus sharpening — hold steady' : 'Align card edges inside ring';
+          message = metrics.sharpness < 58 ? 'Focus sharpening — hold steady' : 'Align card edges inside ring';
         }
         this.lockStreak = 0;
       } else {
@@ -1720,7 +1782,7 @@ export class GreenRingCamera {
 
   _setRingState(state, message, metrics = null) {
     this.qualityState = state;
-    // Preserve 'captured' and 'swap' as first-class visual states; map 'blurry' -> 'glare' and 'capturing' -> 'locked'
+    // Preserve 'captured', 'swap', and 'paused' as first-class visual states; map 'blurry' -> 'glare' and 'capturing' -> 'locked'
     const visualState = state === 'blurry' ? 'glare' : state === 'capturing' ? 'locked' : state;
     if (this.overlayEl && visualState !== this._lastVisualState) {
       this.overlayEl.dataset.ringState = visualState;
@@ -1786,7 +1848,7 @@ export function computeThumbL1Diff(a, b) {
  * Computes fast CV quality metrics on a ring ROI (typically 160×224):
  * - sharpness: variance of 4-neighbor Laplacian in card interior
  * - tenengrad: mean squared normalized Sobel gradient energy in card interior
- * - edgeContrast: mean gradient magnitude near the 4 perimeter strips
+ * - edgeContrast: mean of the 4 sides' per-scanline peak 1D step-edge values
  * - glareRatio: fraction of near-white specular clipped pixels
  * - interiorStd: luma standard deviation (rejects flat walls/desks)
  * - isBlurry: calibrated blur flag (catches out-of-focus / close-up shots)
@@ -1848,9 +1910,9 @@ export function analyzeCardRingFrame(rgba, w, h) {
   const lumaMean = count > 0 ? lumaSum / count : 0;
   const interiorStd = count > 0 ? Math.sqrt(Math.max(0, lumaSqSum / count - lumaMean * lumaMean)) : 0;
 
-  // Edge contrast along the 4 ring borders (outer 9% band)
-  const bx = Math.max(4, Math.floor(w * 0.08));
-  const by = Math.max(4, Math.floor(h * 0.08));
+  // Edge contrast along the 4 ring borders (per-scanline peak 1D step-edge across outer 18% band)
+  const bx = Math.max(8, Math.floor(w * 0.18));
+  const by = Math.max(10, Math.floor(h * 0.18));
   let leftSum = 0;
   let leftCnt = 0;
   let rightSum = 0;
@@ -1860,33 +1922,55 @@ export function analyzeCardRingFrame(rgba, w, h) {
   let botSum = 0;
   let botCnt = 0;
 
-  // Left & right border vertical edges
+  const leftMaxX = Math.min(bx, w - 2);
+  const rightMinX = Math.max(2, w - bx);
+  const topMaxY = Math.min(by, h - 2);
+  const botMinY = Math.max(2, h - by);
+
+  // Left & right border vertical edges (per-scanline peak |gray[x+2] - gray[x-2]|)
   for (let y = by; y < h - by; y += 2) {
     const row = y * w;
-    for (let x = 2; x < bx; x += 2) {
-      leftSum += Math.abs(gray[row + x + 1] - gray[row + x - 1]);
+    if (leftMaxX > 2) {
+      let maxG = 0;
+      for (let x = 2; x < leftMaxX; x += 1) {
+        const g = Math.abs(gray[row + x + 2] - gray[row + x - 2]);
+        if (g > maxG) maxG = g;
+      }
+      leftSum += maxG;
       leftCnt += 1;
     }
-    for (let x = w - bx; x < w - 2; x += 2) {
-      rightSum += Math.abs(gray[row + x + 1] - gray[row + x - 1]);
+    if (rightMinX < w - 2) {
+      let maxG = 0;
+      for (let x = rightMinX; x < w - 2; x += 1) {
+        const g = Math.abs(gray[row + x + 2] - gray[row + x - 2]);
+        if (g > maxG) maxG = g;
+      }
+      rightSum += maxG;
       rightCnt += 1;
     }
   }
-  // Top & bottom border horizontal edges
+  // Top & bottom border horizontal edges (per-scanline peak |gray[y+2] - gray[y-2]|)
   for (let x = bx; x < w - bx; x += 2) {
-    for (let y = 2; y < by; y += 2) {
-      topSum += Math.abs(gray[(y + 1) * w + x] - gray[(y - 1) * w + x]);
+    if (topMaxY > 2) {
+      let maxG = 0;
+      for (let y = 2; y < topMaxY; y += 1) {
+        const g = Math.abs(gray[(y + 2) * w + x] - gray[(y - 2) * w + x]);
+        if (g > maxG) maxG = g;
+      }
+      topSum += maxG;
       topCnt += 1;
     }
-    for (let y = h - by; y < h - 2; y += 2) {
-      botSum += Math.abs(gray[(y + 1) * w + x] - gray[(y - 1) * w + x]);
+    if (botMinY < h - 2) {
+      let maxG = 0;
+      for (let y = botMinY; y < h - 2; y += 1) {
+        const g = Math.abs(gray[(y + 2) * w + x] - gray[(y - 2) * w + x]);
+        if (g > maxG) maxG = g;
+      }
+      botSum += maxG;
       botCnt += 1;
     }
   }
 
-  const gradSum = leftSum + rightSum + topSum + botSum;
-  const gradCount = leftCnt + rightCnt + topCnt + botCnt;
-  const edgeContrast = gradCount > 0 ? gradSum / gradCount : 0;
   const leftEdge = leftCnt > 0 ? Math.round((leftSum / leftCnt) * 10) / 10 : 0;
   const rightEdge = rightCnt > 0 ? Math.round((rightSum / rightCnt) * 10) / 10 : 0;
   const topEdge = topCnt > 0 ? Math.round((topSum / topCnt) * 10) / 10 : 0;
@@ -1894,8 +1978,9 @@ export function analyzeCardRingFrame(rgba, w, h) {
   const sideContrasts = [leftEdge, rightEdge, topEdge, botEdge];
   let sidesAligned = 0;
   for (let i = 0; i < 4; i++) {
-    if (sideContrasts[i] >= 8.0) sidesAligned += 1;
+    if (sideContrasts[i] >= 12.0) sidesAligned += 1;
   }
+  const edgeContrast = Math.round(((leftEdge + rightEdge + topEdge + botEdge) / 4) * 10) / 10;
   const glareRatio = glareCount / Math.max(1, n);
   const sharpnessRounded = Math.round(sharpness);
   const tenengradRounded = Math.round(tenengrad);
@@ -1906,7 +1991,7 @@ export function analyzeCardRingFrame(rgba, w, h) {
   return {
     sharpness: sharpnessRounded,
     tenengrad: tenengradRounded,
-    edgeContrast: Math.round(edgeContrast * 10) / 10,
+    edgeContrast,
     sidesAligned,
     sideContrasts,
     interiorStd: Math.round(interiorStd * 10) / 10,

@@ -17,6 +17,7 @@ const STORES = {
 
 const JUSTTCG_KEY_STORAGE = 'pokescanner_justtcg_api_key';
 const GEMINI_KEY_STORAGE = 'pokescanner_gemini_api_key';
+const RIP_SESSIONS_KEY = 'pokevault_rip_sessions_v1';
 export const PRICE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -35,6 +36,8 @@ let memoryJustTcgKey = '';
 let justTcgKeyStorageFailed = false;
 let memoryGeminiKey = '';
 let geminiKeyStorageFailed = false;
+let memoryRipSessions = [];
+let ripSessionsStorageFailed = false;
 
 let settingsCacheGen = 0;
 let settingsCacheValid = false;
@@ -773,12 +776,27 @@ export async function loadSettings(defaults) {
   return merged;
 }
 
+function normalizeCurrencyAndStackFields(settingsObj) {
+  if (!isPlainObject(settingsObj)) return settingsObj;
+  const next = { ...settingsObj };
+  next.displayCurrency = settingsObj.displayCurrency === 'CAD' ? 'CAD' : 'USD';
+  const rawFx = settingsObj.usdToCad;
+  const fx =
+    rawFx !== undefined && rawFx !== null && rawFx !== '' && typeof rawFx !== 'boolean'
+      ? Number(rawFx)
+      : NaN;
+  next.usdToCad = Number.isFinite(fx) && fx > 0.8 && fx < 2.5 ? fx : 1.39;
+  next.rapidStackMode = settingsObj.rapidStackMode === true;
+  return next;
+}
+
 export async function saveSettings(settings) {
   invalidateSettingsCache();
+  const normalized = normalizeCurrencyAndStackFields(settings);
   try {
     return await idbPut(STORES.SETTINGS, {
       key: 'appSettings',
-      value: settings,
+      value: normalized,
       updatedAt: new Date().toISOString(),
     });
   } finally {
@@ -935,6 +953,39 @@ function deepMergeSettings(base, saved) {
   if (typeof saved.ecoMode === 'boolean') out.ecoMode = saved.ecoMode;
   if (typeof saved.soundEffects === 'boolean') out.soundEffects = saved.soundEffects;
   if (typeof saved.useOcr === 'boolean') out.useOcr = saved.useOcr;
+
+  if (saved.displayCurrency === 'CAD' || saved.displayCurrency === 'USD') {
+    out.displayCurrency = saved.displayCurrency;
+  } else if (out.displayCurrency !== 'CAD' && out.displayCurrency !== 'USD') {
+    out.displayCurrency = 'USD';
+  }
+
+  if (
+    saved.usdToCad !== undefined &&
+    saved.usdToCad !== null &&
+    saved.usdToCad !== '' &&
+    typeof saved.usdToCad !== 'boolean'
+  ) {
+    const fx = Number(saved.usdToCad);
+    if (Number.isFinite(fx) && fx > 0.8 && fx < 2.5) {
+      out.usdToCad = fx;
+    }
+  }
+  if (
+    typeof out.usdToCad !== 'number' ||
+    !Number.isFinite(out.usdToCad) ||
+    out.usdToCad <= 0.8 ||
+    out.usdToCad >= 2.5
+  ) {
+    out.usdToCad = 1.39;
+  }
+
+  if (typeof saved.rapidStackMode === 'boolean') {
+    out.rapidStackMode = saved.rapidStackMode;
+  } else if (typeof out.rapidStackMode !== 'boolean') {
+    out.rapidStackMode = false;
+  }
+
   return out;
 }
 
@@ -983,6 +1034,113 @@ export function setGeminiApiKey(key) {
     geminiKeyStorageFailed = false;
   } catch {
     geminiKeyStorageFailed = true;
+  }
+}
+
+// ── Rip Sessions Persistence (localStorage with safe memory fallback) ───────
+
+function sanitizeRipSessionList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const byId = new Map();
+  for (let i = 0; i < rawList.length; i++) {
+    const row = rawList[i];
+    if (!isPlainObject(row)) continue;
+    if (typeof row.ripId !== 'string') continue;
+    const ripId = row.ripId.trim();
+    if (!ripId) continue;
+    const sanitized = { ...cloneRecord(row), ripId };
+    const existing = byId.get(ripId);
+    if (!existing) {
+      byId.set(ripId, sanitized);
+    } else {
+      const prevTs = String(existing.updatedAt || existing.createdAt || '');
+      const nextTs = String(sanitized.updatedAt || sanitized.createdAt || '');
+      if (nextTs >= prevTs) byId.set(ripId, sanitized);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) =>
+    String(b.updatedAt || b.createdAt || '').localeCompare(
+      String(a.updatedAt || a.createdAt || '')
+    )
+  );
+}
+
+function readRipSessionsRaw() {
+  if (ripSessionsStorageFailed || typeof localStorage === 'undefined') {
+    return sanitizeRipSessionList(memoryRipSessions);
+  }
+  try {
+    const raw = localStorage.getItem(RIP_SESSIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return sanitizeRipSessionList(parsed);
+  } catch {
+    return sanitizeRipSessionList(memoryRipSessions);
+  }
+}
+
+function writeRipSessionsRaw(sessions) {
+  const clean = sanitizeRipSessionList(sessions);
+  memoryRipSessions = cloneRecord(clean);
+  if (typeof localStorage === 'undefined') return clean;
+  try {
+    localStorage.setItem(RIP_SESSIONS_KEY, JSON.stringify(clean));
+    ripSessionsStorageFailed = false;
+  } catch {
+    ripSessionsStorageFailed = true;
+  }
+  return clean;
+}
+
+export function loadRipSessions() {
+  return readRipSessionsRaw();
+}
+
+export function saveRipSession(session) {
+  if (!isPlainObject(session) || typeof session.ripId !== 'string' || !session.ripId.trim()) {
+    throw new Error('saveRipSession requires a plain object with a non-empty ripId.');
+  }
+  const now = new Date().toISOString();
+  const ripId = session.ripId.trim();
+  const current = readRipSessionsRaw();
+  const existingIdx = current.findIndex((s) => s.ripId === ripId);
+  const existing = existingIdx >= 0 ? current[existingIdx] : null;
+  const savedRecord = {
+    ...cloneRecord(session),
+    ripId,
+    createdAt: sanitizeAddedAt(session.createdAt ?? existing?.createdAt, now),
+    updatedAt: now,
+  };
+  if (existingIdx >= 0) {
+    current[existingIdx] = savedRecord;
+  } else {
+    current.push(savedRecord);
+  }
+  writeRipSessionsRaw(current);
+  return cloneRecord(savedRecord);
+}
+
+export function deleteRipSession(ripId) {
+  if (typeof ripId !== 'string' || !ripId.trim()) return false;
+  const id = ripId.trim();
+  const current = readRipSessionsRaw();
+  const next = current.filter((s) => s.ripId !== id);
+  if (next.length === current.length) return false;
+  writeRipSessionsRaw(next);
+  return true;
+}
+
+export function clearRipSessions() {
+  memoryRipSessions = [];
+  if (typeof localStorage === 'undefined') {
+    ripSessionsStorageFailed = false;
+    return;
+  }
+  try {
+    localStorage.removeItem(RIP_SESSIONS_KEY);
+    ripSessionsStorageFailed = false;
+  } catch {
+    ripSessionsStorageFailed = true;
   }
 }
 

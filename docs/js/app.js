@@ -20,6 +20,8 @@ import {
   formatPriceSourceStrip,
   recommendBestPrice,
   getEurToUsdRate,
+  getFxRates,
+  getCachedUsdToCadRate,
   releaseFallbackIndex,
 } from './pricing.js?v=15';
 import {
@@ -29,6 +31,10 @@ import {
   valuateItem,
   evaluatePortfolio,
   buildSparklineSvg,
+  formatCad,
+  formatMoney,
+  convertUsdToDisplay,
+  convertDisplayToUsd,
 } from './portfolio.js?v=15';
 import {
   getPortfolioItems,
@@ -50,8 +56,22 @@ import {
   importPortfolioJSON,
   exportPortfolioCSV,
   generateUid,
+  loadRipSessions,
+  saveRipSession,
+  deleteRipSession,
+  clearRipSessions,
 } from './storage.js?v=15';
 import { buildDeepLinks } from './deep-links.js?v=15';
+import {
+  DEFAULT_SEALED_TEMPLATES,
+  loadSealedProducts,
+  getSealedProductsForSet,
+  createRipSession,
+  addPullToRipSession,
+  removePullFromRipSession,
+  updatePullInRipSession,
+  computeRipPnl,
+} from './rip-pnl.js';
 
 // Lightweight static tier metadata (matches CONTRACTS.md & condition-guide.js)
 // so initial boot never blocks on loading/parsing condition-guide.js + specimen.js + card-look.js.
@@ -107,6 +127,36 @@ function formatUsd(amount) {
   return `${USD_FMT.format(amount)} USD`;
 }
 
+function getActiveCurrency() {
+  return state.settings?.displayCurrency === 'CAD' ? 'CAD' : 'USD';
+}
+
+function formatActiveMoney(usdAmount) {
+  if (usdAmount == null || !Number.isFinite(usdAmount)) return '—';
+  return formatMoney(usdAmount, state.settings, state.settings.usdToCad);
+}
+
+function formatSignedActiveMoney(usdDelta) {
+  if (usdDelta == null || !Number.isFinite(usdDelta)) return '—';
+  if (usdDelta > 0.004) return `+${formatActiveMoney(usdDelta)}`;
+  if (usdDelta < -0.004) return `-${formatActiveMoney(Math.abs(usdDelta))}`;
+  return formatActiveMoney(0);
+}
+
+function formatDisplayRange(bestPrice) {
+  if (!bestPrice || !bestPrice.hasPrice) return '—';
+  if (getActiveCurrency() !== 'CAD') return bestPrice.rangeText || '—';
+  const lowDisp = convertUsdToDisplay(bestPrice.lowUsd, state.settings, state.settings.usdToCad);
+  const midDisp = convertUsdToDisplay(bestPrice.midUsd, state.settings, state.settings.usdToCad);
+  const euDisp = convertUsdToDisplay(bestPrice.euUsd, state.settings, state.settings.usdToCad);
+  if (lowDisp != null && midDisp != null && midDisp >= lowDisp) {
+    return `CA${USD_FMT.format(lowDisp)} – CA${USD_FMT.format(midDisp)}`;
+  }
+  if (lowDisp != null) return `From CA${USD_FMT.format(lowDisp)}`;
+  if (euDisp != null) return `EU Ref CA${USD_FMT.format(euDisp)}`;
+  return '—';
+}
+
 function formatEur(amount) {
   if (amount == null || !Number.isFinite(amount)) return '—';
   return `${EUR_FMT.format(amount)} EUR`;
@@ -116,11 +166,20 @@ function formatEur(amount) {
 
 const state = {
   activeTab: 'scan',
+  scanMode: 'check', // 'check' | 'collection' | 'rip'
+  reviewSheetQid: null,
   portfolioViewMode: 'list',
   settings: structuredClone(DEFAULT_SETTINGS),
   portfolio: [],
   snapshots: [],
   scanQueue: [], // [{ qid, previewDataUrl, cropCanvas, lastScanResult, baseCandidates, baseLookAlikeWarning, baseLookAlikeReason, refineSerial, refineFinish, refinedActive, suggestedFinish, userChangedFinish, candidates, selectedIdx, lookAlikeWarning, lookAlikeReason, ocr, mode, timingsMs, finish, condition, qty, pricing, pricingLoading, sourceLabel }]
+  ripSessions: [],
+  activeRipId: null,
+  sealedIndex: null,
+  catalogSets: [],
+  catalogSetsPromise: null,
+  sealedIndexPromise: null,
+  ripProductOptions: [],
   filters: {
     query: '',
     condition: 'ALL',
@@ -135,6 +194,7 @@ const state = {
   conditionLabMounting: false,
   benchmarksLoaded: false,
   searchModalTargetQid: null, // null = add to portfolio/queue directly, string = override queue item
+  searchModalTargetMode: 'default', // 'default' | 'override' | 'rip'
   camera: null,
   resumeCameraAfterModal: false,
   processingCount: 0,
@@ -455,7 +515,7 @@ function formatFinishOptionLabel(finish, pricing, isSingle = false) {
     }
   }
   if (unitPrice != null) {
-    label = `${label} — ${formatUsd(unitPrice)}`;
+    label = `${label} — ${formatActiveMoney(unitPrice)}`;
   }
   if (isSingle && pricing) {
     return `${label} (Only print)`;
@@ -910,7 +970,7 @@ function resumeCameraAfterModal() {
 
 function loadCard3DViewerMod() {
   if (!_card3dModPromise) {
-    _card3dModPromise = import('./card-3d-viewer.js?v=22').catch((err) => {
+    _card3dModPromise = import('./card-3d-viewer.js?v=23').catch((err) => {
       _card3dModPromise = null;
       throw err;
     });
@@ -997,13 +1057,20 @@ function switchTab(tabName) {
   });
 
   // Pause camera unconditionally when leaving Scan tab to save mobile battery & stop mid-start streams
-  if (tabName !== 'scan' && state.camera) {
-    state.camera.stop();
-    syncCameraButtonState();
+  if (tabName !== 'scan') {
+    if (state.reviewSheetQid) closeScanResultSheet({ resumeCamera: false });
+    if (state.camera) {
+      state.camera.setViewportPaused?.(false);
+      state.camera.stop();
+      syncCameraButtonState();
+    }
   }
 
   if (tabName === 'portfolio') {
     flushPortfolioRender({ header: true, list: true });
+  } else if (tabName === 'rip') {
+    ensureRipDataLoaded().catch(() => {});
+    renderRipTab();
   } else if (tabName === 'condition') {
     mountConditionLabIfNeeded();
   } else if (tabName === 'settings') {
@@ -1073,7 +1140,7 @@ async function mountConditionLabIfNeeded() {
 
 function syncHeaderAndBadges() {
   const { summary } = getValuationSnapshot();
-  const formattedTotal = formatUsd(summary.totalCondAdj);
+  const formattedTotal = formatActiveMoney(summary.totalCondAdj);
   document.querySelectorAll('[data-header-total]').forEach((el) => {
     setTextIfChanged(el, formattedTotal);
   });
@@ -1095,11 +1162,129 @@ function syncHeaderAndBadges() {
     setTextIfChanged(el, pStr);
     el.hidden = pCount === 0;
   });
+
+  const activeRip = getActiveRipSession();
+  const ripPullCount = activeRip
+    ? (activeRip.pulls || []).reduce((sum, r) => sum + (Math.max(1, Math.trunc(Number(r?.qty)) || 1)), 0)
+    : 0;
+  document.querySelectorAll('[data-rip-badge]').forEach((el) => {
+    setTextIfChanged(el, String(ripPullCount));
+    el.hidden = ripPullCount === 0;
+  });
+
   const sparkPanel = document.getElementById('portfolioSparkline') || document.querySelector('.sparkline-panel');
   if (sparkPanel) {
     sparkPanel.classList.toggle('is-empty', !(state.portfolio.length > 0 && state.snapshots.length > 0));
   }
+  syncCurrencyUI();
+  syncScanModeUI();
   syncMobileControlsToggle();
+}
+
+function syncCurrencyUI() {
+  const cur = getActiveCurrency();
+  const cadRate = Number(state.settings?.usdToCad || 1.39);
+  document.querySelectorAll('[data-currency-label]').forEach((el) => {
+    setTextIfChanged(el, cur);
+  });
+  document.querySelectorAll('[data-cur-opt]').forEach((el) => {
+    el.classList.toggle('is-selected', el.getAttribute('data-cur-opt') === cur);
+  });
+  const sel = document.getElementById('settingsCurrencySelect');
+  if (sel && sel.value !== cur) sel.value = cur;
+  setTextIfChanged(
+    document.getElementById('settingsCadRateNote'),
+    `$1 USD = ${formatCad(cadRate)} (Frankfurter FX)`
+  );
+  setTextIfChanged(document.getElementById('ripCostCurrencyTag'), cur);
+  setTextIfChanged(document.getElementById('kpiCashLabel'), `Cash Payout (${cur})`);
+  setTextIfChanged(document.getElementById('kpiCreditLabel'), `Store Credit (${cur})`);
+  setTextIfChanged(
+    document.getElementById('ripFxHint'),
+    cur === 'CAD' ? `Showing CAD @ ${cadRate.toFixed(2)}` : 'Live sealed & pull P&L (USD)'
+  );
+}
+
+async function setDisplayCurrency(nextCur) {
+  const target = nextCur === 'CAD' ? 'CAD' : 'USD';
+  if (getActiveCurrency() === target) return;
+  try {
+    state.settings.displayCurrency = target;
+    invalidateValuationCache();
+    _settingsRenderedSig = '';
+    await saveSettings(state.settings);
+    syncHeaderAndBadges();
+    scheduleQueueRender();
+    if (state.reviewSheetQid) renderScanResultSheet();
+    if (state.activeTab === 'portfolio') flushPortfolioRender({ header: true, list: true });
+    if (state.activeTab === 'rip') {
+      syncRipCostCurrencyDisplay();
+      renderRipTab();
+    }
+    if (state.activeTab === 'settings') renderSettingsTab(true);
+    showToast(`Currency switched to ${target}`);
+  } catch (err) {
+    console.warn('[currency] Failed to save currency:', err);
+    showToast('Could not save currency preference', 'error');
+  }
+}
+
+function toggleDisplayCurrency() {
+  return setDisplayCurrency(getActiveCurrency() === 'CAD' ? 'USD' : 'CAD');
+}
+
+function getActiveRipSession() {
+  if (!state.activeRipId) return null;
+  return state.ripSessions.find((s) => s.ripId === state.activeRipId) || null;
+}
+
+function shortRipLabel(session) {
+  if (!session) return 'Pack P&L';
+  const base = String(session.setId || session.setName || session.productName || 'Rip').trim();
+  const compact = base.length > 10 ? `${base.slice(0, 9)}…` : base;
+  return `Rip: ${compact}`;
+}
+
+function getScanModeLabel(mode = state.scanMode) {
+  if (mode === 'collection') return 'Adding to Collection';
+  if (mode === 'rip') {
+    const rip = getActiveRipSession();
+    return rip ? shortRipLabel(rip) : 'Pack P&L';
+  }
+  return 'Price Check';
+}
+
+function syncScanModeUI() {
+  const ripSession = getActiveRipSession();
+  if (state.scanMode === 'rip' && !ripSession) {
+    state.scanMode = 'check';
+  }
+  const activeMode = state.scanMode || 'check';
+  const ripBtn = document.getElementById('scanModeRipBtn');
+  if (ripBtn) {
+    setTextIfChanged(ripBtn, ripSession ? shortRipLabel(ripSession) : 'Pack P&L');
+  }
+  document.querySelectorAll('#scanDestBar [data-scan-mode]').forEach((btn) => {
+    const match = btn.getAttribute('data-scan-mode') === activeMode;
+    btn.classList.toggle('is-active', match);
+    btn.setAttribute('aria-pressed', String(match));
+  });
+  const ripFab = document.getElementById('ripScanFab');
+  if (ripFab) {
+    ripFab.hidden = !ripSession;
+  }
+}
+
+function setScanMode(mode, { navigateIfNoRip = true } = {}) {
+  if (mode === 'rip' && !getActiveRipSession()) {
+    showToast('Create or select a Rip session first', 'warning');
+    if (navigateIfNoRip) switchTab('rip');
+    return false;
+  }
+  state.scanMode = mode === 'collection' || mode === 'rip' ? mode : 'check';
+  syncScanModeUI();
+  if (state.reviewSheetQid) renderScanResultSheet();
+  return true;
 }
 
 // ── Camera & Batch Scan Pipeline ────────────────────────────────────────────
@@ -1211,7 +1396,23 @@ function initCameraAndInputs() {
   const startCameraAction = () => whileOpening(() => state.camera.start());
 
   document.getElementById('startCameraHeroBtn')?.addEventListener('click', startCameraAction);
-  document.getElementById('viewfinderStage')?.addEventListener('click', (e) => {
+
+  // Viewport pause: pause camera processing whenever viewfinder scrolls off-screen on Scan tab
+  const stageEl = document.getElementById('viewfinderStage');
+  if (stageEl && typeof IntersectionObserver === 'function') {
+    const vpObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const offScreen = state.activeTab === 'scan' && entry.intersectionRatio < 0.35;
+        state.camera?.setViewportPaused?.(offScreen);
+      },
+      { threshold: [0, 0.35] }
+    );
+    vpObserver.observe(stageEl);
+  }
+
+  stageEl?.addEventListener('click', (e) => {
     if (e.target.closest('button, input, label, a')) return;
     if (!state.camera) return;
     if (!state.camera.active) {
@@ -1632,18 +1833,10 @@ async function processInputImages(imageItems) {
             (candidates[0] || isNotCard) &&
             typeof item.source === 'string' &&
             item.source.startsWith('camera') &&
-            typeof window !== 'undefined' &&
-            window.innerWidth < 960
+            !state.settings.rapidStackMode
           ) {
-            const qSec = document.getElementById('scanQueueSection');
-            if (qSec) {
-              requestAnimationFrame(() => {
-                const rect = qSec.getBoundingClientRect();
-                if (rect.top > window.innerHeight * 0.72) {
-                  qSec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                }
-              });
-            }
+            state.camera?.setReviewHold?.(true);
+            openScanResultSheet(qItem.qid);
           }
 
           if (candidates[0] && !isNotCard) {
@@ -1931,6 +2124,9 @@ async function loadPricingForQueueItem(qid, forceRefresh = false) {
       }
     }
     flushQueueRender();
+    if (state.reviewSheetQid === latest.qid) {
+      renderScanResultSheet();
+    }
   } catch (err) {
     console.warn('[pricing] Queue item pricing failed:', err);
     const latest = state.scanQueue.find((q) => q.qid === qid);
@@ -1939,6 +2135,9 @@ async function loadPricingForQueueItem(qid, forceRefresh = false) {
       if (!latestCard || latestCard.id === targetCardId) {
         latest.pricingLoading = false;
         flushQueueRender();
+        if (state.reviewSheetQid === latest.qid) {
+          renderScanResultSheet();
+        }
       }
     }
   }
@@ -2095,6 +2294,9 @@ let _lastLiveHudSig = '';
 function dismissQueueItem(qid) {
   const qItem = state.scanQueue.find((q) => q.qid === qid);
   if (!qItem) return false;
+  if (state.reviewSheetQid === qid) {
+    closeScanResultSheet({ resumeCamera: true });
+  }
   if (qItem.cropCanvas) {
     releaseCropCanvas(qItem.cropCanvas);
     qItem.cropCanvas = null;
@@ -2189,7 +2391,7 @@ function renderLiveScanHud() {
       <div class="live-hud-right">
         <span class="live-hud-price is-amber">${esc(d.heroPriceText)}</span>
         <div class="live-hud-actions">
-          <button type="button" class="btn btn-secondary btn-sm" data-hudaction="jump-review" data-qid="${esc(topQ.qid)}">View</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-hudaction="open-sheet" data-qid="${esc(topQ.qid)}">Review</button>
         </div>
       </div>
     `
@@ -2203,7 +2405,7 @@ function renderLiveScanHud() {
         <span class="live-hud-price">${esc(d.heroPriceText)}</span>
         <div class="live-hud-actions">
           <button type="button" class="btn btn-primary btn-sm" data-hudaction="quick-add" data-qid="${esc(topQ.qid)}">+ Add</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-hudaction="jump-review" data-qid="${esc(topQ.qid)}">View</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-hudaction="open-sheet" data-qid="${esc(topQ.qid)}">Review</button>
         </div>
       </div>
     `;
@@ -2455,16 +2657,21 @@ function buildMatchedCardViewData(q) {
     ? `<span class="key-fact-chip is-verified" data-q="serial-chip" title="OCR serial matched (${esc(ocrSerial)})">✓ Serial ${esc(serialStr || card.id)}</span>`
     : `<span class="key-fact-chip" data-q="serial-chip">Serial ${esc(serialStr || card.id)}</span>`;
 
-  const heroEyebrow = bestPrice.guarded ? 'BEST EST. PRICE (OUTLIER FILTERED)' : 'EST. BEST PRICE';
+  const cur = getActiveCurrency();
+  const heroEyebrow = bestPrice.guarded
+    ? 'BEST EST. PRICE (OUTLIER FILTERED)'
+    : bestPrice.hpDragGuarded
+      ? 'BEST EST. PRICE (NM COMP EST.)'
+      : 'EST. BEST PRICE';
   const heroPriceText = q.pricingLoading
     ? '…'
     : bestPrice.hasPrice
-      ? formatUsd(bestPrice.bestTotalUsd)
+      ? formatActiveMoney(bestPrice.bestTotalUsd)
       : val.hasPrice
-        ? formatUsd(val.totalCondAdj)
+        ? formatActiveMoney(val.totalCondAdj)
         : '—';
   const heroPriceCaption = `Ungraded Market · ${condDef.label}${q.qty > 1 ? ` (×${q.qty})` : ''}${bestPrice.hasPrice ? ` · ${bestPrice.rationale}` : ''}`;
-  const bestRangeText = q.pricingLoading ? '…' : bestPrice.rangeText || '—';
+  const bestRangeText = q.pricingLoading ? '…' : formatDisplayRange(bestPrice);
   const finishCleanLabel = formatFinishLabel(selectedFinish);
   const linksVariantLabel = `Check ${finishCleanLabel} on`;
 
@@ -2559,10 +2766,12 @@ function buildMatchedCardViewData(q) {
     confirmBarHtml,
     matchConfirmed: Boolean(q.matchConfirmed),
     changingCard: Boolean(q.changingCard),
-    wfMarket: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalMarket) : '—',
-    wfCond: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCondAdj) : '—',
-    wfCash: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCash) : '—',
-    wfCredit: q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCredit) : '—',
+    wfMarket: q.pricingLoading ? '…' : val.hasPrice ? formatActiveMoney(val.totalMarket) : '—',
+    wfCond: q.pricingLoading ? '…' : val.hasPrice ? formatActiveMoney(val.totalCondAdj) : '—',
+    wfCash: q.pricingLoading ? '…' : val.hasPrice ? formatActiveMoney(val.totalCash) : '—',
+    wfCredit: q.pricingLoading ? '…' : val.hasPrice ? formatActiveMoney(val.totalCredit) : '—',
+    currencyCode: cur,
+    bestPrice,
     gemini: getGeminiButtonState(q),
   };
 }
@@ -2834,11 +3043,11 @@ function createQueueCardEntry(q, kind) {
 
           <div class="price-waterfall is-quiet-payouts">
             <div class="wf-cell">
-              <span class="wf-label">Market (USD)</span>
+              <span class="wf-label" data-wf-label="market">Market (${esc(d.currencyCode)})</span>
               <strong class="wf-val" data-wf="market">${esc(d.wfMarket)}</strong>
             </div>
             <div class="wf-cell">
-              <span class="wf-label">Cond-Adj (USD)</span>
+              <span class="wf-label" data-wf-label="cond">Cond-Adj (${esc(d.currencyCode)})</span>
               <strong class="wf-val" data-wf="cond">${esc(d.wfCond)}</strong>
             </div>
           </div>
@@ -2850,6 +3059,7 @@ function createQueueCardEntry(q, kind) {
           <div data-qslot="refine" class="${d.changingCard ? 'is-changing-focus' : ''}">${refineHtml}</div>
 
           <div class="review-secondary-actions">
+            <button class="btn btn-secondary btn-sm" type="button" data-qaction="open-sheet" data-qid="${esc(q.qid)}">Details</button>
             ${renderGeminiButtonHtml(q)}
             <button class="btn btn-ghost btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Search All Cards</button>
           </div>
@@ -2923,6 +3133,8 @@ function createQueueCardEntry(q, kind) {
       qtyEl: el.querySelector('[data-q="qty"]'),
       wfMarket: el.querySelector('[data-wf="market"]'),
       wfCond: el.querySelector('[data-wf="cond"]'),
+      wfMarketLabel: el.querySelector('[data-wf-label="market"]'),
+      wfCondLabel: el.querySelector('[data-wf-label="cond"]'),
       wfCash: el.querySelector('[data-wf="cash"]'),
       wfCredit: el.querySelector('[data-wf="credit"]'),
       priceStripEl: el.querySelector('[data-price-source-strip]'),
@@ -3150,6 +3362,8 @@ function patchQueueCardEntry(entry, q) {
   setTextIfChanged(refs.qtyEl, String(q.qty));
 
   // Price waterfall & strip
+  setTextIfChanged(refs.wfMarketLabel, `Market (${d.currencyCode})`);
+  setTextIfChanged(refs.wfCondLabel, `Cond-Adj (${d.currencyCode})`);
   setTextIfChanged(refs.wfMarket, d.wfMarket);
   setTextIfChanged(refs.wfCond, d.wfCond);
   setTextIfChanged(refs.wfCash, d.wfCash);
@@ -3286,6 +3500,696 @@ async function commitAllHighConfidence() {
   }
 }
 
+// ── Scan-Complete Bottom-Sheet Pop-Up (#scanResultSheet) ───────────────────
+
+function openScanResultSheet(qid) {
+  const qItem = state.scanQueue.find((q) => q.qid === qid);
+  const sheet = document.getElementById('scanResultSheet');
+  if (!qItem || !sheet) return;
+  state.reviewSheetQid = qid;
+  state.camera?.setReviewHold?.(true);
+  if (sheet.hidden) {
+    _prevBodyOverflow = document.body.style.overflow;
+    sheet.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+  renderScanResultSheet();
+}
+
+function closeScanResultSheet({ resumeCamera = true } = {}) {
+  const sheet = document.getElementById('scanResultSheet');
+  const hadSheet = Boolean(state.reviewSheetQid || (sheet && !sheet.hidden));
+  state.reviewSheetQid = null;
+  if (sheet && !sheet.hidden) {
+    sheet.hidden = true;
+  }
+  if (hadSheet) {
+    const searchModal = document.getElementById('searchModal');
+    if ((!searchModal || searchModal.hidden) && !document.querySelector('.cl-modal-backdrop')) {
+      document.body.style.overflow = _prevBodyOverflow;
+    }
+    state.camera?.setReviewHold?.(false);
+    if (resumeCamera && state.activeTab === 'scan' && state.camera && !state.camera.active) {
+      // Leave camera closed if user manually stopped it; setReviewHold(false) resumes active streams.
+    }
+  }
+}
+
+function renderScanResultSheet() {
+  const sheet = document.getElementById('scanResultSheet');
+  const qid = state.reviewSheetQid;
+  if (!sheet || !qid) return;
+  const qItem = state.scanQueue.find((q) => q.qid === qid);
+  if (!qItem) {
+    closeScanResultSheet({ resumeCamera: true });
+    return;
+  }
+
+  const statusPill = document.getElementById('scanSheetStatusPill');
+  const modePill = document.getElementById('scanSheetModePill');
+  const thumbBtn = document.getElementById('scanSheetThumbBtn');
+  const thumbImg = document.getElementById('scanSheetThumbImg');
+  const titleEl = document.getElementById('scanSheetTitle');
+  const metaEl = document.getElementById('scanSheetMeta');
+  const selectsWrap = document.getElementById('scanSheetSelects');
+  const finishSel = document.getElementById('scanSheetFinishSelect');
+  const condSel = document.getElementById('scanSheetCondSelect');
+  const priceCard = document.getElementById('scanSheetPriceCard');
+  const priceEl = document.getElementById('scanSheetPrice');
+  const priceBadge = document.getElementById('scanSheetPriceBadge');
+  const rationaleEl = document.getElementById('scanSheetRationale');
+  const rangeEl = document.getElementById('scanSheetRange');
+  const cashEl = document.getElementById('scanSheetCash');
+  const creditEl = document.getElementById('scanSheetCredit');
+  const primaryBtn = document.getElementById('scanSheetPrimaryBtn');
+  const secondaryBtn = document.getElementById('scanSheetSecondaryBtn');
+  const fixBtn = document.getElementById('scanSheetFixBtn');
+  const retakeBtn = document.getElementById('scanSheetRetakeBtn');
+
+  const activeMode = state.scanMode || 'check';
+  setTextIfChanged(modePill, getScanModeLabel(activeMode));
+
+  const isNotCard = qItem.cardVerdict?.status === 'not_a_card' && !qItem.showGuessAnyway;
+  if (isNotCard) {
+    const isBack = Boolean(qItem.cardVerdict?.isCardBack);
+    if (statusPill) {
+      statusPill.className = 'scan-sheet-status is-err';
+      setTextIfChanged(statusPill, isBack ? '✕ Card Back Detected' : '✕ Not a Pokémon Card');
+    }
+    if (thumbImg) {
+      thumbImg.src = qItem.previewDataUrl || 'assets/icon.svg?v=3';
+      thumbImg.alt = isBack ? 'Card back photo' : 'Unrecognized photo';
+    }
+    if (thumbBtn) thumbBtn.disabled = true;
+    setTextIfChanged(titleEl, isBack ? 'Card Back Detected' : 'Not a Pokémon Card');
+    setTextIfChanged(
+      metaEl,
+      qItem.cardVerdict?.reason || 'Flip card to the front side and center inside the frame.'
+    );
+    if (selectsWrap) selectsWrap.hidden = true;
+    if (priceCard) priceCard.classList.add('is-warn');
+    setTextIfChanged(priceEl, '—');
+    if (priceBadge) priceBadge.hidden = true;
+    setTextIfChanged(rationaleEl, 'No card matched — retake or pick manually.');
+    setTextIfChanged(rangeEl, '—');
+    setTextIfChanged(cashEl, '—');
+    setTextIfChanged(creditEl, '—');
+    setTextIfChanged(primaryBtn, 'Retake');
+    if (primaryBtn) primaryBtn.dataset.sheetAction = 'retake';
+    setTextIfChanged(secondaryBtn, 'Fix Match');
+    if (secondaryBtn) secondaryBtn.dataset.sheetAction = 'fix';
+    if (fixBtn) fixBtn.hidden = true;
+    if (retakeBtn) retakeBtn.hidden = true;
+    return;
+  }
+
+  if (fixBtn) fixBtn.hidden = false;
+  if (retakeBtn) retakeBtn.hidden = false;
+  if (thumbBtn) thumbBtn.disabled = false;
+  if (selectsWrap) selectsWrap.hidden = false;
+
+  const card = qItem.candidates?.[qItem.selectedIdx];
+  if (!card) {
+    if (statusPill) {
+      statusPill.className = 'scan-sheet-status is-warn';
+      setTextIfChanged(statusPill, '⚠ No Match');
+    }
+    if (thumbImg) thumbImg.src = qItem.previewDataUrl || 'assets/icon.svg?v=3';
+    setTextIfChanged(titleEl, 'No Match Found');
+    setTextIfChanged(metaEl, 'Try retaking or searching the catalog manually.');
+    if (selectsWrap) selectsWrap.hidden = true;
+    setTextIfChanged(priceEl, '—');
+    if (priceBadge) priceBadge.hidden = true;
+    setTextIfChanged(rationaleEl, 'Use Fix Match to choose the card.');
+    setTextIfChanged(rangeEl, '—');
+    setTextIfChanged(cashEl, '—');
+    setTextIfChanged(creditEl, '—');
+    setTextIfChanged(primaryBtn, 'Retake');
+    if (primaryBtn) primaryBtn.dataset.sheetAction = 'retake';
+    setTextIfChanged(secondaryBtn, 'Fix Match');
+    if (secondaryBtn) secondaryBtn.dataset.sheetAction = 'fix';
+    return;
+  }
+
+  const d = buildMatchedCardViewData(qItem);
+  const isBestGuess = d.verdictStatus === 'best_guess';
+  if (statusPill) {
+    statusPill.className = `scan-sheet-status ${isBestGuess ? 'is-warn' : 'is-ok'}`;
+    setTextIfChanged(statusPill, isBestGuess ? '⚠ Best Guess' : '✓ Scan Complete');
+  }
+  if (thumbImg) {
+    thumbImg.src = cardImageUrl(card.imageBase, 'low');
+    thumbImg.alt = card.name;
+  }
+  setTextIfChanged(titleEl, card.name);
+  setTextIfChanged(metaEl, `${d.serialText || card.id} · ${d.setLabel}`);
+
+  if (finishSel) {
+    const optsSig = d.finishesKey;
+    if (finishSel.dataset.optsSig !== optsSig) {
+      finishSel.dataset.optsSig = optsSig;
+      finishSel.innerHTML = d.finishOptions
+        .map((opt) => `<option value="${esc(opt.value)}">${esc(opt.label)}</option>`)
+        .join('');
+    }
+    if (finishSel.value !== d.selectedFinish) finishSel.value = d.selectedFinish;
+  }
+  if (condSel) {
+    if (!condSel.dataset.ready) {
+      condSel.dataset.ready = '1';
+      condSel.innerHTML = CONDITIONS.map(
+        (c) => `<option value="${esc(c.code)}">${esc(c.code)} · ${esc(c.shortLabel)}</option>`
+      ).join('');
+    }
+    if (condSel.value !== d.condDef.code) condSel.value = d.condDef.code;
+  }
+
+  if (priceCard) priceCard.classList.toggle('is-warn', isBestGuess);
+  setTextIfChanged(priceEl, d.heroPriceText);
+  if (priceBadge) {
+    if (d.bestPrice?.hpDragGuarded) {
+      priceBadge.hidden = false;
+      priceBadge.className = 'badge badge-amber';
+      setTextIfChanged(priceBadge, 'NM Comp Est.');
+    } else if (d.val?.buyoutWarning) {
+      priceBadge.hidden = false;
+      priceBadge.className = 'badge badge-danger';
+      setTextIfChanged(priceBadge, '⚠ Buyout');
+    } else if (d.val?.spreadWarning) {
+      priceBadge.hidden = false;
+      priceBadge.className = 'badge badge-danger';
+      setTextIfChanged(priceBadge, '⚠ Spread');
+    } else {
+      priceBadge.hidden = true;
+    }
+  }
+  const rationaleText = qItem.pricingLoading
+    ? 'Fetching live market pricing…'
+    : d.bestPrice?.hasPrice
+      ? `${d.condDef.label} · ${d.bestPrice.rationale}`
+      : 'No live price found — check links in queue.';
+  setTextIfChanged(rationaleEl, rationaleText);
+  setTextIfChanged(rangeEl, d.bestRangeText);
+  setTextIfChanged(cashEl, d.wfCash);
+  setTextIfChanged(creditEl, d.wfCredit);
+
+  if (activeMode === 'collection') {
+    setTextIfChanged(primaryBtn, '+ Add to Collection & Next');
+    if (primaryBtn) primaryBtn.dataset.sheetAction = 'add-collection';
+    setTextIfChanged(secondaryBtn, 'Scan Next');
+    if (secondaryBtn) secondaryBtn.dataset.sheetAction = 'next';
+  } else if (activeMode === 'rip') {
+    setTextIfChanged(primaryBtn, '+ Add Pull to Rip & Next');
+    if (primaryBtn) primaryBtn.dataset.sheetAction = 'add-rip';
+    setTextIfChanged(secondaryBtn, 'Scan Next');
+    if (secondaryBtn) secondaryBtn.dataset.sheetAction = 'next';
+  } else {
+    setTextIfChanged(primaryBtn, 'Scan Next Card');
+    if (primaryBtn) primaryBtn.dataset.sheetAction = 'next';
+    setTextIfChanged(secondaryBtn, '+ Add to Collection');
+    if (secondaryBtn) secondaryBtn.dataset.sheetAction = 'add-collection';
+  }
+}
+
+// ── Pack / Box P&L Tab (lazy-loaded catalog sets + sealed-products.json.gz) ─
+
+function setSortWeight(setId) {
+  const s = String(setId || '').toLowerCase();
+  if (s === '30th' || s.startsWith('30th')) return [0, -1, s];
+  let m;
+  if ((m = s.match(/^me(\d+(?:\.\d+)?)/))) return [1, -parseFloat(m[1]), s];
+  if ((m = s.match(/^sv(\d+(?:\.\d+)?)/))) return [2, -parseFloat(m[1]), s];
+  if ((m = s.match(/^swsh(\d+(?:\.\d+)?)/))) return [3, -parseFloat(m[1]), s];
+  if ((m = s.match(/^sm(\d+(?:\.\d+)?)/))) return [4, -parseFloat(m[1]), s];
+  if ((m = s.match(/^xy(\d+(?:\.\d+)?)/))) return [5, -parseFloat(m[1]), s];
+  if ((m = s.match(/^bw(\d+(?:\.\d+)?)/))) return [6, -parseFloat(m[1]), s];
+  if ((m = s.match(/^hgss(\d+(?:\.\d+)?)/))) return [7, -parseFloat(m[1]), s];
+  if ((m = s.match(/^dp(\d+(?:\.\d+)?)/))) return [8, -parseFloat(m[1]), s];
+  if ((m = s.match(/^pl(\d+(?:\.\d+)?)/))) return [8.5, -parseFloat(m[1]), s];
+  if ((m = s.match(/^ex(\d+(?:\.\d+)?)/))) return [9, -parseFloat(m[1]), s];
+  if ((m = s.match(/^ecard(\d+(?:\.\d+)?)/))) return [9.5, -parseFloat(m[1]), s];
+  if ((m = s.match(/^neo(\d+(?:\.\d+)?)/))) return [10, -parseFloat(m[1]), s];
+  if ((m = s.match(/^base(\d+(?:\.\d+)?)/))) return [11, parseFloat(m[1]), s];
+  if (s.startsWith('cel')) return [3.5, 0, s];
+  if (s.includes('mcd') || /^\d{4}/.test(s)) return [12, 0, s];
+  return [13, 0, s];
+}
+
+function compareSetsModernFirst(a, b) {
+  const wa = setSortWeight(a.setId);
+  const wb = setSortWeight(b.setId);
+  if (wa[0] !== wb[0]) return wa[0] - wb[0];
+  if (wa[1] !== wb[1]) return wa[1] - wb[1];
+  return wa[2].localeCompare(wb[2]);
+}
+
+async function loadCatalogSetsLazily() {
+  if (state.catalogSets.length > 0) return state.catalogSets;
+  if (state.catalogSetsPromise) return state.catalogSetsPromise;
+  state.catalogSetsPromise = (async () => {
+    try {
+      const resp = await fetch('./data/cards-meta.json.gz', { cache: 'default' });
+      if (!resp.ok) return [];
+      const buf = await resp.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let text = '';
+      const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+      if (isGzip && typeof DecompressionStream === 'function') {
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+        text = await new Response(stream).text();
+      } else {
+        text = new TextDecoder('utf-8').decode(bytes);
+      }
+      const rows = JSON.parse(text);
+      const map = new Map();
+      if (Array.isArray(rows)) {
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i];
+          const sid = String(r?.[3] || '').trim();
+          if (!sid || map.has(sid)) continue;
+          map.set(sid, { setId: sid, setName: String(r?.[4] || sid).trim() });
+        }
+      }
+      const list = Array.from(map.values()).sort(compareSetsModernFirst);
+      state.catalogSets = list;
+      return list;
+    } catch (err) {
+      console.warn('[rip] Could not load catalog sets:', err);
+      return [];
+    } finally {
+      state.catalogSetsPromise = null;
+    }
+  })();
+  return state.catalogSetsPromise;
+}
+
+async function ensureRipDataLoaded() {
+  if (!state.sealedIndexPromise && !state.sealedIndex) {
+    state.sealedIndexPromise = loadSealedProducts()
+      .then((idx) => {
+        state.sealedIndex = idx;
+        return idx;
+      })
+      .finally(() => {
+        state.sealedIndexPromise = null;
+      });
+  }
+  await Promise.all([
+    state.sealedIndexPromise || Promise.resolve(state.sealedIndex),
+    loadCatalogSetsLazily(),
+  ]);
+  populateRipSetSelect();
+}
+
+function populateRipSetSelect() {
+  const sel = document.getElementById('ripSetSelect');
+  if (!sel) return;
+  const sealedBySet = state.sealedIndex?.bySetId || {};
+  let sets = state.catalogSets.slice();
+  if (sets.length === 0 && Object.keys(sealedBySet).length > 0) {
+    sets = Object.keys(sealedBySet)
+      .map((sid) => ({ setId: sid, setName: sid }))
+      .sort(compareSetsModernFirst);
+  }
+  if (sets.length === 0) {
+    sel.innerHTML = `<option value="custom">Custom Set</option>`;
+    populateRipProducts('custom', 'Custom Set');
+    return;
+  }
+  const prev = sel.value;
+  sel.innerHTML = sets
+    .map((s) => {
+      const hasLive = Array.isArray(sealedBySet[s.setId]) && sealedBySet[s.setId].length > 0;
+      const label = `${s.setName} (${s.setId})${hasLive ? ' · Live' : ''}`;
+      return `<option value="${esc(s.setId)}">${esc(label)}</option>`;
+    })
+    .join('');
+
+  if (prev && sets.some((s) => s.setId === prev)) {
+    sel.value = prev;
+  } else {
+    const preferred =
+      sets.find((s) => Array.isArray(sealedBySet[s.setId]) && sealedBySet[s.setId].length > 0) ||
+      sets[0];
+    sel.value = preferred.setId;
+  }
+  const activeSet = sets.find((s) => s.setId === sel.value) || sets[0];
+  populateRipProducts(activeSet.setId, activeSet.setName);
+}
+
+function populateRipProducts(setId, setName) {
+  const prodSel = document.getElementById('ripProductSelect');
+  const metaEl = document.getElementById('ripProductMeta');
+  if (!prodSel) return;
+  const options = getSealedProductsForSet(setId, setName, state.sealedIndex) ||
+    DEFAULT_SEALED_TEMPLATES.map((t) => ({
+      productType: t.type,
+      name: t.name,
+      packCount: t.packCount,
+      marketUsd: t.marketUsd,
+      lowUsd: null,
+      productId: null,
+      isLive: false,
+      isFallback: true,
+    }));
+  state.ripProductOptions = options;
+  prodSel.innerHTML = options
+    .map((p, idx) => {
+      const priceHint = p.marketUsd > 0 ? ` — ${formatActiveMoney(p.marketUsd)}` : '';
+      const tag = p.isLive ? '' : ' (MSRP Est.)';
+      return `<option value="${idx}">${esc(p.name)}${esc(priceHint)}${esc(tag)}</option>`;
+    })
+    .join('');
+  prodSel.selectedIndex = 0;
+  syncRipCostCurrencyDisplay();
+  if (metaEl && options[0]) {
+    const p = options[0];
+    setTextIfChanged(
+      metaEl,
+      p.isLive
+        ? `${p.packCount} packs · Live sealed market ${formatActiveMoney(p.marketUsd)}`
+        : `${p.packCount} packs · Editable MSRP fallback template`
+    );
+  }
+}
+
+function syncRipCostCurrencyDisplay() {
+  const prodSel = document.getElementById('ripProductSelect');
+  const costInput = document.getElementById('ripCostInput');
+  const metaEl = document.getElementById('ripProductMeta');
+  if (!prodSel || !costInput) return;
+  const idx = parseInt(prodSel.value, 10);
+  const p = Number.isInteger(idx) ? state.ripProductOptions[idx] : null;
+  if (!p) return;
+  const dispVal = convertUsdToDisplay(p.marketUsd || 0, state.settings, state.settings.usdToCad);
+  costInput.value = dispVal != null ? dispVal.toFixed(2) : '0.00';
+  costInput.dataset.baseMarketUsd = String(p.marketUsd || 0);
+  if (metaEl) {
+    setTextIfChanged(
+      metaEl,
+      p.isLive
+        ? `${p.packCount} packs · Live sealed market ${formatActiveMoney(p.marketUsd)}`
+        : `${p.packCount} packs · Editable MSRP fallback template`
+    );
+  }
+}
+
+function startNewRipSession() {
+  const setSel = document.getElementById('ripSetSelect');
+  const prodSel = document.getElementById('ripProductSelect');
+  const costIn = document.getElementById('ripCostInput');
+  const qtyIn = document.getElementById('ripQtyInput');
+
+  const setId = setSel?.value || 'custom';
+  const setObj = state.catalogSets.find((s) => s.setId === setId);
+  const setName = setObj?.setName || setSel?.selectedOptions?.[0]?.textContent?.replace(/\s*\([^)]*\).*$/, '') || setId;
+  const pIdx = parseInt(prodSel?.value || '0', 10);
+  const prod = state.ripProductOptions[Number.isInteger(pIdx) ? pIdx : 0] || {
+    name: 'Custom Sealed Product',
+    productType: 'custom',
+    packCount: 1,
+    marketUsd: null,
+    productId: null,
+  };
+
+  const qty = Math.max(1, Math.trunc(Number(qtyIn?.value) || 1));
+  const rawCostDisplay = Number(costIn?.value);
+  const costUnitUsd =
+    Number.isFinite(rawCostDisplay) && rawCostDisplay >= 0
+      ? convertDisplayToUsd(rawCostDisplay, state.settings, state.settings.usdToCad) ?? 0
+      : 0;
+  const totalCostUsd = Math.round(costUnitUsd * qty * 100) / 100;
+
+  const session = createRipSession({
+    setId,
+    setName,
+    productName: prod.name,
+    productType: prod.productType || 'custom',
+    packCount: prod.packCount || 1,
+    qty,
+    costPaidUsd: totalCostUsd,
+    marketBoxUsd: prod.marketUsd ?? null,
+    productId: prod.productId ?? null,
+  });
+
+  const saved = saveRipSession(session);
+  state.ripSessions = loadRipSessions();
+  state.activeRipId = saved.ripId;
+  state.scanMode = 'rip';
+  syncHeaderAndBadges();
+  renderRipTab();
+  showToast(`Started rip: ${saved.productName}`, 'success');
+}
+
+function addPullDataToActiveRip(pullData) {
+  const session = getActiveRipSession();
+  if (!session) {
+    showToast('Create or select a Rip session first', 'warning');
+    return null;
+  }
+  const updated = addPullToRipSession(session, pullData);
+  const saved = saveRipSession(updated);
+  state.ripSessions = loadRipSessions();
+  state.activeRipId = saved.ripId;
+  syncHeaderAndBadges();
+  if (state.activeTab === 'rip') renderRipTab();
+  return saved;
+}
+
+function addQueueItemToRip(qid) {
+  const qItem = state.scanQueue.find((q) => q.qid === qid);
+  if (!qItem) return false;
+  const card = qItem.candidates?.[qItem.selectedIdx];
+  if (!card) return false;
+  const availFinishes = getCardFinishes(qItem);
+  const chosenFinish = availFinishes.includes(qItem.finish) ? qItem.finish : availFinishes[0];
+  const bestPrice = recommendBestPrice(qItem.pricing, chosenFinish, qItem.condition, state.settings, 1);
+
+  const saved = addPullDataToActiveRip({
+    cardId: card.id,
+    name: card.name,
+    localId: card.localId,
+    setId: card.setId,
+    setName: card.setName,
+    setOfficial: card.setOfficial ?? null,
+    imageBase: card.imageBase || '',
+    imageUrl: cardImageUrl(card.imageBase, 'low'),
+    finishMask: card.finishMask ?? 0,
+    finish: chosenFinish,
+    availableFinishes: availFinishes,
+    condition: qItem.condition || 'NM',
+    qty: qItem.qty || 1,
+    pricing: qItem.pricing,
+    unitUsd: bestPrice.hasPrice ? bestPrice.bestUnitUsd : undefined,
+    marketUsd: bestPrice.hasPrice ? bestPrice.bestUnitUsd : undefined,
+  });
+  if (!saved) return false;
+
+  dismissQueueItem(qid);
+  showToast(`Added ${qItem.qty || 1}× ${card.name} to Rip`, 'success');
+  return true;
+}
+
+async function addCatalogCardToRip(card) {
+  const session = getActiveRipSession();
+  if (!session) {
+    showToast('Create or select a Rip session first', 'warning');
+    return;
+  }
+  showToast(`Fetching live price for ${card.name}…`);
+  let bundle = null;
+  try {
+    bundle = await fetchCardPricing(card);
+  } catch {
+    bundle = null;
+  }
+  const fallbackFinishes = deriveInitialFinishes(card.finishMask, 'holofoil');
+  const chosenFinish = bundle?.defaultFinish || fallbackFinishes[0];
+  const bestPrice = recommendBestPrice(bundle, chosenFinish, 'NM', state.settings, 1);
+  addPullDataToActiveRip({
+    cardId: card.id,
+    name: card.name,
+    localId: card.localId,
+    setId: card.setId,
+    setName: card.setName,
+    setOfficial: card.setOfficial ?? null,
+    imageBase: card.imageBase || '',
+    imageUrl: cardImageUrl(card.imageBase, 'low'),
+    finishMask: card.finishMask ?? 0,
+    finish: chosenFinish,
+    availableFinishes: bundle?.availableFinishes?.length ? bundle.availableFinishes : fallbackFinishes,
+    condition: 'NM',
+    qty: 1,
+    pricing: bundle,
+    unitUsd: bestPrice.hasPrice ? bestPrice.bestUnitUsd : undefined,
+    marketUsd: bestPrice.hasPrice ? bestPrice.bestUnitUsd : undefined,
+  });
+  showToast(`Added ${card.name} to Rip`, 'success');
+}
+
+async function moveRipPullsToCollection() {
+  const session = getActiveRipSession();
+  const pulls = Array.isArray(session?.pulls) ? session.pulls : [];
+  if (!session || pulls.length === 0) {
+    showToast('No pulls to move yet', 'warning');
+    return;
+  }
+  const btn = document.getElementById('moveRipToCollectionBtn');
+  if (btn) btn.disabled = true;
+  let moved = 0;
+  try {
+    for (const p of pulls) {
+      await addOrMergePortfolioItem({
+        cardId: p.cardId,
+        name: p.name,
+        localId: p.localId || '',
+        setId: p.setId || '',
+        setName: p.setName || '',
+        setOfficial: p.setOfficial ?? null,
+        imageBase: p.imageBase || p.imageUrl || '',
+        finishMask: p.finishMask ?? 0,
+        finish: p.finish || 'holofoil',
+        availableFinishes: Array.isArray(p.availableFinishes) && p.availableFinishes.length ? p.availableFinishes : [p.finish || 'holofoil'],
+        condition: p.condition || 'NM',
+        qty: Math.max(1, Math.trunc(Number(p.qty)) || 1),
+        pricing: p.pricing || null,
+      });
+      moved += 1;
+    }
+    await reloadPortfolioAndSnapshot();
+    showToast(`Moved ${moved} pulled ${moved === 1 ? 'card' : 'cards'} to Collection`, 'success');
+  } catch (err) {
+    console.warn('[rip] Move to collection failed:', err);
+    showToast('Could not move pulls to Collection', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderRipTab() {
+  const sessionsWrap = document.getElementById('ripSessionsWrap');
+  const sessionsList = document.getElementById('ripSessionList');
+  const emptyCard = document.getElementById('ripEmptyCard');
+  const pnlCard = document.getElementById('ripPnlCard');
+  const ripFab = document.getElementById('ripScanFab');
+
+  if (sessionsWrap && sessionsList) {
+    if (state.ripSessions.length === 0) {
+      sessionsWrap.hidden = true;
+      sessionsList.innerHTML = '';
+    } else {
+      sessionsWrap.hidden = false;
+      sessionsList.innerHTML = state.ripSessions
+        .map((s) => {
+          const active = s.ripId === state.activeRipId;
+          const cnt = (s.pulls || []).reduce((n, p) => n + Math.max(1, Math.trunc(Number(p?.qty)) || 1), 0);
+          return `<button type="button" class="rip-session-pill ${active ? 'is-active' : ''}" data-rip-select="${esc(s.ripId)}" aria-pressed="${active ? 'true' : 'false'}"><span>${esc(s.setName || s.setId || 'Rip')} · ${esc(s.productName)} (${cnt})</span></button>`;
+        })
+        .join('');
+    }
+  }
+
+  const session = getActiveRipSession();
+  if (ripFab) ripFab.hidden = !session;
+  if (!session) {
+    if (emptyCard) emptyCard.hidden = false;
+    if (pnlCard) pnlCard.hidden = true;
+    return;
+  }
+
+  if (emptyCard) emptyCard.hidden = true;
+  if (pnlCard) pnlCard.hidden = false;
+
+  const pnl = computeRipPnl(session, state.settings, (pull, s) => valuateItem(pull, s));
+  pnlCard.classList.toggle('is-profit', pnl.status === 'profit');
+  pnlCard.classList.toggle('is-loss', pnl.status === 'loss');
+
+  setTextIfChanged(
+    document.getElementById('ripActiveProductLabel'),
+    `${session.qty || 1}× ${session.productName} · ${(session.packCount || 1) * (session.qty || 1)} packs`
+  );
+  setTextIfChanged(document.getElementById('ripActiveSetLabel'), session.setName || session.setId || 'Rip Session');
+
+  const statusPill = document.getElementById('ripStatusPill');
+  if (statusPill) {
+    statusPill.className = `rip-status-pill is-${pnl.status}`;
+    setTextIfChanged(
+      statusPill,
+      pnl.status === 'profit' ? 'PROFIT' : pnl.status === 'loss' ? 'LOSS' : 'BREAK-EVEN'
+    );
+  }
+
+  setTextIfChanged(document.getElementById('ripNetPnl'), formatSignedActiveMoney(pnl.netPnlUsd));
+  const roiSign = pnl.roiPct > 0 ? '+' : '';
+  setTextIfChanged(document.getElementById('ripRoiPill'), `${roiSign}${pnl.roiPct.toFixed(1)}% ROI`);
+  setTextIfChanged(document.getElementById('ripKpiCost'), formatActiveMoney(pnl.totalCostUsd));
+  setTextIfChanged(document.getElementById('ripKpiPulls'), formatActiveMoney(pnl.totalPullsUsd));
+  setTextIfChanged(
+    document.getElementById('ripKpiTopHit'),
+    pnl.topHit ? `${pnl.topHit.name} (${formatActiveMoney(pnl.topHit.unitUsd)})` : '—'
+  );
+
+  const pctNum = Math.max(0, Math.min(100, pnl.breakEvenPct || 0));
+  const bar = document.getElementById('ripBreakevenBar');
+  const track = document.getElementById('ripBreakevenTrack');
+  if (bar) bar.style.width = `${pctNum.toFixed(1)}%`;
+  if (track) track.setAttribute('aria-valuenow', String(Math.round(pctNum)));
+  setTextIfChanged(document.getElementById('ripBreakevenPct'), `${Math.round(pnl.breakEvenPct || 0)}%`);
+  setTextIfChanged(
+    document.getElementById('ripBreakevenNote'),
+    `Cost/pack ${formatActiveMoney(pnl.perPackCostUsd)} · EV/pack ${formatActiveMoney(pnl.perPackEvUsd)} · ${pnl.hitsCount} hit${pnl.hitsCount === 1 ? '' : 's'} ($2+)`
+  );
+
+  const moveBtn = document.getElementById('moveRipToCollectionBtn');
+  const pulls = Array.isArray(session.pulls) ? session.pulls : [];
+  if (moveBtn) moveBtn.disabled = pulls.length === 0;
+  setTextIfChanged(document.getElementById('ripPullsCountPill'), String(pnl.totalCardsQty));
+
+  const pullsList = document.getElementById('ripPullsList');
+  if (!pullsList) return;
+  if (pulls.length === 0) {
+    pullsList.innerHTML = `<div class="empty-inline">No pulls yet — tap <strong>Scan Pulls</strong> or <strong>+ Add Pull Manually</strong>.</div>`;
+    return;
+  }
+
+  pullsList.innerHTML = pulls
+    .map((p) => {
+      const val = valuateItem(p, state.settings);
+      const unitFallback = Number(p.unitUsd ?? p.marketUsd ?? 0);
+      const condMult = state.settings.conditionMultipliers?.[p.condition || 'NM'] ?? 1;
+      const lineUsd = val.hasPrice
+        ? val.totalCondAdj
+        : unitFallback * condMult * Math.max(1, Math.trunc(Number(p.qty)) || 1);
+      const finishes = getPortfolioItemFinishes(p);
+      const thumb = cardImageUrl(p.imageBase || p.imageUrl || '', 'low');
+      return `
+        <div class="rip-pull-row" data-pull-uid="${esc(p.pullUid)}">
+          <div class="rip-pull-thumb-wrap" data-ripaction="inspect-3d" data-pull-uid="${esc(p.pullUid)}" role="button" tabindex="0" aria-label="View ${esc(p.name)} in 3D">
+            <img src="${esc(thumb)}" alt="${esc(p.name)}" onerror="this.src='assets/icon.svg?v=3'" loading="lazy" />
+            <span class="pf-3d-badge" aria-hidden="true">3D</span>
+          </div>
+          <div class="rip-pull-main">
+            <div class="rip-pull-title" data-ripaction="inspect-3d" data-pull-uid="${esc(p.pullUid)}">${esc(p.qty > 1 ? `${p.qty}× ` : '')}${esc(p.name)}</div>
+            <div class="rip-pull-sub">${esc(formatSerial(p.localId, p.setOfficial))} · ${esc(p.setName || p.setId)}</div>
+            <div class="rip-pull-controls">
+              <select class="mini-select" data-ripaction="finish" data-pull-uid="${esc(p.pullUid)}" aria-label="Pull finish">
+                ${finishes.map((f) => `<option value="${esc(f)}" ${f === p.finish ? 'selected' : ''}>${esc(formatFinishLabel(f))}</option>`).join('')}
+              </select>
+              <select class="mini-select" data-ripaction="condition" data-pull-uid="${esc(p.pullUid)}" aria-label="Pull condition">
+                ${CONDITIONS.map((c) => `<option value="${esc(c.code)}" ${c.code === (p.condition || 'NM') ? 'selected' : ''}>${esc(c.code)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="rip-pull-right">
+            <strong class="rip-pull-price">${lineUsd > 0 ? formatActiveMoney(lineUsd) : '—'}</strong>
+            <button type="button" class="btn btn-ghost btn-sm rip-pull-del" data-ripaction="delete" data-pull-uid="${esc(p.pullUid)}" aria-label="Remove ${esc(p.name)}">✕</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
 // ── Portfolio Rendering & Actions (Single-Pass Valuation + Keyed DOM Cache) ─
 
 async function reloadPortfolioAndSnapshot() {
@@ -3325,44 +4229,66 @@ function renderPortfolioHeader(summary) {
   const cmCount = (cmTrend ? 1 : 0) + (cmAvg30 ? 1 : 0);
   const cmEnabled = cmCount > 0;
 
-  let curBadgeText = 'USD · TCGplayer Market';
+  const cur = getActiveCurrency();
+  let curBadgeText = `${cur} · TCGplayer Market`;
   if (tcgCount > 0 && cmEnabled) {
-    curBadgeText = 'USD · Blended (TCGplayer + EUR→USD)';
+    curBadgeText = `${cur} · Blended (TCGplayer + EUR→${cur})`;
   } else if (tcgCount === 0 && cmEnabled) {
     curBadgeText =
       cmCount === 1
         ? cmTrend
-          ? 'USD · Cardmarket Trend (EUR→USD)'
-          : 'USD · Cardmarket 30d Avg (EUR→USD)'
-        : 'USD · Cardmarket Blended (EUR→USD)';
+          ? `${cur} · Cardmarket Trend (EUR→${cur})`
+          : `${cur} · Cardmarket 30d Avg (EUR→${cur})`
+        : `${cur} · Cardmarket Blended (EUR→${cur})`;
   } else if (tcgCount === 1) {
     curBadgeText = tcgMkt
-      ? 'USD · TCGplayer Market'
+      ? `${cur} · TCGplayer Market`
       : tcgLow
-        ? 'USD · TCGplayer Low'
-        : 'USD · TCGplayer Mid';
+        ? `${cur} · TCGplayer Low`
+        : `${cur} · TCGplayer Mid`;
   } else if (tcgCount > 1) {
-    curBadgeText = 'USD · TCGplayer Blended';
+    curBadgeText = `${cur} · TCGplayer Blended`;
   }
   setTextIfChanged(curBadge, curBadgeText);
 
   const fx = Number(state.eurToUsd || 1.08).toFixed(2);
+  const cadRate = Number(state.settings?.usdToCad || 1.39).toFixed(2);
   setTextIfChanged(
     curNote,
-    cmEnabled
-      ? `Cardmarket EUR @ €1 EUR = $${fx} USD`
-      : `Cardmarket EUR shown for reference (€1 EUR = $${fx} USD)`
+    cur === 'CAD'
+      ? `FX: $1 USD = CA$${cadRate} CAD · €1 EUR = $${fx} USD`
+      : cmEnabled
+        ? `Cardmarket EUR @ €1 EUR = $${fx} USD`
+        : `Cardmarket EUR ref (€1 EUR = $${fx} USD)`
   );
 
   // KPIs
-  setTextIfChanged(document.getElementById('kpiMarket'), formatUsd(summary.totalCondAdj));
-  setTextIfChanged(document.getElementById('kpiMarketSub'), `NM: ${formatUsd(summary.totalMarket)}`);
-  setTextIfChanged(document.getElementById('kpiCash'), formatUsd(summary.totalCash));
+  setTextIfChanged(document.getElementById('kpiMarket'), formatActiveMoney(summary.totalCondAdj));
+  setTextIfChanged(document.getElementById('kpiMarketSub'), `NM: ${formatActiveMoney(summary.totalMarket)}`);
+  const deltaBadge = document.getElementById('kpiDeltaBadge');
+  if (deltaBadge) {
+    if (Array.isArray(state.snapshots) && state.snapshots.length >= 2) {
+      const firstVal = Number(state.snapshots[0]?.marketTotal ?? 0);
+      const diffUsd = summary.totalCondAdj - firstVal;
+      const pct = firstVal > 0 ? (diffUsd / firstVal) * 100 : 0;
+      const isUp = diffUsd > 0.004;
+      const isDown = diffUsd < -0.004;
+      deltaBadge.className = `ticker-delta-badge ${isUp ? 'is-up' : isDown ? 'is-down' : 'is-neutral'}`;
+      setTextIfChanged(
+        deltaBadge,
+        `${formatSignedActiveMoney(diffUsd)} (${pct > 0 ? '+' : ''}${pct.toFixed(1)}%)`
+      );
+    } else {
+      deltaBadge.className = 'ticker-delta-badge is-neutral';
+      setTextIfChanged(deltaBadge, 'Live TCGplayer Market');
+    }
+  }
+  setTextIfChanged(document.getElementById('kpiCash'), formatActiveMoney(summary.totalCash));
   setTextIfChanged(
     document.getElementById('kpiCashSub'),
     `${presets.lgs_cash.label} · ${describePreset(presets.lgs_cash)}`
   );
-  setTextIfChanged(document.getElementById('kpiCredit'), formatUsd(summary.totalCredit));
+  setTextIfChanged(document.getElementById('kpiCredit'), formatActiveMoney(summary.totalCredit));
   setTextIfChanged(
     document.getElementById('kpiCreditSub'),
     `${presets.lgs_credit.label} · ${describePreset(presets.lgs_credit)}`
@@ -3424,7 +4350,7 @@ function renderPortfolioHeader(summary) {
 
   // Haircut Preset Pills (create once, then toggle .is-active & aria-pressed in-place)
   const presetHint = document.getElementById('activePresetHint');
-  setTextIfChanged(presetHint, `${describePreset(activePreset)} → ${formatUsd(summary.totalActivePayout)}`);
+  setTextIfChanged(presetHint, `${describePreset(activePreset)} → ${formatActiveMoney(summary.totalActivePayout)}`);
 
   const presetPills = document.getElementById('portfolioPresetPills');
   const presetList = Object.values(presets);
@@ -3470,8 +4396,9 @@ function getPortfolioRowSigs(item, val, activePresetShort, platKey) {
   const finishLabelsKey = finishOptions.map((o) => `${o.value}=${o.label}`).join('|');
   const finishesKey = `${finishes.join('|')}::${finishLabelsKey}`;
   const chipsSig = `${val.spreadWarning ? (val.spreadRatio ?? 'spread') : ''}|${val.buyoutWarning ? 1 : 0}|${val.sources?.tcgplayer || ''}|${val.usedJustTcgCondition ? 1 : 0}`;
+  const cur = getActiveCurrency();
   const dataSig = `${item.finish}|${item.condition}|${val.qty}|${finishesKey}|${isSingleFinish ? 1 : 0}|${chipsSig}|${item.pricing?.updatedAt || ''}|${item.updatedAt || ''}|${item.pricing?.eurToUsd || ''}|${val.buyoutWarning ? 1 : 0}|${platKey}`;
-  const priceSig = `${val.hasPrice ? 1 : 0}|${Math.round(val.totalCondAdj * 100)}|${Math.round(val.totalActivePayout * 100)}|${Math.round(val.totalCredit * 100)}|${activePresetShort}`;
+  const priceSig = `${cur}|${state.settings.usdToCad}|${val.hasPrice ? 1 : 0}|${Math.round(val.totalCondAdj * 100)}|${Math.round(val.totalActivePayout * 100)}|${Math.round(val.totalCredit * 100)}|${activePresetShort}`;
   return { finishes, finishOptions, isSingleFinish, finishesKey, chipsSig, dataSig, priceSig };
 }
 
@@ -3497,6 +4424,7 @@ function buildPortfolioChipsHtml(val) {
 }
 
 function buildPortfolioRowHtml(item, val, activePresetShort, sigs) {
+  const cur = getActiveCurrency();
   const condDef = getConditionByCode(item.condition) || CONDITIONS[0];
   const links = buildDeepLinks(item, item.pricing, item.finish);
   const priceSourceLine = formatPriceSourceStrip(item.pricing, item.finish, state.settings, {
@@ -3506,9 +4434,12 @@ function buildPortfolioRowHtml(item, val, activePresetShort, sigs) {
 
   return `
     <article class="portfolio-item-card" data-uid="${esc(item.uid)}">
-      <img class="pf-thumb is-clickable-3d" data-pfaction="inspect-3d" data-uid="${esc(item.uid)}" role="button" tabindex="0" title="Tap to view in 3D" aria-label="View ${esc(item.name)} in 3D" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg?v=3'" loading="lazy" decoding="async" />
+      <div class="pf-thumb-wrap" data-pfaction="inspect-3d" data-uid="${esc(item.uid)}" role="button" tabindex="0" title="Tap to view in 3D" aria-label="View ${esc(item.name)} in 3D">
+        <img class="pf-thumb is-clickable-3d" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg?v=3'" loading="lazy" decoding="async" />
+        <span class="pf-3d-badge" aria-hidden="true">3D</span>
+      </div>
 
-      <div class="pf-identity">
+      <div class="pf-identity pf-card-tap-area" data-pfaction="inspect-3d" data-uid="${esc(item.uid)}">
         <div class="pf-name">
           <span>${esc(item.name)}</span>
           <span class="muted-note">${esc(formatSerial(item.localId, item.setOfficial))}</span>
@@ -3544,16 +4475,16 @@ function buildPortfolioRowHtml(item, val, activePresetShort, sigs) {
 
       <div class="pf-prices">
         <div class="pf-price-col">
-          <span>Cond-Adj (USD)</span>
-          <strong data-pf="p-cond">${val.hasPrice ? formatUsd(val.totalCondAdj) : '—'}</strong>
+          <span data-pf="p-cond-label">Cond-Adj (${esc(cur)})</span>
+          <strong data-pf="p-cond">${val.hasPrice ? formatActiveMoney(val.totalCondAdj) : '—'}</strong>
         </div>
         <div class="pf-price-col">
-          <span data-pf="p-out-label">${esc(activePresetShort)} (USD)</span>
-          <strong class="accent-text" data-pf="p-out">${val.hasPrice ? formatUsd(val.totalActivePayout) : '—'}</strong>
+          <span data-pf="p-out-label">${esc(activePresetShort)} (${esc(cur)})</span>
+          <strong class="accent-text" data-pf="p-out">${val.hasPrice ? formatActiveMoney(val.totalActivePayout) : '—'}</strong>
         </div>
         <div class="pf-price-col">
-          <span>Credit (USD)</span>
-          <strong data-pf="p-credit">${val.hasPrice ? formatUsd(val.totalCredit) : '—'}</strong>
+          <span data-pf="p-credit-label">Credit (${esc(cur)})</span>
+          <strong data-pf="p-credit">${val.hasPrice ? formatActiveMoney(val.totalCredit) : '—'}</strong>
         </div>
       </div>
 
@@ -3577,9 +4508,11 @@ function queryPortfolioRowRefs(el) {
     condDot: el.querySelector('[data-pf="cond-dot"]'),
     condCode: el.querySelector('[data-pf="cond-code"]'),
     qtyEl: el.querySelector('[data-pf="qty"]'),
+    pCondLabel: el.querySelector('[data-pf="p-cond-label"]'),
     pCond: el.querySelector('[data-pf="p-cond"]'),
     pOutLabel: el.querySelector('[data-pf="p-out-label"]'),
     pOut: el.querySelector('[data-pf="p-out"]'),
+    pCreditLabel: el.querySelector('[data-pf="p-credit-label"]'),
     pCredit: el.querySelector('[data-pf="p-credit"]'),
   };
 }
@@ -3604,11 +4537,14 @@ function patchPortfolioRowEntry(entry, item, val, activePresetShort, sigs) {
   const { refs } = entry;
 
   if (priceDirty) {
+    const cur = getActiveCurrency();
     entry.priceSig = sigs.priceSig;
-    setTextIfChanged(refs.pCond, val.hasPrice ? formatUsd(val.totalCondAdj) : '—');
-    setTextIfChanged(refs.pOutLabel, `${activePresetShort} (USD)`);
-    setTextIfChanged(refs.pOut, val.hasPrice ? formatUsd(val.totalActivePayout) : '—');
-    setTextIfChanged(refs.pCredit, val.hasPrice ? formatUsd(val.totalCredit) : '—');
+    setTextIfChanged(refs.pCondLabel, `Cond-Adj (${cur})`);
+    setTextIfChanged(refs.pCond, val.hasPrice ? formatActiveMoney(val.totalCondAdj) : '—');
+    setTextIfChanged(refs.pOutLabel, `${activePresetShort} (${cur})`);
+    setTextIfChanged(refs.pOut, val.hasPrice ? formatActiveMoney(val.totalActivePayout) : '—');
+    setTextIfChanged(refs.pCreditLabel, `Credit (${cur})`);
+    setTextIfChanged(refs.pCredit, val.hasPrice ? formatActiveMoney(val.totalCredit) : '—');
   }
 
   if (dataDirty) {
@@ -4056,8 +4992,11 @@ function renderSettingsTab(force = false) {
   if (ecoCheck) ecoCheck.checked = state.settings.ecoMode !== false;
   const soundCheck = document.getElementById('settingsSoundCheck');
   if (soundCheck) soundCheck.checked = state.settings.soundEffects !== false;
+  const rapidStackCheck = document.getElementById('settingsRapidStackCheck');
+  if (rapidStackCheck) rapidStackCheck.checked = Boolean(state.settings.rapidStackMode);
+  syncCurrencyUI();
 
-  const settingsSig = `${_valuationRev}|${state.settings.useOcr}|${state.settings.ecoMode !== false}|${state.settings.soundEffects !== false}`;
+  const settingsSig = `${_valuationRev}|${state.settings.useOcr}|${state.settings.ecoMode !== false}|${state.settings.soundEffects !== false}|${Boolean(state.settings.rapidStackMode)}|${getActiveCurrency()}`;
   if (!force && _settingsRenderedSig === settingsSig) {
     const keyInput = document.getElementById('justTcgKeyInput');
     if (keyInput && document.activeElement !== keyInput) keyInput.value = getJustTcgApiKey();
@@ -4165,8 +5104,9 @@ function renderSettingsTab(force = false) {
 
 // ── Manual Serial / Card Search Modal ───────────────────────────────────────
 
-function openSearchModal(targetQid = null) {
+function openSearchModal(targetQid = null, targetMode = null) {
   state.searchModalTargetQid = targetQid;
+  state.searchModalTargetMode = targetMode || (targetQid ? 'override' : 'default');
   const modal = document.getElementById('searchModal');
   const title = document.getElementById('searchModalTitle');
   const input = document.getElementById('catalogSearchInput');
@@ -4179,7 +5119,12 @@ function openSearchModal(targetQid = null) {
     lastSearchTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     _prevBodyOverflow = document.body.style.overflow;
   }
-  title.textContent = targetQid ? 'Override Card' : 'Add from Catalog';
+  title.textContent =
+    state.searchModalTargetMode === 'rip'
+      ? 'Add Pull to Rip'
+      : targetQid
+        ? 'Override Card'
+        : 'Add from Catalog';
   input.value = '';
   results.innerHTML = '';
   results._matches = [];
@@ -4218,6 +5163,7 @@ function closeSearchModal() {
     }
   }
   state.searchModalTargetQid = null;
+  state.searchModalTargetMode = 'default';
 }
 
 function runCatalogSearch(rawQuery) {
@@ -4301,7 +5247,13 @@ async function lookupDirectTcgdexId(rawId) {
 
 async function applyPickedCatalogCard(card) {
   const targetQid = state.searchModalTargetQid;
+  const targetMode = state.searchModalTargetMode;
   closeSearchModal();
+
+  if (targetMode === 'rip') {
+    await addCatalogCardToRip(card);
+    return;
+  }
 
   if (targetQid) {
     const qItem = state.scanQueue.find((q) => q.qid === targetQid);
@@ -4438,6 +5390,8 @@ function wireGlobalEvents() {
       retakeQueueItem(qid);
     } else if (action === 'dismiss') {
       dismissQueueItem(qid);
+    } else if (action === 'open-sheet') {
+      openScanResultSheet(qid);
     } else if (action === 'jump-review') {
       document.getElementById('scanQueueSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'inspect-3d') {
@@ -4462,6 +5416,207 @@ function wireGlobalEvents() {
         onClose: resumeCameraAfterModal,
       });
     }
+  });
+
+  // Global USD | CAD Currency Toggle (topbar + Collection + Pack P&L mirrors)
+  document.addEventListener('click', (e) => {
+    const curBtn = e.target.closest('[data-action="toggle-currency"]');
+    if (!curBtn) return;
+    toggleDisplayCurrency();
+  });
+
+  // 3-Mode Scan Destination Bar
+  document.getElementById('scanDestBar')?.addEventListener('click', (e) => {
+    const modeBtn = e.target.closest('[data-scan-mode]');
+    if (!modeBtn) return;
+    setScanMode(modeBtn.getAttribute('data-scan-mode'));
+  });
+
+  // Bottom-Right Floating Action Buttons (Collection & Pack P&L -> Scan with pre-selected mode)
+  const launchScanForMode = (mode) => {
+    if (mode === 'rip' && !getActiveRipSession()) {
+      showToast('Create or select a Rip session first', 'warning');
+      switchTab('rip');
+      return;
+    }
+    switchTab('scan');
+    setScanMode(mode, { navigateIfNoRip: false });
+    if (state.camera && !state.camera.active) {
+      const rigEl = document.getElementById('bubbleRig');
+      if (rigEl) rigEl.dataset.starting = 'true';
+      state.camera
+        .start()
+        .catch(() => {})
+        .finally(() => {
+          if (rigEl) delete rigEl.dataset.starting;
+          syncCameraButtonState();
+        });
+    }
+  };
+  document.getElementById('collectionScanFab')?.addEventListener('click', () => launchScanForMode('collection'));
+  document.getElementById('ripScanFab')?.addEventListener('click', () => launchScanForMode('rip'));
+
+  // Scan-Complete Bottom Sheet (#scanResultSheet)
+  const scanSheetEl = document.getElementById('scanResultSheet');
+  scanSheetEl?.addEventListener('click', (e) => {
+    if (e.target === scanSheetEl) {
+      closeScanResultSheet({ resumeCamera: true });
+    }
+  });
+  document.getElementById('closeScanSheetBtn')?.addEventListener('click', () => {
+    closeScanResultSheet({ resumeCamera: true });
+  });
+  document.getElementById('scanSheetThumbBtn')?.addEventListener('click', async () => {
+    const qid = state.reviewSheetQid;
+    const qItem = qid ? state.scanQueue.find((q) => q.qid === qid) : null;
+    const card = qItem?.candidates?.[qItem.selectedIdx];
+    if (!card) return;
+    const d = buildMatchedCardViewData(qItem);
+    const mod = await loadCard3DViewerMod();
+    pauseCameraForModal();
+    mod.openCard3DViewer({
+      mode: '3d',
+      cardName: card.name,
+      cardId: card.id,
+      serialText: d.serialText,
+      setLabel: d.setLabel,
+      finish: d.selectedFinish,
+      finishLabel: formatFinishLabel(d.selectedFinish),
+      priceText: d.heroPriceText !== '—' ? `${d.heroPriceText} (${d.condDef.code})` : '—',
+      cardLowUrl: cardImageUrl(card.imageBase, 'low'),
+      cardHighUrl: cardImageUrl(card.imageBase, 'high'),
+      userPhotoUrl: qItem.previewDataUrl || '',
+      onClose: resumeCameraAfterModal,
+    });
+  });
+  document.getElementById('scanSheetFinishSelect')?.addEventListener('change', (e) => {
+    const qItem = state.reviewSheetQid ? state.scanQueue.find((q) => q.qid === state.reviewSheetQid) : null;
+    if (!qItem) return;
+    qItem.finish = e.target.value;
+    qItem.userChangedFinish = true;
+    flushQueueRender();
+    renderScanResultSheet();
+  });
+  document.getElementById('scanSheetCondSelect')?.addEventListener('change', (e) => {
+    const qItem = state.reviewSheetQid ? state.scanQueue.find((q) => q.qid === state.reviewSheetQid) : null;
+    if (!qItem) return;
+    qItem.condition = e.target.value;
+    flushQueueRender();
+    renderScanResultSheet();
+  });
+  const handleScanSheetAction = async (action) => {
+    const qid = state.reviewSheetQid;
+    if (!qid) {
+      closeScanResultSheet({ resumeCamera: true });
+      return;
+    }
+    if (action === 'next') {
+      closeScanResultSheet({ resumeCamera: true });
+    } else if (action === 'add-collection') {
+      await commitQueueItemToPortfolio(qid);
+      closeScanResultSheet({ resumeCamera: true });
+    } else if (action === 'add-rip') {
+      const ok = addQueueItemToRip(qid);
+      if (ok) closeScanResultSheet({ resumeCamera: true });
+    } else if (action === 'fix') {
+      openSearchModal(qid, 'override');
+    } else if (action === 'retake') {
+      closeScanResultSheet({ resumeCamera: true });
+      retakeQueueItem(qid);
+    }
+  };
+  document.getElementById('scanSheetPrimaryBtn')?.addEventListener('click', (e) => {
+    handleScanSheetAction(e.currentTarget.dataset.sheetAction || 'next');
+  });
+  document.getElementById('scanSheetSecondaryBtn')?.addEventListener('click', (e) => {
+    handleScanSheetAction(e.currentTarget.dataset.sheetAction || 'add-collection');
+  });
+  document.getElementById('scanSheetFixBtn')?.addEventListener('click', () => handleScanSheetAction('fix'));
+  document.getElementById('scanSheetRetakeBtn')?.addEventListener('click', () => handleScanSheetAction('retake'));
+
+  // Pack / Box P&L Tab Controls (#tab-rip)
+  document.getElementById('ripSetSelect')?.addEventListener('change', (e) => {
+    const setId = e.target.value;
+    const setObj = state.catalogSets.find((s) => s.setId === setId);
+    populateRipProducts(setId, setObj?.setName || setId);
+  });
+  document.getElementById('ripProductSelect')?.addEventListener('change', () => {
+    syncRipCostCurrencyDisplay();
+  });
+  document.getElementById('startRipBtn')?.addEventListener('click', () => startNewRipSession());
+  document.getElementById('ripScanPullsBtn')?.addEventListener('click', () => launchScanForMode('rip'));
+  document.getElementById('ripManualAddBtn')?.addEventListener('click', () => openSearchModal(null, 'rip'));
+  document.getElementById('moveRipToCollectionBtn')?.addEventListener('click', () => moveRipPullsToCollection());
+  document.getElementById('deleteActiveRipBtn')?.addEventListener('click', () => {
+    const active = getActiveRipSession();
+    if (!active) return;
+    if (!window.confirm(`Delete rip session "${active.setName || active.setId} · ${active.productName}"?`)) return;
+    deleteRipSession(active.ripId);
+    state.ripSessions = loadRipSessions();
+    state.activeRipId = state.ripSessions[0]?.ripId || null;
+    if (!state.activeRipId && state.scanMode === 'rip') state.scanMode = 'check';
+    syncHeaderAndBadges();
+    renderRipTab();
+    showToast('Deleted rip session');
+  });
+  document.getElementById('ripSessionList')?.addEventListener('click', (e) => {
+    const pill = e.target.closest('[data-rip-select]');
+    if (!pill) return;
+    state.activeRipId = pill.getAttribute('data-rip-select');
+    syncHeaderAndBadges();
+    renderRipTab();
+  });
+  const ripPullsList = document.getElementById('ripPullsList');
+  ripPullsList?.addEventListener('click', async (e) => {
+    const actEl = e.target.closest('[data-ripaction]');
+    if (!actEl) return;
+    const action = actEl.getAttribute('data-ripaction');
+    const pullUid = actEl.getAttribute('data-pull-uid');
+    const session = getActiveRipSession();
+    if (!session || !pullUid) return;
+    if (action === 'delete') {
+      const updated = removePullFromRipSession(session, pullUid);
+      saveRipSession(updated);
+      state.ripSessions = loadRipSessions();
+      syncHeaderAndBadges();
+      renderRipTab();
+    } else if (action === 'inspect-3d') {
+      const p = (session.pulls || []).find((r) => r.pullUid === pullUid);
+      if (!p) return;
+      const val = valuateItem(p, state.settings);
+      const unitFallback = Number(p.unitUsd ?? p.marketUsd ?? 0);
+      const condMult = state.settings.conditionMultipliers?.[p.condition || 'NM'] ?? 1;
+      const dispUsd = val.hasPrice ? val.unitCondAdj : unitFallback * condMult;
+      const mod = await loadCard3DViewerMod();
+      pauseCameraForModal();
+      mod.openCard3DViewer({
+        mode: '3d',
+        cardName: p.name,
+        cardId: p.cardId,
+        serialText: formatSerial(p.localId, p.setOfficial),
+        setLabel: p.setName || p.setId || '',
+        finish: p.finish,
+        finishLabel: formatFinishLabel(p.finish),
+        priceText: dispUsd > 0 ? `${formatActiveMoney(dispUsd)} (${p.condition || 'NM'})` : '—',
+        cardLowUrl: cardImageUrl(p.imageBase || p.imageUrl || '', 'low'),
+        cardHighUrl: cardImageUrl(p.imageBase || p.imageUrl || '', 'high'),
+        userPhotoUrl: '',
+        onClose: resumeCameraAfterModal,
+      });
+    }
+  });
+  ripPullsList?.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-ripaction="finish"], [data-ripaction="condition"]');
+    if (!sel) return;
+    const action = sel.getAttribute('data-ripaction');
+    const pullUid = sel.getAttribute('data-pull-uid');
+    const session = getActiveRipSession();
+    if (!session || !pullUid) return;
+    const patch = action === 'finish' ? { finish: sel.value } : { condition: sel.value };
+    const updated = updatePullInRipSession(session, pullUid, patch);
+    saveRipSession(updated);
+    state.ripSessions = loadRipSessions();
+    renderRipTab();
   });
 
   // Navigation tabs (sidebar + mobile bottom nav)
@@ -4585,6 +5740,8 @@ function wireGlobalEvents() {
         });
       } else if (action === 'override') {
         openSearchModal(qid);
+      } else if (action === 'open-sheet') {
+        openScanResultSheet(qid);
       } else if (action === 'gemini-rescue') {
         await runGeminiRescueForQueueItem(qid);
       } else if (action === 'run-fast-offline') {
@@ -4869,6 +6026,11 @@ function wireGlobalEvents() {
         openSearchModal(null);
         return;
       }
+      // Never hijack taps on interactive inline controls (+, -, delete, refresh, selects, links)
+      if (e.target.closest('button, select, input, a, label')) {
+        const btnOnly = e.target.closest('button[data-pfaction]');
+        if (!btnOnly) return;
+      }
       const btn = e.target.closest('[data-pfaction]');
       if (!btn) return;
       const action = btn.dataset.pfaction;
@@ -4890,7 +6052,7 @@ function wireGlobalEvents() {
           setLabel: item.setName || item.setId || '',
           finish: item.finish,
           finishLabel: formatFinishLabel(item.finish),
-          priceText: val.hasPrice ? `${formatUsd(val.totalCondAdj)} (${item.condition})` : '—',
+          priceText: val.hasPrice ? `${formatActiveMoney(val.totalCondAdj)} (${item.condition})` : '—',
           cardLowUrl: cardImageUrl(item.imageBase, 'low'),
           cardHighUrl: cardImageUrl(item.imageBase, 'high'),
           userPhotoUrl: '',
@@ -5048,6 +6210,23 @@ function wireGlobalEvents() {
       console.warn('[settings] Failed to save sound setting:', err);
       showToast('Could not save sound setting', 'error');
     }
+  });
+
+  document.getElementById('settingsRapidStackCheck')?.addEventListener('change', async (e) => {
+    try {
+      state.settings.rapidStackMode = e.target.checked;
+      await saveSettings(state.settings);
+      showToast(
+        e.target.checked ? 'Rapid Stack Mode ON (pop-up skipped)' : 'Rapid Stack Mode OFF'
+      );
+    } catch (err) {
+      console.warn('[settings] Failed to save rapid stack mode:', err);
+      showToast('Could not save rapid stack mode', 'error');
+    }
+  });
+
+  document.getElementById('settingsCurrencySelect')?.addEventListener('change', (e) => {
+    setDisplayCurrency(e.target.value);
   });
 
   document.getElementById('preloadModelBtn')?.addEventListener('click', async () => {
@@ -5299,6 +6478,7 @@ function wireGlobalEvents() {
         }
       }
       await resetAllData();
+      clearRipSessions();
       releaseFallbackIndex();
       if (typeof caches !== 'undefined' && typeof caches.delete === 'function') {
         await caches.delete('pokevault-img-v1').catch(() => {});
@@ -5309,12 +6489,16 @@ function wireGlobalEvents() {
       state.portfolio = [];
       state.snapshots = [];
       state.scanQueue = [];
+      state.ripSessions = [];
+      state.activeRipId = null;
+      state.scanMode = 'check';
       queueCardCache.clear();
       portfolioRowCache.clear();
       _lastSparklineKey = '';
       invalidateValuationCache();
       syncHeaderAndBadges();
       flushQueueRender();
+      if (state.activeTab === 'rip') renderRipTab();
       renderSettingsTab(true);
       showToast('All local data cleared', 'warning');
     } catch (err) {
@@ -5330,31 +6514,38 @@ function wireGlobalEvents() {
   });
   document.addEventListener('keydown', (e) => {
     const modal = document.getElementById('searchModal');
-    if (!modal || modal.hidden) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      closeSearchModal();
-      return;
-    }
-    if (e.key === 'Tab') {
-      const focusables = Array.from(modal.querySelectorAll(MODAL_FOCUSABLE_SELECTOR)).filter(
-        (el) => el.offsetParent !== null
-      );
-      if (!focusables.length) {
+    if (modal && !modal.hidden) {
+      if (e.key === 'Escape') {
         e.preventDefault();
+        closeSearchModal();
         return;
       }
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (e.shiftKey) {
-        if (document.activeElement === first || !modal.contains(document.activeElement)) {
+      if (e.key === 'Tab') {
+        const focusables = Array.from(modal.querySelectorAll(MODAL_FOCUSABLE_SELECTOR)).filter(
+          (el) => el.offsetParent !== null
+        );
+        if (!focusables.length) {
           e.preventDefault();
-          last.focus();
+          return;
         }
-      } else if (document.activeElement === last || !modal.contains(document.activeElement)) {
-        e.preventDefault();
-        first.focus();
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !modal.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !modal.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
+      return;
+    }
+    const sheet = document.getElementById('scanResultSheet');
+    if (sheet && !sheet.hidden && e.key === 'Escape') {
+      e.preventDefault();
+      closeScanResultSheet({ resumeCamera: true });
     }
   });
 
@@ -5423,17 +6614,21 @@ async function bootstrap() {
     wireGlobalEvents();
     flushQueueRender();
 
+    // Restore saved rip sessions synchronously from localStorage
+    state.ripSessions = loadRipSessions();
+    state.activeRipId = state.ripSessions[0]?.ripId || null;
+
     // Stage scanner engine boot after first paint + macrotask so first-tap latency stays < 16 ms
     requestAnimationFrame(() => setTimeout(bootScannerEngine, 0));
 
-    // Kick off FX rate concurrently while IndexedDB hydrates in parallel
-    getEurToUsdRate()
-      .then((rate) => {
-        state.eurToUsd = rate;
-        if (state.activeTab === 'settings') renderSettingsTab();
-        if (state.activeTab === 'portfolio') flushPortfolioRender({ header: true, list: false });
+    // Kick off non-blocking FX rate fetch (EUR->USD & USD->CAD) while IndexedDB hydrates in parallel
+    const fxPromise = getFxRates()
+      .then((rates) => {
+        if (!rates) return null;
+        if (Number.isFinite(rates.eurToUsd)) state.eurToUsd = rates.eurToUsd;
+        return rates;
       })
-      .catch(() => {});
+      .catch(() => null);
 
     const [loadedSettings, loadedPortfolio, loadedSnapshots] = await Promise.all([
       loadSettings(DEFAULT_SETTINGS),
@@ -5442,6 +6637,10 @@ async function bootstrap() {
     ]);
 
     state.settings = loadedSettings;
+    const cachedCad = getCachedUsdToCadRate();
+    if (Number.isFinite(cachedCad) && cachedCad > 0.8 && cachedCad < 2.5) {
+      state.settings.usdToCad = cachedCad;
+    }
     state.portfolio = loadedPortfolio;
     state.snapshots = loadedSnapshots;
     invalidateValuationCache();
@@ -5455,9 +6654,34 @@ async function bootstrap() {
     syncHeaderAndBadges();
     if (state.activeTab === 'portfolio') {
       flushPortfolioRender({ header: true, list: true });
+    } else if (state.activeTab === 'rip') {
+      renderRipTab();
     } else if (state.activeTab === 'settings') {
       renderSettingsTab(true);
     }
+
+    // Apply live FX update non-blockingly when it resolves
+    fxPromise.then(async (rates) => {
+      if (!rates) return;
+      const prevCad = Number(state.settings.usdToCad || 1.39);
+      const nextCad = Number(rates.usdToCad);
+      if (Number.isFinite(nextCad) && nextCad > 0.8 && nextCad < 2.5) {
+        state.settings.usdToCad = nextCad;
+        if (!rates.isFallback && Math.abs(nextCad - prevCad) > 0.001) {
+          saveSettings(state.settings).catch(() => {});
+        }
+      }
+      invalidateValuationCache();
+      syncHeaderAndBadges();
+      scheduleQueueRender();
+      if (state.reviewSheetQid) renderScanResultSheet();
+      if (state.activeTab === 'settings') renderSettingsTab();
+      if (state.activeTab === 'portfolio') flushPortfolioRender({ header: true, list: getActiveCurrency() === 'CAD' });
+      if (state.activeTab === 'rip') {
+        syncRipCostCurrencyDisplay();
+        renderRipTab();
+      }
+    });
   } catch (err) {
     console.error('[app] Bootstrap failed:', err);
     showToast('Could not restore local data — running in session mode', 'error', 4500);

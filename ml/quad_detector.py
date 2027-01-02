@@ -954,7 +954,7 @@ def _segment_at_scale(
     min_w = 10 if is_coarse else 16
     min_h = 14 if is_coarse else 22
 
-    candidates: list[tuple[float, np.ndarray, float, bool]] = []
+    candidates: list[tuple[float, np.ndarray, float, bool, float, int, float, float, float]] = []
 
     for _, m in masks:
         frac_on = float(m.mean())
@@ -1068,21 +1068,21 @@ def _segment_at_scale(
                     continue
 
             if score >= 0.46:
-                candidates.append((score, ordered, area_frac, was_rotated))
+                candidates.append((score, ordered, area_frac, was_rotated, edge_sup, edges_hit, int_chroma, fill_ratio, aspect))
 
     # NMS + nested-box filtering
     candidates.sort(key=lambda item: item[0], reverse=True)
-    kept: list[tuple[float, np.ndarray, float, bool]] = []
-    for score, q, afrac, wrot in candidates:
+    kept: list[tuple[float, np.ndarray, float, bool, float, int, float, float, float]] = []
+    for score, q, afrac, wrot, esup, ehit, ichr, fill_r, asp in candidates:
         if not assume_single_card:
             enclosed_count = sum(
-                1 for _, kq, ka, _ in kept if _quad_center_inside(kq, q) and ka <= afrac * 0.65
+                1 for kitem in kept if _quad_center_inside(kitem[1], q) and kitem[2] <= afrac * 0.65
             )
             if enclosed_count >= 2:
                 continue
 
         duplicate = False
-        for k_idx, (ks, kq, ka, krot) in enumerate(kept):
+        for k_idx, (ks, kq, ka, krot, kesup, kehit, kchr, kfill, kasp) in enumerate(kept):
             iou = _quad_bbox_iou(q, kq)
             perp_outer_upgrade = (
                 assume_single_card
@@ -1092,14 +1092,27 @@ def _segment_at_scale(
                 and (_polygon_area(q) / work_area) <= 0.78
                 and (_polygon_area(q) >= _polygon_area(kq) * 1.65)
             )
+            border_outer_upgrade = (
+                assume_single_card
+                and not ring_aligned
+                and iou > 0.72
+                and (afrac >= ka * 1.12)
+                and (afrac <= ka * 1.40)
+                and (score >= ks - 0.08)
+                and (esup >= kesup + 0.05 or (esup >= 0.96 and kesup < 0.95))
+                and (0.65 <= asp <= 0.78)
+                and (fill_r >= 0.90)
+                and (ehit <= kehit)
+                and ((not wrot) or krot)
+            )
             if iou > 0.40:
-                if (afrac > ka * 1.55 and score >= ks - 0.12) or perp_outer_upgrade:
+                if (afrac > ka * 1.55 and score >= ks - 0.12) or perp_outer_upgrade or border_outer_upgrade:
                     other_overlaps = sum(
-                        1 for j, (_, oq, _, _) in enumerate(kept)
-                        if j != k_idx and (_quad_bbox_iou(q, oq) > 0.18 or _quad_center_inside(oq, q))
+                        1 for j, kitem in enumerate(kept)
+                        if j != k_idx and (_quad_bbox_iou(q, kitem[1]) > 0.18 or _quad_center_inside(kitem[1], q))
                     )
                     if other_overlaps == 0:
-                        kept[k_idx] = (score, q, afrac, wrot)
+                        kept[k_idx] = (score, q, afrac, wrot, esup, ehit, ichr, fill_r, asp)
                 duplicate = True
                 break
             if _quad_center_inside(q, kq) and afrac < ka * 0.65:
@@ -1107,26 +1120,26 @@ def _segment_at_scale(
                 break
             if _quad_center_inside(kq, q) and ((ka < afrac * 0.65 and score >= ks - 0.12) or perp_outer_upgrade):
                 other_overlaps = sum(
-                    1 for j, (_, oq, _, _) in enumerate(kept)
-                    if j != k_idx and (_quad_bbox_iou(q, oq) > 0.18 or _quad_center_inside(oq, q))
+                    1 for j, kitem in enumerate(kept)
+                    if j != k_idx and (_quad_bbox_iou(q, kitem[1]) > 0.18 or _quad_center_inside(kitem[1], q))
                 )
                 if other_overlaps == 0:
-                    kept[k_idx] = (score, q, afrac, wrot)
+                    kept[k_idx] = (score, q, afrac, wrot, esup, ehit, ichr, fill_r, asp)
                 duplicate = True
                 break
         if not duplicate:
-            kept.append((score, q, afrac, wrot))
+            kept.append((score, q, afrac, wrot, esup, ehit, ichr, fill_r, asp))
 
     # Single-card perpendicular inner-box containment promotion:
     # A Pokémon card's artwork window / lower text box is perpendicular (LAND inside PORT or vice versa)
     # and often outscores the enclosing full card due to razor-sharp borders & high chroma.
     if assume_single_card and not ring_aligned and len(kept) >= 2:
-        s0, q0, af0, rot0 = kept[0]
+        s0, q0, af0, rot0 = kept[0][:4]
         paf0 = _polygon_area(q0) / work_area
         best_outer_idx = -1
         best_outer_score = -1.0
         for idx_k in range(1, len(kept)):
-            sk, qk, afk, rotk = kept[idx_k]
+            sk, qk, afk, rotk = kept[idx_k][:4]
             pafk = _polygon_area(qk) / work_area
             if (
                 rotk != rot0
@@ -1144,18 +1157,20 @@ def _segment_at_scale(
     # Split oversized merged multi-card blobs back into separate cards when present
     if not assume_single_card and len(kept) >= 3:
         med_area = float(np.median([item[2] for item in kept]))
-        split_replacements: dict[int, list[tuple[float, np.ndarray, float, bool]]] = {}
-        for k_idx, (ks, kq, ka, _) in enumerate(kept):
+        split_replacements: dict[int, list[tuple[float, np.ndarray, float, bool, float, int, float, float, float]]] = {}
+        for k_idx, kitem in enumerate(kept):
+            ks, kq, ka = kitem[:3]
             if ka < med_area * 1.65:
                 continue
             sub_cands = []
-            for sc, cq, ca, crot in candidates:
+            for citem in candidates:
+                sc, cq, ca = citem[:3]
                 if ca < med_area * 0.55 or ca > med_area * 1.45:
                     continue
                 if not _quad_center_inside(cq, kq):
                     continue
-                if all(_quad_bbox_iou(cq, sq) < 0.25 for _, sq, _, _ in sub_cands):
-                    sub_cands.append((sc, cq, ca, crot))
+                if all(_quad_bbox_iou(cq, sitem[1]) < 0.25 for sitem in sub_cands):
+                    sub_cands.append(citem)
             if len(sub_cands) >= 2:
                 split_replacements[k_idx] = sub_cands
         if split_replacements:
@@ -1175,15 +1190,17 @@ def _segment_at_scale(
     sx = orig_w / float(work_w)
     sy = orig_h / float(work_h)
     src_tag = "quad-coarse" if is_coarse else "quad"
-    kept_orig: list[tuple[float, np.ndarray, float, str, bool]] = []
-    for sc, qw, af, wrot in kept:
+    kept_orig: list[tuple[float, np.ndarray, float, str, bool, int, float]] = []
+    for item in kept:
+        sc, qw, af, wrot, _, ehit, ichr = item[:7]
         qo = np.stack([qw[:, 0] * sx, qw[:, 1] * sy], axis=1)
         qo[:, 0] = np.clip(qo[:, 0], 0.0, float(orig_w))
         qo[:, 1] = np.clip(qo[:, 1], 0.0, float(orig_h))
-        kept_orig.append((sc, qo, af, src_tag, wrot))
+        kept_orig.append((sc, qo, af, src_tag, wrot, ehit, ichr))
 
+    kept_work_compat = [item[:4] for item in kept]
     return {
-        "kept_work": kept,
+        "kept_work": kept_work_compat,
         "kept_orig": kept_orig,
         "tight_scan": tight_scan,
         "work_w": work_w,
@@ -1194,14 +1211,14 @@ def _segment_at_scale(
 
 
 def _select_multiscale_kept(
-    normal_kept: list[tuple[float, np.ndarray, float, str, bool]],
-    coarse_kept: list[tuple[float, np.ndarray, float, str, bool]],
+    normal_kept: list[tuple[float, np.ndarray, float, str, bool, int, float]],
+    coarse_kept: list[tuple[float, np.ndarray, float, str, bool, int, float]],
     orig_w: int,
     orig_h: int,
     assume_single_card: bool,
     quality: dict[str, Any],
     ring_aligned: bool = False,
-) -> list[tuple[float, np.ndarray, float, str, bool]]:
+) -> list[tuple[float, np.ndarray, float, str, bool, int, float]]:
     """Fuse normal-scale and coarse-160px detections without regressing strong normal detections."""
     if not normal_kept:
         return coarse_kept
@@ -1215,23 +1232,26 @@ def _select_multiscale_kept(
             return coarse_kept
         return normal_kept
 
-    n_sc, n_q, n_af, _, n_rot = normal_kept[0]
-    c_sc, c_q, c_af, _, c_rot = coarse_kept[0]
+    n_sc, n_q, n_af, _, n_rot, n_ehit, n_chr = normal_kept[0]
+    c_sc, c_q, c_af, _, c_rot, c_ehit, c_chr = coarse_kept[0]
 
     # 1. Normal pass was low-confidence (< 0.55) -> prefer coarse pyramid only if it beats normal
     if n_sc < 0.55 and c_sc >= max(0.46, n_sc + 0.02):
         return coarse_kept
 
-    # 2. Perpendicular inner-box rescue from coarse pyramid (e.g. normal only found inner artwork/text box)
+    # 2. Perpendicular inner-box rescue from coarse pyramid (e.g. normal only found inner artwork/text box).
+    # Guard against low-score, edge-clipped, low-chroma foreground objects (e.g. white bubble mailer)
+    # replacing a sharp, unclipped, high-chroma upright card!
     if not ring_aligned:
         orig_area = max(1.0, float(orig_w * orig_h))
         n_paf = _polygon_area(n_q) / orig_area
         for item in coarse_kept:
-            csc, cq, caf, ctag, crot = item
+            csc, cq, caf, ctag, crot, cehit, cchr = item
             cpaf = _polygon_area(cq) / orig_area
             if (
                 crot != n_rot
                 and csc >= 0.64
+                and cchr >= max(18.0, n_chr * 0.45)
                 and cpaf >= n_paf * 1.70
                 and cpaf <= 0.78
                 and _quad_center_inside(n_q, cq)
@@ -1669,25 +1689,53 @@ def detect_cards(
         kept = normal_kept
 
     # Pass 3: Directional edge-projection rescue for sharp non-ring single cards when segmentation
-    # failed or returned weak confidence (< 0.56) — rescues binder-merged and hand-occluded cards!
-    if (
-        single_mode
-        and not ring_aligned
-        and not quality["isBlurry"]
-        and (not kept or kept[0][0] < EDGE_PROJ_TRIGGER_CONF)
-    ):
-        ep_res = _edge_projection_rescue(img, orig_w, orig_h)
-        if ep_res is not None:
-            ep_score, ep_quad, ep_af = ep_res
-            min_accept = EDGE_PROJ_EMPTY_ACCEPT_SCORE if not kept else EDGE_PROJ_ACCEPT_SCORE
-            if ep_score >= min_accept:
-                kept = [(min(0.95, ep_score * 0.85), ep_quad, ep_af, "quad", False)]
+    # failed, returned weak confidence (< 0.56), returned a weak edge-clipped rotated card, or
+    # latched onto a tiny rotated landscape inner-artwork box inside an upright full card.
+    if single_mode and not ring_aligned and not quality["isBlurry"]:
+        ep_mode = ""
+        if not kept:
+            ep_mode = "empty"
+        else:
+            top_sc, top_q, _, _, top_rot, top_ehit, _ = kept[0]
+            top_paf = _polygon_area(top_q) / max(1.0, float(orig_w * orig_h))
+            if top_sc < EDGE_PROJ_TRIGGER_CONF:
+                ep_mode = "weak"
+            elif top_rot and top_ehit >= 1 and top_sc < 0.72:
+                ep_mode = "clipped_rot"
+            elif top_rot and top_paf < 0.18:
+                ep_mode = "tiny_rot"
+        if ep_mode:
+            ep_res = _edge_projection_rescue(img, orig_w, orig_h)
+            if ep_res is not None:
+                ep_score, ep_quad, ep_af = ep_res
+                accept_ep = False
+                if ep_mode == "empty":
+                    accept_ep = ep_score >= EDGE_PROJ_EMPTY_ACCEPT_SCORE
+                elif ep_mode == "weak":
+                    accept_ep = ep_score >= EDGE_PROJ_ACCEPT_SCORE
+                elif ep_mode == "clipped_rot":
+                    ep_ehit = _quad_edges_touching_frame(ep_quad, orig_w, orig_h)
+                    accept_ep = ep_score >= EDGE_PROJ_ACCEPT_SCORE and ep_ehit == 0 and ep_af >= 0.15
+                elif ep_mode == "tiny_rot":
+                    top_q = kept[0][1]
+                    orig_area = max(1.0, float(orig_w * orig_h))
+                    top_paf = _polygon_area(top_q) / orig_area
+                    ep_paf = _polygon_area(ep_quad) / orig_area
+                    accept_ep = (
+                        ep_score >= EDGE_PROJ_ACCEPT_SCORE
+                        and _quad_center_inside(top_q, ep_quad)
+                        and ep_paf >= top_paf * 1.70
+                        and ep_paf <= 0.78
+                    )
+                if accept_ep:
+                    kept = [(min(0.95, ep_score * 0.85), ep_quad, ep_af, "quad", False, 0, 0.0)]
 
     # Green-Ring Trust Mode: verify strict full-card ring gates or return clean 8%-trimmed ring crop
     if ring_aligned:
         ring_quad = _build_ring_trust_quad(orig_w, orig_h)
         accepted = None
-        for score, q_orig, _, src_tag, _ in kept:
+        for item in kept:
+            score, q_orig, _, src_tag = item[:4]
             area_frac, aspect, dist_c = _quad_metrics_orig(q_orig, orig_w, orig_h)
             if (
                 score >= RING_TRUST_MIN_SCORE
@@ -1746,7 +1794,8 @@ def detect_cards(
                 )
             )
         results = []
-        for score, q_orig, _, src_tag, was_rot in kept:
+        for item in kept:
+            score, q_orig, _, src_tag, was_rot = item[:5]
             # Bottom-clipped partial card orientation guard: if a low-confidence single card is cut off
             # by the bottom frame edge (while top is well inside), rolling 90 deg sideways ruins recognition.
             preserve_bottom_clipped = False

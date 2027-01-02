@@ -603,7 +603,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v26';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v27';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
@@ -1319,7 +1319,7 @@ def test_v7_dinov3_heavyweight_migration_contracts():
 
     # 3. docs/sw.js pokevault-static-v19, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v26';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v27';" in sw_src
     assert "'./js/dinov3-loader.js'" in sw_src
     assert "'./js/foil-detector.js'" in sw_src
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
@@ -1757,8 +1757,8 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
     sw = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert 'href="css/card-3d-viewer.css?v=22"' in html
-    assert "'./css/card-3d-viewer.css?v=22'" in sw
+    assert 'href="css/card-3d-viewer.css?v=23"' in html
+    assert "'./css/card-3d-viewer.css?v=23'" in sw
     assert "'./js/card-3d-viewer.js'" in sw
     assert 'id="autoCaptureLabel"' in html and 'id="autoCaptureText"' in html
 
@@ -1771,7 +1771,7 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
         "inspect-photo",
         "Is this the right card?",
         "Ungraded Market",
-        "card-3d-viewer.js?v=22",
+        "card-3d-viewer.js?v=23",
     ):
         assert sym in app_src, f"Missing {sym!r} in docs/js/app.js"
 
@@ -1810,7 +1810,7 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
 
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
     for sym in (
-        "const CACHE_NAME = 'pokevault-static-v26';",
+        "const CACHE_NAME = 'pokevault-static-v27';",
         "const IMG_CACHE_NAME = 'pokevault-img-v1';",
         "MAX_IMG_CACHE_ENTRIES = 240",
         "https://assets.tcgdex.net",
@@ -1838,8 +1838,8 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
     assert "ecoMode: true" in pf_js
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
-    assert 'id="settingsEcoModeCheck"' in html and "pv_sw_heal_v25" in html
-    assert "app.js?v=22" in html and "bubble.css?v=22" in html
+    assert 'id="settingsEcoModeCheck"' in html and "pv_sw_heal_v27" in html
+    assert "app.js?v=23" in html and "bubble.css?v=23" in html
 
     app_src = (JS / "app.js").read_text(encoding="utf-8")
     for sym in (
@@ -2036,3 +2036,259 @@ def test_prism_brand_assets_are_wired_and_precached():
     for name in ("wordmark.svg", "logo.svg"):
         assert (DOCS / "assets" / name).stat().st_size < 40_000
         assert f"'./assets/{name}?v=1'" in sw
+
+
+def test_v17_capture_lock_cad_hp_drag_sealed_and_rip_pnl():
+    """V17 contracts: sealed-products catalog integrity, Rip-a-Pack P&L engine,
+    HP/DMG outlier drag guard, USD/CAD currency math, camera ring framing &
+    review/viewport pause hooks, and v17 DOM/SW static wiring."""
+    # 1. Sealed products gzip catalog integrity & size budget (< 80 KiB)
+    sealed_path = DATA / "sealed-products.json.gz"
+    assert sealed_path.is_file(), "Missing docs/data/sealed-products.json.gz"
+    sealed_size = sealed_path.stat().st_size
+    assert sealed_size < 80 * 1024, (
+        f"sealed-products.json.gz exceeds 80 KiB cap: {sealed_size} bytes"
+    )
+    sealed_json = json.loads(gzip.decompress(sealed_path.read_bytes()).decode("utf-8"))
+    assert sealed_json.get("v") == 1, f"Unexpected sealed catalog schema version: {sealed_json.get('v')}"
+    by_set = sealed_json.get("bySetId")
+    assert isinstance(by_set, dict) and len(by_set) >= 80, (
+        f"Expected >= 80 sets in sealed-products.json.gz, got {len(by_set) if isinstance(by_set, dict) else type(by_set)}"
+    )
+    for req_set in ("sv01", "sv03.5", "me01"):
+        assert req_set in by_set and isinstance(by_set[req_set], list) and len(by_set[req_set]) > 0, (
+            f"Missing or empty sealed set entry for {req_set!r}"
+        )
+
+    # 2. Static DOM / JS / SW contract assertions
+    html = (DOCS / "index.html").read_text(encoding="utf-8")
+    for token in (
+        'id="scanResultSheet"',
+        'id="scanDestBar"',
+        'id="currencyToggleBtn"',
+        'id="collectionScanFab"',
+        'id="ripScanFab"',
+        'id="tab-rip"',
+        'id="ripSetSelect"',
+        'id="ripProductSelect"',
+        'id="ripCostInput"',
+        'id="startRipBtn"',
+        'id="ripPnlCard"',
+        'id="ripPullsList"',
+        'id="moveRipToCollectionBtn"',
+        'id="settingsRapidStackCheck"',
+    ):
+        assert token in html, f"Missing {token!r} in docs/index.html"
+
+    app_src = (JS / "app.js").read_text(encoding="utf-8")
+    assert "IntersectionObserver" in app_src, "Missing IntersectionObserver viewport pause in docs/js/app.js"
+
+    sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
+    for token in ("pokevault-static-v27", "./js/rip-pnl.js", "./data/sealed-products.json.gz"):
+        assert token in sw_src, f"Missing {token!r} in docs/sw.js"
+
+    # 3. Node runtime assertions across rip-pnl.js, pricing.js, portfolio.js, camera.js
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available for direct ES module runtime test")
+
+    out = _run_node_eval(
+        """
+        import fs from 'node:fs';
+        import zlib from 'node:zlib';
+        import {
+          createRipSession,
+          addPullToRipSession,
+          removePullFromRipSession,
+          updatePullInRipSession,
+          computeRipPnl,
+          getSealedProductsForSet,
+        } from './docs/js/rip-pnl.js';
+        import { analyzeTcgplayerOutliers, recommendBestPrice } from './docs/js/pricing.js';
+        import {
+          formatMoney,
+          convertUsdToDisplay,
+          convertDisplayToUsd,
+          DEFAULT_SETTINGS,
+        } from './docs/js/portfolio.js';
+        import { GreenRingCamera, analyzeCardRingFrame } from './docs/js/camera.js';
+
+        // --- Rip-a-Pack P&L ---
+        const sealedIdx = JSON.parse(
+          zlib.gunzipSync(fs.readFileSync('./docs/data/sealed-products.json.gz')).toString('utf8')
+        );
+        const sv01Products = getSealedProductsForSet('sv01', 'Scarlet & Violet', sealedIdx);
+        const s0 = createRipSession({
+          setId: 'sv01',
+          setName: 'Scarlet & Violet',
+          productName: 'Booster Box',
+          productType: 'booster-box',
+          packCount: 36,
+          qty: 1,
+          costPaidUsd: 100,
+        });
+        const pnlEven = computeRipPnl({ ...s0, costPaidUsd: 0 });
+        const sLoss = addPullToRipSession(s0, {
+          cardId: 'sv01-001',
+          name: 'Common Hit',
+          finish: 'holofoil',
+          condition: 'NM',
+          qty: 1,
+          unitUsd: 40,
+        });
+        const pnlLoss = computeRipPnl(sLoss);
+        const sProfit = addPullToRipSession(sLoss, {
+          cardId: 'sv01-244',
+          name: 'Chase SIR',
+          finish: 'holofoil',
+          condition: 'NM',
+          qty: 1,
+          unitUsd: 80,
+        });
+        const pnlProfit = computeRipPnl(sProfit);
+        const firstUid = sProfit.pulls[0].pullUid;
+        const sUpdated = updatePullInRipSession(sProfit, firstUid, { qty: 2, condition: 'LP' });
+        const pnlUpdated = computeRipPnl(sUpdated);
+        const sRemoved = removePullFromRipSession(sUpdated, firstUid);
+        const pnlRemoved = computeRipPnl(sRemoved);
+        const sExactEven = addPullToRipSession(s0, {
+          cardId: 'sv01-100',
+          name: 'Even Pull',
+          finish: 'holofoil',
+          condition: 'NM',
+          qty: 1,
+          unitUsd: 100,
+        });
+        const pnlExactEven = computeRipPnl(sExactEven);
+
+        // --- Pricing HP/DMG drag guard & healthy outlier check ---
+        const hpOut = analyzeTcgplayerOutliers({ marketPrice: 20, lowPrice: 28, midPrice: 45 });
+        const healthyOut = analyzeTcgplayerOutliers({ marketPrice: 1.55, lowPrice: 0.65, midPrice: 1.32, highPrice: 99 });
+        const bundle = {
+          defaultFinish: 'holofoil',
+          eurToUsd: 1.08,
+          sources: { tcgplayer: 'tcgdex' },
+          byFinish: {
+            holofoil: {
+              tcgplayerMarket: 20,
+              tcgplayerLow: 28,
+              tcgplayerMid: 45,
+              effectiveMarketUsd: hpOut.effectiveTcgUsd,
+              marketOutlier: hpOut.marketOutlier,
+              listingSpikeWarning: hpOut.listingSpikeWarning,
+              buyoutWarning: hpOut.buyoutWarning,
+              hpDragWarning: hpOut.hpDragWarning,
+              hpAdjustedNmUsd: hpOut.hpAdjustedNmUsd,
+            },
+          },
+        };
+        const recNm = recommendBestPrice(bundle, 'holofoil', 'NM', DEFAULT_SETTINGS, 1);
+        const recHp = recommendBestPrice(bundle, 'holofoil', 'HP', DEFAULT_SETTINGS, 1);
+
+        // --- Portfolio USD / CAD currency formatting & conversion ---
+        const moneyUsd = formatMoney(10, 'USD', 1.4);
+        const moneyCad = formatMoney(10, 'CAD', 1.4);
+        const usdToCadVal = convertUsdToDisplay(10, 'CAD', 1.4);
+        const cadToUsdVal = convertDisplayToUsd(14, 'CAD', 1.4);
+        const usdStayVal = convertUsdToDisplay(10, 'USD', 1.4);
+        const usdBackVal = convertDisplayToUsd(10, 'USD', 1.4);
+
+        // --- Camera framing & review/viewport pause hooks ---
+        const W = 160, H = 224;
+        const flat = new Uint8ClampedArray(W * H * 4);
+        for (let i = 0; i < flat.length; i += 4) {
+          flat[i] = 128; flat[i + 1] = 128; flat[i + 2] = 128; flat[i + 3] = 255;
+        }
+        const flatRes = analyzeCardRingFrame(flat, W, H);
+
+        // Card covering ~86% inside ring (7% margin on all 4 sides -> bright border over dark desk)
+        const cardBuf = new Uint8ClampedArray(W * H * 4);
+        const mx = Math.round(W * 0.07);
+        const my = Math.round(H * 0.07);
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const p = (y * W + x) * 4;
+            const inCard = x >= mx && x < W - mx && y >= my && y < H - my;
+            const v = inCard ? 225 : 22;
+            cardBuf[p] = v; cardBuf[p + 1] = v; cardBuf[p + 2] = v; cardBuf[p + 3] = 255;
+          }
+        }
+        const cardRes = analyzeCardRingFrame(cardBuf, W, H);
+
+        console.log(JSON.stringify({
+          sv01HasLive: sv01Products.some(p => p.isLive),
+          sv01Count: sv01Products.length,
+          pnlEvenStatus: pnlEven.status,
+          pnlLoss,
+          pnlProfit,
+          pnlUpdatedQty: sUpdated.pulls[0].qty,
+          pnlUpdatedCond: sUpdated.pulls[0].condition,
+          pnlUpdatedTotal: pnlUpdated.totalPullsUsd,
+          pnlRemovedCount: pnlRemoved.pullsCount,
+          pnlExactEvenStatus: pnlExactEven.status,
+          pnlExactEvenNet: pnlExactEven.netPnlUsd,
+          hpOut,
+          healthyOut,
+          recNm,
+          recHp,
+          moneyUsd,
+          moneyCad,
+          usdToCadVal,
+          cadToUsdVal,
+          usdStayVal,
+          usdBackVal,
+          flatSides: flatRes.sidesAligned,
+          cardSides: cardRes.sidesAligned,
+          hasSetReviewHold: typeof GreenRingCamera.prototype.setReviewHold === 'function',
+          hasSetViewportPaused: typeof GreenRingCamera.prototype.setViewportPaused === 'function',
+        }));
+        """
+    )
+    res = json.loads(out)
+
+    # Rip-a-Pack assertions
+    assert res["sv01HasLive"] is True and res["sv01Count"] >= 5
+    assert res["pnlEvenStatus"] == "even"
+    assert res["pnlExactEvenStatus"] == "even" and res["pnlExactEvenNet"] == 0
+    assert res["pnlLoss"]["status"] == "loss"
+    assert res["pnlLoss"]["netPnlUsd"] == -60
+    assert res["pnlLoss"]["roiPct"] == -60
+    assert res["pnlLoss"]["breakEvenPct"] == 40
+    assert res["pnlProfit"]["status"] == "profit"
+    assert res["pnlProfit"]["netPnlUsd"] == 20
+    assert res["pnlProfit"]["roiPct"] == 20
+    assert res["pnlProfit"]["breakEvenPct"] == 120
+    assert res["pnlProfit"]["hitsCount"] == 2
+    assert res["pnlProfit"]["topHit"]["cardId"] == "sv01-244"
+    assert res["pnlProfit"]["perPackCostUsd"] == pytest.approx(2.78, abs=0.01)
+    assert res["pnlProfit"]["perPackEvUsd"] == pytest.approx(3.33, abs=0.01)
+    assert res["pnlUpdatedQty"] == 2 and res["pnlUpdatedCond"] == "LP"
+    # 2 * 40 * 0.85 + 80 = 148.0
+    assert res["pnlUpdatedTotal"] == pytest.approx(148.0, abs=0.01)
+    assert res["pnlRemovedCount"] == 1
+
+    # HP/DMG drag guard assertions
+    assert res["hpOut"]["hpDragWarning"] is True
+    assert res["hpOut"]["hpAdjustedNmUsd"] == 28
+    assert res["healthyOut"]["hpDragWarning"] is False
+    assert res["healthyOut"]["buyoutWarning"] is False
+    assert res["healthyOut"]["highAskOutlier"] is True
+    assert res["recNm"]["basisLabel"] == "NM Comp Est."
+    assert res["recNm"]["bestUnitUsd"] == 28
+    assert res["recNm"]["hpDragGuarded"] is True
+    assert res["recHp"]["bestUnitUsd"] == 20
+    assert res["recHp"]["hpDragGuarded"] is True
+
+    # Currency assertions
+    assert res["moneyUsd"] == "$10.00 USD"
+    assert res["moneyCad"] == "$14.00 CAD"
+    assert res["usdToCadVal"] == 14
+    assert res["cadToUsdVal"] == 10
+    assert res["usdStayVal"] == 10
+    assert res["usdBackVal"] == 10
+
+    # Camera framing & pause hooks assertions
+    assert res["flatSides"] == 0, f"Expected flat gray sidesAligned=0, got {res['flatSides']}"
+    assert res["cardSides"] == 4, f"Expected 86% card inside ring sidesAligned=4, got {res['cardSides']}"
+    assert res["hasSetReviewHold"] is True
+    assert res["hasSetViewportPaused"] is True

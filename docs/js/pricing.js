@@ -4,8 +4,8 @@
  * Sources (strictly CORS-safe in browser):
  *  1. Live TCGdex API (https://api.tcgdex.net/v2/en/cards/<id>, CORS: *)
  *     -> TCGplayer USD + Cardmarket EUR prices + real card variants
- *  2. Live Frankfurter FX (https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD)
- *     -> EUR to USD conversion cached 12h with fallback rate 1.08
+ *  2. Live Frankfurter FX (https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,CAD)
+ *     -> EUR to USD & USD to CAD conversion cached 12h with fallback rates 1.08 / 1.39
  *  3. Static gzipped fallback (data/tcgcsv-fallback.json.gz) decompressed lazily
  *     via native DecompressionStream('gzip') whenever TCGdex pricing.tcgplayer is null
  *     or omits a finish present on the exact same TCGplayer product
@@ -24,15 +24,17 @@ import {
 import { formatUsd, formatEur, DEFAULT_SETTINGS } from './portfolio.js?v=15';
 
 const TCGDEX_CARD_URL = 'https://api.tcgdex.net/v2/en/cards/';
-const FX_URL = 'https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD';
+const FX_URL = 'https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,CAD';
 const FALLBACK_GZ_URL = './data/tcgcsv-fallback.json.gz';
 const FX_CACHE_KEY = 'pokescanner_eur_usd_fx_v1';
+const FX_CACHE_KEY_V2 = 'pokescanner_fx_rates_v2';
 const FX_TTL_MS = 12 * 60 * 60 * 1000;
 const FX_FALLBACK_BACKOFF_MS = 60 * 1000;
 const FX_TIMEOUT_MS = 4000;
 const FETCH_TIMEOUT_MS = 8000;
 const FALLBACK_FETCH_TIMEOUT_MS = 15000;
 const FALLBACK_EUR_USD = 1.08;
+const FALLBACK_USD_CAD = 1.39;
 
 export const PRICING_BUNDLE_VERSION = 3;
 
@@ -187,9 +189,7 @@ const SET_CANONICAL_ALIASES = {
   unseenforcesunowncollection: 'unseenforces',
 };
 
-let cachedFxRate = null;
-let cachedFxRateTs = 0;
-let cachedFxRateIsFallback = false;
+let cachedFxRates = null;
 let fxRatePromise = null;
 let fallbackIndexPromise = null;
 let fallbackIndexMap = null;
@@ -231,42 +231,124 @@ async function fetchWithTimeout(url, opts = {}, timeoutMs = FETCH_TIMEOUT_MS) {
   }
 }
 
-// ── FX Rate (EUR -> USD) ────────────────────────────────────────────────────
+// ── FX Rates (EUR -> USD, USD <-> CAD) ──────────────────────────────────────
+
+function isValidEurToUsd(rate) {
+  const n = Number(rate);
+  return Number.isFinite(n) && n > 0.5 && n < 3.0;
+}
+
+function isValidUsdToCad(rate) {
+  const n = Number(rate);
+  return Number.isFinite(n) && n > 0.8 && n < 2.5;
+}
+
+function isValidEurToCad(rate) {
+  const n = Number(rate);
+  return Number.isFinite(n) && n > 0.5 && n < 5.0;
+}
 
 function sanitizeFxRate(rate) {
   const n = Number(rate);
-  return Number.isFinite(n) && n > 0.5 && n < 3.0 ? n : FALLBACK_EUR_USD;
+  return isValidEurToUsd(n) ? n : FALLBACK_EUR_USD;
 }
 
-export async function getEurToUsdRate() {
+function round4(val) {
+  return Math.round(val * 10000) / 10000;
+}
+
+function toPublicFxRates(rec) {
+  return {
+    eurToUsd: rec.eurToUsd,
+    usdToCad: rec.usdToCad,
+    eurToCad: rec.eurToCad,
+    isFallback: Boolean(rec.isFallback),
+  };
+}
+
+function parseStoredFxV2(parsed) {
+  if (!parsed || typeof parsed !== 'object') return null;
+  const eurToUsd = Number(parsed.eurToUsd);
+  const usdToCad = Number(parsed.usdToCad);
+  if (!isValidEurToUsd(eurToUsd) || !isValidUsdToCad(usdToCad)) return null;
+  const rawEurToCad = Number(parsed.eurToCad);
+  const eurToCad = isValidEurToCad(rawEurToCad)
+    ? round4(rawEurToCad)
+    : round4(eurToUsd * usdToCad);
+  const ts = Number(parsed.ts);
+  return {
+    eurToUsd,
+    usdToCad,
+    eurToCad,
+    ts: Number.isFinite(ts) ? ts : 0,
+  };
+}
+
+export function getCachedUsdToCadRate() {
+  if (cachedFxRates && isValidUsdToCad(cachedFxRates.usdToCad)) {
+    return cachedFxRates.usdToCad;
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(FX_CACHE_KEY_V2);
+      if (raw) {
+        const parsed = parseStoredFxV2(JSON.parse(raw));
+        if (parsed) return parsed.usdToCad;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return FALLBACK_USD_CAD;
+}
+
+export async function getFxRates() {
   const now = Date.now();
-  if (cachedFxRate && cachedFxRate > 0) {
-    const ttl = cachedFxRateIsFallback ? FX_FALLBACK_BACKOFF_MS : FX_TTL_MS;
-    if (now - cachedFxRateTs < ttl) {
-      return cachedFxRate;
+  if (cachedFxRates && isValidEurToUsd(cachedFxRates.eurToUsd) && isValidUsdToCad(cachedFxRates.usdToCad)) {
+    const ttl = cachedFxRates.isFallback ? FX_FALLBACK_BACKOFF_MS : FX_TTL_MS;
+    if (now - cachedFxRates.ts < ttl) {
+      return toPublicFxRates(cachedFxRates);
     }
   }
   if (fxRatePromise) return fxRatePromise;
 
   const prevValidInMem =
-    cachedFxRate && !cachedFxRateIsFallback && cachedFxRate > 0.5 && cachedFxRate < 3.0
-      ? cachedFxRate
+    cachedFxRates &&
+    !cachedFxRates.isFallback &&
+    isValidEurToUsd(cachedFxRates.eurToUsd) &&
+    isValidUsdToCad(cachedFxRates.usdToCad)
+      ? cachedFxRates
       : null;
 
-  let staleStoredRate = null;
+  let staleStoredRates = null;
+  let staleLegacyEurToUsd = null;
   try {
-    const raw = localStorage.getItem(FX_CACHE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      const parsedRate = Number(parsed?.rate);
-      const parsedTs = Number(parsed?.ts);
-      if (Number.isFinite(parsedRate) && parsedRate > 0.5 && parsedRate < 3.0) {
-        staleStoredRate = parsedRate;
-        if (Number.isFinite(parsedTs) && now - parsedTs < FX_TTL_MS) {
-          cachedFxRate = parsedRate;
-          cachedFxRateTs = parsedTs;
-          cachedFxRateIsFallback = false;
-          return cachedFxRate;
+    if (typeof localStorage !== 'undefined') {
+      const rawV2 = localStorage.getItem(FX_CACHE_KEY_V2);
+      if (rawV2) {
+        const parsedV2 = parseStoredFxV2(JSON.parse(rawV2));
+        if (parsedV2) {
+          staleStoredRates = parsedV2;
+          if (parsedV2.ts > 0 && now - parsedV2.ts < FX_TTL_MS) {
+            cachedFxRates = {
+              eurToUsd: parsedV2.eurToUsd,
+              usdToCad: parsedV2.usdToCad,
+              eurToCad: parsedV2.eurToCad,
+              ts: parsedV2.ts,
+              isFallback: false,
+            };
+            return toPublicFxRates(cachedFxRates);
+          }
+        }
+      }
+      if (!staleStoredRates) {
+        const rawV1 = localStorage.getItem(FX_CACHE_KEY);
+        if (rawV1) {
+          const parsedV1 = JSON.parse(rawV1);
+          const parsedRate = Number(parsedV1?.rate);
+          if (isValidEurToUsd(parsedRate)) {
+            staleLegacyEurToUsd = parsedRate;
+          }
         }
       }
     }
@@ -279,34 +361,84 @@ export async function getEurToUsdRate() {
       const resp = await fetchWithTimeout(FX_URL, { mode: 'cors' }, FX_TIMEOUT_MS);
       if (resp.ok) {
         const data = await resp.json();
-        const rate = Number(data?.rates?.USD);
-        if (Number.isFinite(rate) && rate > 0.5 && rate < 3.0) {
-          const fetchedAt = Date.now();
-          cachedFxRate = rate;
-          cachedFxRateTs = fetchedAt;
-          cachedFxRateIsFallback = false;
-          try {
-            localStorage.setItem(FX_CACHE_KEY, JSON.stringify({ rate, ts: fetchedAt }));
-          } catch {
-            // ignore
+        const rawUsd = Number(data?.rates?.USD);
+        const rawCad = Number(data?.rates?.CAD);
+        if (isValidEurToUsd(rawUsd)) {
+          const computedUsdToCad = isValidUsdToCad(rawCad / rawUsd)
+            ? round4(rawCad / rawUsd)
+            : null;
+          const computedEurToCad = isValidEurToCad(rawCad) ? round4(rawCad) : null;
+          if (computedUsdToCad != null) {
+            const fetchedAt = Date.now();
+            const eurToCad = computedEurToCad ?? round4(rawUsd * computedUsdToCad);
+            cachedFxRates = {
+              eurToUsd: rawUsd,
+              usdToCad: computedUsdToCad,
+              eurToCad,
+              ts: fetchedAt,
+              isFallback: false,
+            };
+            try {
+              if (typeof localStorage !== 'undefined') {
+                localStorage.setItem(
+                  FX_CACHE_KEY_V2,
+                  JSON.stringify({
+                    eurToUsd: rawUsd,
+                    usdToCad: computedUsdToCad,
+                    eurToCad,
+                    ts: fetchedAt,
+                  })
+                );
+              }
+            } catch {
+              // ignore
+            }
+            return toPublicFxRates(cachedFxRates);
           }
-          return rate;
+          // Fresh USD returned, CAD absent/invalid -> use fallback CAD with 60s retry backoff
+          const fallbackCad =
+            staleStoredRates?.usdToCad ?? prevValidInMem?.usdToCad ?? FALLBACK_USD_CAD;
+          cachedFxRates = {
+            eurToUsd: rawUsd,
+            usdToCad: fallbackCad,
+            eurToCad: round4(rawUsd * fallbackCad),
+            ts: Date.now(),
+            isFallback: true,
+          };
+          return toPublicFxRates(cachedFxRates);
         }
       }
     } catch {
       // offline or transient failure -> fallback
     }
 
-    // Prefer stale localStorage rate over hardcoded fallback, with short 60s retry backoff
-    cachedFxRate = staleStoredRate ?? prevValidInMem ?? FALLBACK_EUR_USD;
-    cachedFxRateTs = Date.now();
-    cachedFxRateIsFallback = true;
-    return cachedFxRate;
+    // Prefer stale localStorage rates over hardcoded fallback, with short 60s retry backoff
+    const eurToUsd =
+      staleStoredRates?.eurToUsd ??
+      prevValidInMem?.eurToUsd ??
+      staleLegacyEurToUsd ??
+      FALLBACK_EUR_USD;
+    const usdToCad =
+      staleStoredRates?.usdToCad ?? prevValidInMem?.usdToCad ?? FALLBACK_USD_CAD;
+    const eurToCad =
+      staleStoredRates?.eurToCad ?? prevValidInMem?.eurToCad ?? round4(eurToUsd * usdToCad);
+    cachedFxRates = {
+      eurToUsd,
+      usdToCad,
+      eurToCad,
+      ts: Date.now(),
+      isFallback: true,
+    };
+    return toPublicFxRates(cachedFxRates);
   })().finally(() => {
     fxRatePromise = null;
   });
 
   return fxRatePromise;
+}
+
+export async function getEurToUsdRate() {
+  return (await getFxRates()).eurToUsd;
 }
 
 // ── Lazy Gzipped TCGCSV Static Fallback ─────────────────────────────────────
@@ -624,15 +756,18 @@ function isSpecialVariantFinish(finish) {
   );
 }
 
-export function analyzeTcgplayerOutliers(tcgData) {
+export function analyzeTcgplayerOutliers(tcgData, cmUsd = null) {
   const market = toPosNum(tcgData?.tcgplayerMarket ?? tcgData?.marketPrice);
   const low = toPosNum(tcgData?.tcgplayerLow ?? tcgData?.lowPrice);
   const mid = toPosNum(tcgData?.tcgplayerMid ?? tcgData?.midPrice);
   const high = toPosNum(tcgData?.tcgplayerHigh ?? tcgData?.highPrice);
+  const cmUsdNum = toPosNum(cmUsd);
 
   let marketOutlier = false;
   let listingSpikeWarning = false;
   let highAskOutlier = false;
+  let hpDragWarning = false;
+  let hpAdjustedNmUsd = null;
   let guardedTcgUsd = market;
   const reasons = [];
 
@@ -672,6 +807,30 @@ export function analyzeTcgplayerOutliers(tcgData) {
     reasons.push(`High ask (${formatUsd(high)}) is ${ratio}× Mid (${formatUsd(mid)}) — extreme ask outlier`);
   }
 
+  // 4. HP/DMG last-sold drag: Market depressed well below active Mid/Low or Cardmarket EU
+  if (
+    market != null &&
+    mid != null &&
+    market >= 2.0 &&
+    market < 0.65 * mid &&
+    ((low != null && low >= market * 1.15) ||
+      (cmUsdNum != null && cmUsdNum >= market * 1.35))
+  ) {
+    const anchor = Math.max(
+      low ?? 0,
+      cmUsdNum != null ? cmUsdNum * 1.05 : 0,
+      market * 1.25
+    );
+    const cand = round2(Math.min(mid, anchor));
+    if (cand > market * 1.05) {
+      hpDragWarning = true;
+      hpAdjustedNmUsd = cand;
+      reasons.push(
+        `Market (${formatUsd(market)}) may reflect HP/DMG sales vs active comps (NM est. ${formatUsd(cand)})`
+      );
+    }
+  }
+
   const effectiveTcgUsd =
     guardedTcgUsd != null
       ? guardedTcgUsd
@@ -687,6 +846,8 @@ export function analyzeTcgplayerOutliers(tcgData) {
     marketOutlier,
     listingSpikeWarning,
     highAskOutlier,
+    hpDragWarning,
+    hpAdjustedNmUsd,
     outlierReason: reasons.length ? reasons.join('; ') : null,
   };
 }
@@ -1151,7 +1312,7 @@ function buildFinishRecord(
   const cmLowUsd = cmLowEur != null ? round2(cmLowEur * fx) : null;
 
   const tcgMarket = tcgData?.tcgplayerMarket ?? null;
-  const outliers = analyzeTcgplayerOutliers(tcgData);
+  const outliers = analyzeTcgplayerOutliers(tcgData, cmTrendUsd ?? cmAvg30Usd);
 
   let spreadRatio = null;
   let spreadWarning = false;
@@ -1178,6 +1339,8 @@ function buildFinishRecord(
     pricingNote = `Outlier guard: ${outliers.outlierReason} (guarded ref ${formatUsd(outliers.effectiveTcgUsd)})`;
   } else if (outliers.listingSpikeWarning) {
     pricingNote = `Buyout/thin-supply alert: ${outliers.outlierReason}`;
+  } else if (outliers.hpDragWarning) {
+    pricingNote = `HP/DMG drag alert: ${outliers.outlierReason}`;
   } else if (outliers.highAskOutlier) {
     pricingNote = `Note: ${outliers.outlierReason}`;
   }
@@ -1205,6 +1368,8 @@ function buildFinishRecord(
     marketOutlier: outliers.marketOutlier,
     listingSpikeWarning: outliers.listingSpikeWarning,
     highAskOutlier: outliers.highAskOutlier,
+    hpDragWarning: outliers.hpDragWarning,
+    hpAdjustedNmUsd: outliers.hpAdjustedNmUsd,
     outlierReason: outliers.outlierReason,
     pricingNote,
     siblingEditionRef,
@@ -1848,6 +2013,8 @@ export function recommendBestPrice(
     euUsd: null,
     euEur: null,
     guarded: false,
+    hpDragGuarded: false,
+    rawTcgMarketUsd: null,
     buyoutWarning: false,
     spreadWarning: false,
   };
@@ -1952,6 +2119,7 @@ export function recommendBestPrice(
   let basisLabel = 'No Data';
   let rationale = 'No live price — check links below';
   let guarded = false;
+  let hpDragGuarded = false;
 
   if (justTcgExact != null) {
     bestUnitUsd = round2(justTcgExact);
@@ -1963,6 +2131,27 @@ export function recommendBestPrice(
     basisLabel = 'Guarded Mid';
     rationale = 'Buyout spike filtered — using Mid';
     guarded = true;
+  } else if (
+    fm.hpDragWarning &&
+    toPosNum(fm.hpAdjustedNmUsd) != null &&
+    activeTcgOnlyOrPrimary &&
+    (condition === 'NM' || condition === 'LP')
+  ) {
+    bestUnitUsd = round2(toPosNum(fm.hpAdjustedNmUsd) * condMult);
+    basisLabel = 'NM Comp Est.';
+    rationale = 'TCGplayer Market dragged by HP/DMG sales — anchored to active comps';
+    hpDragGuarded = true;
+  } else if (
+    fm.hpDragWarning &&
+    toPosNum(fm.hpAdjustedNmUsd) != null &&
+    activeTcgOnlyOrPrimary &&
+    tcgMkt != null &&
+    (condition === 'HP' || condition === 'DMG')
+  ) {
+    bestUnitUsd = round2(tcgMkt * (condition === 'DMG' ? 0.72 : 1.0));
+    basisLabel = 'TCGplayer Market';
+    rationale = 'Market already reflects played sales';
+    hpDragGuarded = true;
   } else if (basisRaw != null) {
     bestUnitUsd = round2(basisRaw * condMult);
     guarded = false;
@@ -2028,6 +2217,8 @@ export function recommendBestPrice(
     euUsd,
     euEur,
     guarded,
+    hpDragGuarded,
+    rawTcgMarketUsd: tcgMkt,
     buyoutWarning: Boolean(fm.buyoutWarning),
     spreadWarning: Boolean(fm.spreadWarning),
   };

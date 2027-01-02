@@ -260,13 +260,69 @@ export const DEFAULT_SETTINGS = {
   ecoMode: true,
   soundEffects: true,
   useOcr: true,
+  displayCurrency: 'USD',
+  usdToCad: 1.39,
+  rapidStackMode: false,
 };
+
+function resolveCurrencyAndRate(currencyOrSettings = 'USD', usdToCad = undefined) {
+  const currency =
+    typeof currencyOrSettings === 'string'
+      ? currencyOrSettings.toUpperCase() === 'CAD'
+        ? 'CAD'
+        : 'USD'
+      : currencyOrSettings?.displayCurrency === 'CAD'
+        ? 'CAD'
+        : 'USD';
+  const rawRate =
+    usdToCad !== undefined
+      ? usdToCad
+      : currencyOrSettings && typeof currencyOrSettings === 'object'
+        ? currencyOrSettings.usdToCad
+        : 1.39;
+  const n = Number(rawRate);
+  const rate = Number.isFinite(n) && n > 0.8 && n < 2.5 ? n : 1.39;
+  return { currency, rate };
+}
 
 export function formatUsd(amount) {
   if (amount == null || !Number.isFinite(amount)) return '—';
   const safe = Math.abs(amount) < 0.005 ? 0 : amount;
   const formatted = USD_FMT.format(safe);
   return `${formatted} USD`;
+}
+
+export function formatCad(amount) {
+  if (amount == null || !Number.isFinite(amount)) return '—';
+  const safe = Math.abs(amount) < 0.005 ? 0 : amount;
+  const formatted = USD_FMT.format(safe);
+  return `${formatted} CAD`;
+}
+
+export function formatMoney(usdAmount, currencyOrSettings = 'USD', usdToCad = undefined) {
+  if (usdAmount == null || !Number.isFinite(usdAmount)) return '—';
+  const { currency, rate } = resolveCurrencyAndRate(currencyOrSettings, usdToCad);
+  return currency === 'CAD' ? formatCad(usdAmount * rate) : formatUsd(usdAmount);
+}
+
+export function convertUsdToDisplay(usdAmount, currencyOrSettings = 'USD', usdToCad = undefined) {
+  if (usdAmount == null || usdAmount === '' || typeof usdAmount === 'boolean') return null;
+  const n = Number(usdAmount);
+  if (!Number.isFinite(n)) return null;
+  const { currency, rate } = resolveCurrencyAndRate(currencyOrSettings, usdToCad);
+  const raw = currency === 'CAD' ? n * rate : n;
+  const rounded = Math.round(raw * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+}
+
+export function convertDisplayToUsd(displayAmount, currencyOrSettings = 'USD', usdToCad = undefined) {
+  if (displayAmount == null || displayAmount === '' || typeof displayAmount === 'boolean') return null;
+  const n = Number(displayAmount);
+  if (!Number.isFinite(n)) return null;
+  const { currency, rate } = resolveCurrencyAndRate(currencyOrSettings, usdToCad);
+  const raw = currency === 'CAD' ? n / rate : n;
+  const rounded = Math.round(raw * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
 }
 
 export function formatEur(amount) {
