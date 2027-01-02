@@ -5,7 +5,7 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v28';
+const CACHE_NAME = 'pokevault-static-v29';
 const MODEL_CACHE_NAME = 'pokevault-models-v1';
 const IMG_CACHE_NAME = 'pokevault-img-v1';
 const MAX_IMG_CACHE_ENTRIES = 240;
@@ -14,11 +14,11 @@ const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './assets/icon.svg?v=4',
+  './assets/icon.svg?v=5',
   './assets/icon.svg?v=3', // missing-picture thumbnail in app.js
-  './assets/apple-touch-icon.png?v=4',
-  './assets/icon-192.png?v=4',
-  './assets/icon-512.png?v=4',
+  './assets/apple-touch-icon.png?v=5',
+  './assets/icon-192.png?v=5',
+  './assets/icon-512.png?v=5',
   './assets/wordmark.svg?v=2',
   './assets/logo.svg?v=1',
   './assets/card-edges.bin.gz',
