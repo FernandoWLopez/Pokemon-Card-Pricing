@@ -73,7 +73,7 @@ STRIP_H, STRIP_W = NUMBER_READER_SETTINGS["strip"]
 # Strip offset grids: (dys, dxs, scales)
 # Default "balanced" = 36 base strips (6 slots x 3 dy x 1 dx x 2 scale) + 12 targeted corner strips = 48 strips.
 GRIDS: dict[str, tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...]]] = {
-    "compact": ((-0.012, 0.0, 0.012), (0.0,), (1.0,)),                   # 6*3*1*1 = 18
+    "compact": ((-0.014, 0.0, 0.014), (0.0,), (1.12,)),                  # 6*3*1*1 = 18 (exact subset of balanced)
     "balanced": ((-0.014, 0.0, 0.014), (0.0,), (0.92, 1.12)),           # 6*3*1*2 + 12 corner = 48
     "wide": ((-0.02, -0.01, 0.0, 0.01, 0.02), (0.0,), (0.92, 1.12)),    # 6*5*1*2 + 12 corner = 72
     "aligned": ((-0.008, 0.0, 0.008), (0.0,), (0.92, 1.12)),            # 6*3*1*2 = 36
@@ -260,6 +260,12 @@ def candidate_number_strings(
             push(f"{pfx}{num_pad2}/{d_str}")
             push(f"{pfx}{num_unpad}/{pfx}{d_str}")
             push(f"{pfx}{num_pad2}/{pfx}{d_str}")
+        if sid in {"ecard2", "ecard3"} and pfx == "H":
+            push(f"H{num_raw}/H32")
+            push(f"H{num_unpad}/H32")
+            push(f"H{num_pad2}/H32")
+            push(f"H{num_unpad}/32")
+            push(f"H{num_pad2}/32")
         push(f"{pfx}{num_raw}{suffix}")
         push(f"{pfx}{num_unpad}{suffix}")
         push(f"{pfx}{num_pad2}{suffix}")

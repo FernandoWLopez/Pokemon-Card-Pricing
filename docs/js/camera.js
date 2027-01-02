@@ -65,6 +65,7 @@ const BLUR_TENENGRAD_SOFT_MIN = 220;
 const CAPTURE_HOLD_MS = 1800;
 const CARD_REMOVAL_STREAK = 4; // ~300ms at 75ms cadence
 const CARD_SWAP_L1_DIFF = 26;
+const FRAME_STABLE_L1_MAX = 14;
 const THUMB_W = 16;
 const THUMB_H = 22;
 const SHUTTER_REENABLE_MS = 450;
@@ -172,6 +173,8 @@ export class GreenRingCamera {
     this._awaitingCardRemoval = false;
     this._removalStreak = 0;
     this._lastCaptureThumb = null;
+    this._prevSampleThumb = null;
+    this._lastSteadyCapture = false;
     this._audioCtx = null;
 
     this.sampleCanvas = document.createElement('canvas');
@@ -403,6 +406,8 @@ export class GreenRingCamera {
     this._awaitingCardRemoval = false;
     this._removalStreak = 0;
     this._lastCaptureThumb = null;
+    this._prevSampleThumb = null;
+    this._lastSteadyCapture = false;
     this._attachLifecycleListeners(sessionId);
     this._setRingState('searching', 'Center card in ring');
 
@@ -734,6 +739,8 @@ export class GreenRingCamera {
     this._awaitingCardRemoval = false;
     this._removalStreak = 0;
     this._lastCaptureThumb = null;
+    this._prevSampleThumb = null;
+    this._lastSteadyCapture = false;
     if (this._audioCtx && typeof this._audioCtx.suspend === 'function') {
       try {
         Promise.resolve(this._audioCtx.suspend()).catch(() => {});
@@ -913,7 +920,8 @@ export class GreenRingCamera {
           this.ecoMode &&
           !opts.burstFrames &&
           i <= 1 &&
-          metrics.sharpness >= CRISP_BURST_SKIP_SHARPNESS &&
+          (metrics.sharpness >= CRISP_BURST_SKIP_SHARPNESS ||
+            (metrics.sharpness >= 145 && this._lastSteadyCapture)) &&
           metrics.glareRatio < 0.08 &&
           !metrics.isBlurry
         ) {
@@ -943,7 +951,8 @@ export class GreenRingCamera {
       const skipStackForCrisp =
         mobile &&
         this.ecoMode &&
-        best.metrics.sharpness >= CRISP_BURST_SKIP_SHARPNESS &&
+        (best.metrics.sharpness >= CRISP_BURST_SKIP_SHARPNESS ||
+          (best.metrics.sharpness >= 145 && this._lastSteadyCapture)) &&
         best.metrics.glareRatio < 0.08;
 
       if (topEntries.length >= 2 && !skipStackForCrisp) {
@@ -1587,11 +1596,19 @@ export class GreenRingCamera {
 
       const img = this.sampleCtx.getImageData(0, 0, SAMPLE_W, SAMPLE_H);
       const metrics = analyzeCardRingFrame(img.data, SAMPLE_W, SAMPLE_H);
+      const curThumb = this._extractGrayThumb(img.data);
+      const motionDiff =
+        this._prevSampleThumb && curThumb
+          ? computeThumbL1Diff(this._prevSampleThumb, curThumb)
+          : 0;
+      this._prevSampleThumb = curThumb;
+      metrics.motionDiff = Math.round(motionDiff * 10) / 10;
+      metrics.isSteady = motionDiff <= FRAME_STABLE_L1_MAX;
+      this._lastSteadyCapture = Boolean(metrics.isSteady);
 
       // Guard 2: Anti-duplicate card-removal / card-swap gate after auto-capture
       if (this._awaitingCardRemoval) {
         const cardAbsent = metrics.edgeContrast < 11 || metrics.interiorStd < 16;
-        const curThumb = this._extractGrayThumb(img.data);
         const swapped =
           this._lastCaptureThumb && curThumb
             ? computeThumbL1Diff(this._lastCaptureThumb, curThumb) >= CARD_SWAP_L1_DIFF
@@ -1615,6 +1632,9 @@ export class GreenRingCamera {
       }
 
       // Evaluate ring quality state + Focus / Blur Coach
+      const edgesWellFramed =
+        (metrics.sidesAligned ?? 4) >= 3 ||
+        (metrics.edgeContrast >= 22 && (metrics.sidesAligned ?? 4) >= 2);
       let nextState = 'searching';
       let message = 'Center card in ring';
 
@@ -1633,20 +1653,36 @@ export class GreenRingCamera {
           nextState = 'aligning';
           message = 'Focus sharpening — hold steady';
         }
-      } else if (metrics.edgeContrast >= 14 && metrics.sharpness >= 65 && !metrics.isBlurry && metrics.interiorStd >= 22) {
+      } else if (
+        metrics.edgeContrast >= 14 &&
+        edgesWellFramed &&
+        metrics.sharpness >= 65 &&
+        !metrics.isBlurry &&
+        metrics.interiorStd >= 22
+      ) {
         this.blurStreak = 0;
-        this.lockStreak += 1;
-        if (this.lockStreak >= lockReadyReq) {
-          nextState = 'locked';
-          message = this.autoCapture ? 'Locked — Auto-capturing…' : 'Locked — Ready!';
-        } else {
+        if (!metrics.isSteady) {
           nextState = 'aligning';
-          message = 'Hold steady…';
+          message = 'Hold still…';
+          this.lockStreak = Math.max(0, this.lockStreak - 1);
+        } else {
+          this.lockStreak += 1;
+          if (this.lockStreak >= lockReadyReq) {
+            nextState = 'locked';
+            message = this.autoCapture ? 'Locked — Auto-capturing…' : 'Locked — Ready!';
+          } else {
+            nextState = 'aligning';
+            message = 'Hold steady…';
+          }
         }
       } else if (metrics.edgeContrast >= 10 && metrics.interiorStd >= 18) {
         this.blurStreak = 0;
         nextState = 'aligning';
-        message = metrics.sharpness < 65 ? 'Focus sharpening — hold steady' : 'Align card edges inside ring';
+        if (!edgesWellFramed) {
+          message = 'Align all 4 card edges';
+        } else {
+          message = metrics.sharpness < 65 ? 'Focus sharpening — hold steady' : 'Align card edges inside ring';
+        }
         this.lockStreak = 0;
       } else {
         this.blurStreak = 0;
@@ -1815,34 +1851,51 @@ export function analyzeCardRingFrame(rgba, w, h) {
   // Edge contrast along the 4 ring borders (outer 9% band)
   const bx = Math.max(4, Math.floor(w * 0.08));
   const by = Math.max(4, Math.floor(h * 0.08));
-  let gradSum = 0;
-  let gradCount = 0;
+  let leftSum = 0;
+  let leftCnt = 0;
+  let rightSum = 0;
+  let rightCnt = 0;
+  let topSum = 0;
+  let topCnt = 0;
+  let botSum = 0;
+  let botCnt = 0;
 
   // Left & right border vertical edges
   for (let y = by; y < h - by; y += 2) {
     const row = y * w;
     for (let x = 2; x < bx; x += 2) {
-      gradSum += Math.abs(gray[row + x + 1] - gray[row + x - 1]);
-      gradCount += 1;
+      leftSum += Math.abs(gray[row + x + 1] - gray[row + x - 1]);
+      leftCnt += 1;
     }
     for (let x = w - bx; x < w - 2; x += 2) {
-      gradSum += Math.abs(gray[row + x + 1] - gray[row + x - 1]);
-      gradCount += 1;
+      rightSum += Math.abs(gray[row + x + 1] - gray[row + x - 1]);
+      rightCnt += 1;
     }
   }
   // Top & bottom border horizontal edges
   for (let x = bx; x < w - bx; x += 2) {
     for (let y = 2; y < by; y += 2) {
-      gradSum += Math.abs(gray[(y + 1) * w + x] - gray[(y - 1) * w + x]);
-      gradCount += 1;
+      topSum += Math.abs(gray[(y + 1) * w + x] - gray[(y - 1) * w + x]);
+      topCnt += 1;
     }
     for (let y = h - by; y < h - 2; y += 2) {
-      gradSum += Math.abs(gray[(y + 1) * w + x] - gray[(y - 1) * w + x]);
-      gradCount += 1;
+      botSum += Math.abs(gray[(y + 1) * w + x] - gray[(y - 1) * w + x]);
+      botCnt += 1;
     }
   }
 
+  const gradSum = leftSum + rightSum + topSum + botSum;
+  const gradCount = leftCnt + rightCnt + topCnt + botCnt;
   const edgeContrast = gradCount > 0 ? gradSum / gradCount : 0;
+  const leftEdge = leftCnt > 0 ? Math.round((leftSum / leftCnt) * 10) / 10 : 0;
+  const rightEdge = rightCnt > 0 ? Math.round((rightSum / rightCnt) * 10) / 10 : 0;
+  const topEdge = topCnt > 0 ? Math.round((topSum / topCnt) * 10) / 10 : 0;
+  const botEdge = botCnt > 0 ? Math.round((botSum / botCnt) * 10) / 10 : 0;
+  const sideContrasts = [leftEdge, rightEdge, topEdge, botEdge];
+  let sidesAligned = 0;
+  for (let i = 0; i < 4; i++) {
+    if (sideContrasts[i] >= 8.0) sidesAligned += 1;
+  }
   const glareRatio = glareCount / Math.max(1, n);
   const sharpnessRounded = Math.round(sharpness);
   const tenengradRounded = Math.round(tenengrad);
@@ -1854,6 +1907,8 @@ export function analyzeCardRingFrame(rgba, w, h) {
     sharpness: sharpnessRounded,
     tenengrad: tenengradRounded,
     edgeContrast: Math.round(edgeContrast * 10) / 10,
+    sidesAligned,
+    sideContrasts,
     interiorStd: Math.round(interiorStd * 10) / 10,
     lumaMean: Math.round(lumaMean),
     glareRatio: Math.round(glareRatio * 1000) / 1000,

@@ -98,6 +98,7 @@ const FUSION_CONFIG = {
     altCropTriggerZBelow: 5.3,
     altCropTriggerVisBelow: 0.76,
     altCropWinMarginZ: 99.0,
+    altCropWinMinZ: 5.2,
     altCropUnlockOcrNameMin: 0.55,
     altCropUnlockOcrNameMaxOrig: 0.25,
     altCropUnlockOcrMaxZDrop: 1.35,
@@ -123,6 +124,7 @@ const FUSION_CONFIG = {
     abstainTop1Gap: 2.5,
     fitSameSpeciesOnly: true,
     fitVisualGap: 0.06,
+    fitVisualGapReprint: 0.10,
     fitWeight: 0.12,
     freeWeight: 0.18,
     freeVisualGap: 0.22,
@@ -233,7 +235,7 @@ const BASE_NAME_SUFFIX_RE = /(?:[\s\-]+(?:ex|gx|vmax|vstar|v-union|v|break|prime
 const SPECIES_POSSESSIVE_RE = /^.+?['\u2019]s\s+/i;
 const SPECIES_PREFIX_RE = /^(?:mega|m|primal|shining|dark|light|radiant|alolan|galarian|hisuian|paldean|flying|surfing|detective|armored|origin\s+forme|shadow\s+rider|ice\s+rider|rapid\s+strike|single\s+strike|fusion\s+strike)\s+/i;
 const SPECIES_SUFFIX_RE = /(?:[\s\-]+(?:ex|gx|vmax|vstar|v-union|v|break|prime|legend|lv\.?\s*x|star|\u2606|\u25c7|\u03b4|delta|prism\s*star|tag\s*team|x|y|gl|fb|e4|sp|g|c|4))+\s*$/i;
-const UPSIDE_DOWN_CUE_RE = /(?:\bdH\b|lepeds|8Jeu3|qOVN|ezoz|T35V|39VLS)/i;
+const UPSIDE_DOWN_CUE_RE = /(?:\bdH\b|lepeds|8Jeu3|qOVN|ezoz|T35V|39VLS|U01J|UOP!P)/i;
 // Anniversary Classic Collection subsets whose physical cards print the original set's historical serial number
 const CLASSIC_REPRINT_SETS = new Set(['30th-c', 'cel25cc']);
 
@@ -751,6 +753,8 @@ const _scratch = {
   phashCanonCtx: null,
   ttaCanvas: null,
   ttaCtx: null,
+  cardBackCanvas: null,
+  cardBackCtx: null,
 };
 
 let _f32PoolLen = 0;
@@ -3512,8 +3516,9 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
   const pktMask = (excludePocket && state.hasPocketCards) ? state.isPocket : null;
   const baseScores = ensureScratchF32('baseScores', count);
   let fastPathVisualSkip = false;
+  let fastPathNonCardSkip = false;
 
-  if (useOcr && useDinov2 && fastPath && !isBlurry) {
+  if (useOcr && useDinov2 && fastPath) {
     const bw = isBlurry && FUSION_CONFIG.weights.blurNoOcr
       ? FUSION_CONFIG.weights.blurNoOcr
       : FUSION_CONFIG.weights.fullNoOcr;
@@ -3541,6 +3546,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
         const idx = _scratch.heapIdx[k];
         const row = state.meta[idx];
         preVisualTop12.push({
+          idx,
           id: row[0],
           name: row[1],
           localId: row[2],
@@ -3556,15 +3562,22 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
         });
       }
       preVisualTop12.sort((a, b) => b.score - a.score);
-      const preLa = computeLookAlike(preVisualTop12, {}, true);
-      const clearVisualWinner =
-        preVisualTop12.length >= 2 &&
-        preVisualTop12[0].signals.visual >= FAST_PATH_MIN_VISUAL &&
-        preVisualTop12[0].signals.zVisual >= FAST_PATH_MIN_Z &&
-        (preVisualTop12[0].score - preVisualTop12[1].score) >= FAST_PATH_MIN_SCORE_GAP &&
-        !preLa.lookAlikeWarning;
-      if (clearVisualWinner) {
+      const topIdx0 = preVisualTop12.length > 0 ? preVisualTop12[0].idx : -1;
+      const topRawCos = topIdx0 >= 0 ? Math.max(sSharp[topIdx0], sBlur[topIdx0]) : 0;
+      if (topRawCos < 0.26) {
         fastPathVisualSkip = true;
+        fastPathNonCardSkip = true;
+      } else if (!isBlurry) {
+        const preLa = computeLookAlike(preVisualTop12, {}, true);
+        const clearVisualWinner =
+          preVisualTop12.length >= 2 &&
+          preVisualTop12[0].signals.visual >= FAST_PATH_MIN_VISUAL &&
+          preVisualTop12[0].signals.zVisual >= FAST_PATH_MIN_Z &&
+          (preVisualTop12[0].score - preVisualTop12[1].score) >= FAST_PATH_MIN_SCORE_GAP &&
+          !preLa.lookAlikeWarning;
+        if (clearVisualWinner) {
+          fastPathVisualSkip = true;
+        }
       }
     }
   }
@@ -3753,6 +3766,7 @@ async function rankSingleOrientation(cropCanvas, { topK, useOcr, forcePhashOnly,
     },
     mode,
     fastPathVisualSkip,
+    fastPathNonCardSkip,
     timingsMs: {
       total: Math.round(totalMs * 100) / 100,
       embed: Math.round(embedMs * 100) / 100,
@@ -4006,6 +4020,145 @@ function skippedMarks() {
 }
 
 /**
+ * Detect classic blue Pokémon card backs using a 32x44 rim vs interior blue fraction.
+ * Uses a reusable 32x44 scratch canvas with `{ willReadFrequently: true }`.
+ * 100% dual-parity mirror of ml/recognizer.py `detect_card_back_heuristic()`.
+ * @param {HTMLCanvasElement|HTMLImageElement|ImageBitmap} canvas
+ * @returns {boolean}
+ */
+export function detectCardBackHeuristic(canvas) {
+  if (!canvas || !canvas.width || !canvas.height) return false;
+  let sc = _scratch.cardBackCanvas;
+  let ctx = _scratch.cardBackCtx;
+  if (!sc) {
+    sc = document.createElement('canvas');
+    sc.width = 32;
+    sc.height = 44;
+    ctx = sc.getContext('2d', { willReadFrequently: true });
+    _scratch.cardBackCanvas = sc;
+    _scratch.cardBackCtx = ctx;
+  }
+  if (!ctx) return false;
+  try {
+    ctx.clearRect(0, 0, 32, 44);
+    ctx.drawImage(canvas, 0, 0, 32, 44);
+    const data = ctx.getImageData(0, 0, 32, 44).data;
+    let borderTotal = 0;
+    let borderBlue = 0;
+    let interiorTotal = 0;
+    let interiorBlue = 0;
+    for (let y = 0; y < 44; y++) {
+      const isBorderY = y < 5 || y >= 39;
+      for (let x = 0; x < 32; x++) {
+        const off = (y * 32 + x) * 4;
+        const r = data[off];
+        const g = data[off + 1];
+        const b = data[off + 2];
+        const isBlue = b > 95 && b > r * 1.45 && b > g * 1.15;
+        if (isBorderY || x < 4 || x >= 28) {
+          borderTotal++;
+          if (isBlue) borderBlue++;
+        } else {
+          interiorTotal++;
+          if (isBlue) interiorBlue++;
+        }
+      }
+    }
+    const borderBlueFrac = borderTotal > 0 ? borderBlue / borderTotal : 0;
+    const interiorBlueFrac = interiorTotal > 0 ? interiorBlue / interiorTotal : 0;
+    return Boolean(borderBlueFrac >= 0.48 && interiorBlueFrac >= 0.28);
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * 3-tier card confidence verdict (`not_a_card` / `best_guess` / `confident`).
+ * 100% dual-parity mirror of ml/recognizer.py `classify_card_verdict()`.
+ * @param {object} scanResult
+ * @param {{ useDinov2?: boolean, isCardBack?: boolean }} [options]
+ * @returns {{ status: string, label: string, reason: string|null, rawCos: number, zVisual: number, isCardBack: boolean }}
+ */
+export function classifyCardVerdict(scanResult, { useDinov2 = true, isCardBack = false } = {}) {
+  const candidates = Array.isArray(scanResult?.candidates) ? scanResult.candidates : [];
+  const c0 = candidates[0];
+  if (!c0) {
+    return {
+      status: 'not_a_card',
+      label: 'Not a Pokémon Card',
+      reason: 'No Pokémon card detected — center the full front of a card inside the frame.',
+      rawCos: 0,
+      zVisual: 0,
+      isCardBack: false,
+    };
+  }
+  const sig0 = c0?.signals || {};
+  const rawCosRaw = Math.max(Number(sig0.sharp || 0), Number(sig0.blur || 0));
+  const z0 = Number(sig0.zVisual || 0);
+  const sp0 = Number(sig0.spatial || 0);
+  const score0 = Number(c0?.score || 0);
+  const ocrStrong =
+    Number(sig0.ocrSerial || 0) >= 0.75 ||
+    Number(sig0.crnnFree || 0) >= 0.75 ||
+    Number(sig0.ocrName || 0) >= 0.75;
+  const isBlurry = Boolean(scanResult?.quality?.isBlurry);
+  const rawCos = Math.round(rawCosRaw * 10000) / 10000;
+  const zVisual = Math.round(z0 * 100) / 100;
+
+  const isNotACard = useDinov2
+    ? (!ocrStrong && (
+        rawCosRaw < 0.33 ||
+        (rawCosRaw < 0.38 && z0 < 4.90 && sp0 < 0.25) ||
+        (Boolean(isCardBack) && rawCosRaw < 0.48)
+      ))
+    : (!ocrStrong && score0 < 0.45);
+
+  if (isNotACard) {
+    return {
+      status: 'not_a_card',
+      label: isCardBack ? 'Card Back Detected' : 'Not a Pokémon Card',
+      reason: isCardBack
+        ? 'Looks like the back of a Pokémon card — flip it over to scan the front.'
+        : 'No Pokémon card detected — center the full front of a card inside the frame.',
+      rawCos,
+      zVisual,
+      isCardBack: Boolean(isCardBack),
+    };
+  }
+
+  const isBestGuess = useDinov2
+    ? (
+        rawCosRaw < 0.48 ||
+        z0 < 5.10 ||
+        (!ocrStrong && score0 < 0.76) ||
+        (isBlurry && rawCosRaw < 0.56 && !ocrStrong)
+      )
+    : (!ocrStrong && score0 < 0.65);
+
+  if (isBestGuess) {
+    return {
+      status: 'best_guess',
+      label: 'Best Guess',
+      reason: isBlurry
+        ? 'Photo is blurry — verify the card below or retake from 6–8 in away.'
+        : 'Close match, but not 100% sure — verify card number or pick from Top Matches.',
+      rawCos,
+      zVisual,
+      isCardBack: false,
+    };
+  }
+
+  return {
+    status: 'confident',
+    label: ocrStrong ? 'Verified Match' : 'Confident Match',
+    reason: null,
+    rawCos,
+    zVisual,
+    isCardBack: false,
+  };
+}
+
+/**
  * Identifies a single straightened card crop (canonical ~245x342 canvas).
  * V4: altCrops quad rescue + smart-gated CRNN collector number reader + 2-mode verifier + vintage marks.
  * @param {HTMLCanvasElement|HTMLImageElement|ImageBitmap} cropCanvas
@@ -4064,10 +4217,17 @@ export async function identifyCard(cropCanvas, options = {}) {
     fastPath: useFastPath,
   });
   let bestZ0180 = res.candidates.length > 0 ? Number(res.candidates[0].signals.zVisual ?? 0) : 0;
+  const primSig0 = res.candidates.length > 0 ? (res.candidates[0].signals || {}) : {};
+  const primRawCos = Math.max(Number(primSig0.sharp || 0), Number(primSig0.blur || 0));
+  const primOcrStrong =
+    Number(primSig0.ocrSerial || 0) >= 0.75 ||
+    Number(primSig0.crnnFree || 0) >= 0.75 ||
+    Number(primSig0.ocrName || 0) >= 0.75;
+  const earlyNonCardSkip = useDinov2 && res.candidates.length > 0 && primRawCos < 0.26 && !primOcrStrong;
 
   // Optional _ringCrop fallback view check when quad was blurry or borderline
   const altRing = options.ringCrop || cropCanvas?._ringCrop || canvas._ringCrop || null;
-  if (altRing && useDinov2 && res.candidates.length > 0) {
+  if (!earlyNonCardSkip && altRing && useDinov2 && res.candidates.length > 0) {
     const sig0 = res.candidates[0].signals;
     const sh0 = Number(res.quality?.sharpnessScore ?? 100);
     if (sh0 < v2.ringCropTriggerSharpnessBelow || sig0.visual < v2.ringCropTriggerVisBelow) {
@@ -4109,7 +4269,7 @@ export async function identifyCard(cropCanvas, options = {}) {
   // V4 altCrops Quad Rescue (center-card 0.80 & full-card 0.04) on non-ring low-conf/coarse/tiny/fallback
   const quadRescueMeta = { tried: false, swapped: false, source: null };
   const alts = options.altCrops || cropCanvas?._altCrops || canvas._altCrops || null;
-  if (Array.isArray(alts) && alts.length > 0 && useDinov2 && res.candidates.length > 0) {
+  if (!earlyNonCardSkip && Array.isArray(alts) && alts.length > 0 && useDinov2 && res.candidates.length > 0) {
     const sig0 = res.candidates[0].signals;
     const primZ = Number(sig0.zVisual ?? 0);
     const primVis = Number(sig0.visual ?? 0);
@@ -4118,6 +4278,7 @@ export async function identifyCard(cropCanvas, options = {}) {
     if ((primZ < altTrigZ || primVis < altTrigVis) && Number(sig0.ocrSerial ?? 0) === 0) {
       quadRescueMeta.tried = true;
       const altWinMargin = Number(v2.altCropWinMarginZ ?? 99.0);
+      const altWinMinZ = Number(v2.altCropWinMinZ ?? 5.2);
       const altUnlockNameMin = Number(v2.altCropUnlockOcrNameMin ?? 0.55);
       const altUnlockNameMaxOrig = Number(v2.altCropUnlockOcrNameMaxOrig ?? 0.25);
       const altUnlockNameZDrop = Number(v2.altCropUnlockOcrMaxZDrop ?? 1.35);
@@ -4161,7 +4322,7 @@ export async function identifyCard(cropCanvas, options = {}) {
           Number(orig0.signals.ocrName ?? 0) < altUnlockNameMaxOrig &&
           zAlt >= altUnlockMinZ &&
           zAlt >= primZ - altUnlockNameZDrop;
-        const altWinsZ = zAlt >= primZ + altWinMargin;
+        const altWinsZ = zAlt >= primZ + altWinMargin && zAlt >= altWinMinZ;
         if (altWinsZ || altUnlockedSer || altUnlockedName) {
           const prio = altUnlockedSer ? 3 : (altWinsZ ? 2 : 1);
           if (prio > bestAltPrio || (prio === bestAltPrio && zAlt > bestAltZ)) {
@@ -4192,7 +4353,7 @@ export async function identifyCard(cropCanvas, options = {}) {
   }
 
   // Automatic 180-degree flip check using apples-to-apples orientation scoring (0.80*visual + 0.20*phash)
-  if (allow180Flip && useDinov2 && res.candidates.length > 0) {
+  if (!earlyNonCardSkip && allow180Flip && useDinov2 && res.candidates.length > 0) {
     const sig0 = res.candidates[0].signals;
     const scoreGap = res.candidates.length >= 2 ? (res.candidates[0].score - res.candidates[1].score) : 1.0;
     const origInvCue = hasUpsideDownCue(res.ocr.rawSerial) && !res.ocr.rawName;
@@ -4260,7 +4421,7 @@ export async function identifyCard(cropCanvas, options = {}) {
   }
 
   // Selective 90/270 orientation rescue (only when low-confidence AND no OCR name/serial)
-  if (allow90Flip && useDinov2 && res.candidates.length > 0) {
+  if (!earlyNonCardSkip && allow90Flip && useDinov2 && res.candidates.length > 0) {
     const sig0 = res.candidates[0].signals;
     const retCfg = FUSION_CONFIG.retrieval;
     const maxZ90 = retCfg.try90FlipMaxZ ?? 4.2;
@@ -4339,7 +4500,8 @@ export async function identifyCard(cropCanvas, options = {}) {
   const nrAbstainMargin = Number(nrCfg.abstainMargin ?? 0.8);
   const nrAbstainTop1Gap = Number(nrCfg.abstainTop1Gap ?? 2.5);
   const nrFitSameSpecies = Boolean(nrCfg.fitSameSpeciesOnly ?? true);
-  const nrFitVisGap = Number(nrCfg.fitVisualGap ?? 0.08);
+  const nrFitVisGap = Number(nrCfg.fitVisualGap ?? 0.06);
+  const nrFitVisGapReprint = Number(nrCfg.fitVisualGapReprint ?? nrFitVisGap);
   const nrFitWeight = Number(nrCfg.fitWeight ?? 0.12);
   const nrFreeWeight = Number(nrCfg.freeWeight ?? 0.18);
   const nrFreeVisGap = Number(nrCfg.freeVisualGap ?? 0.22);
@@ -4352,7 +4514,31 @@ export async function identifyCard(cropCanvas, options = {}) {
     appliedFree: false,
     bestLl: null,
     margin: null,
+    reusedCompactStrips: 0,
   };
+
+  // Early non-card reject: skip CRNN, Verifier, Foil Tie-Breaker, and Marks cleanly
+  const preVerdict = classifyCardVerdict(res, {
+    useDinov2,
+    isCardBack: detectCardBackHeuristic(winningCanvas),
+  });
+  if (preVerdict.status === 'not_a_card') {
+    res.candidates = (res.candidates || []).slice(0, Math.max(1, topK));
+    res.numberReader = nrMeta;
+    res.fastPath = {
+      enabled: useFastPath,
+      skippedOcr: Boolean(res.fastPathVisualSkip),
+      nonCardSkip: true,
+      nrGrid: null,
+    };
+    res.quadRescue = quadRescueMeta;
+    res.verifier = { ran: false, mode: null, weight: 0.0, countOk: 0 };
+    res.foil = { ran: false, applied: false, predictedFinish: 'uncertain', confidence: 0.0 };
+    res.marks = skippedMarks();
+    res.relatedSiblings = [];
+    res.cardVerdict = preVerdict;
+    return res;
+  }
   let cands = res.candidates || [];
   if (nrEnabled && useOcr && useDinov2 && cands.length >= 2) {
     const c0 = cands[0];
@@ -4445,6 +4631,7 @@ export async function identifyCard(cropCanvas, options = {}) {
         const fitMap = nrRes.fit || {};
         nrMeta.ran = true;
         nrMeta.freeRead = freeRead;
+        nrMeta.reusedCompactStrips = Number(nrRes.reusedCompactStrips || 0);
         const votes = freeRead ? Number(freeRead.votes ?? 0) : 0;
 
         // Free-read shortlist rescue + crnnFree boost (guarded by votesGate & freeVisualGap)
@@ -4498,13 +4685,31 @@ export async function identifyCard(cropCanvas, options = {}) {
           const topC = cands[0];
           const topBase = basePokemonName(topC?.name || '');
           const topVis = Number(topC.signals.visual ?? 0);
-          const fitSlots = [];
+          let fitSlots = [];
           for (let si = 0; si < nrTargets.length; si++) {
             const c = nrTargets[si];
-            if (!(c.id in fitMap) || !Number.isFinite(Number(fitMap[c.id]))) continue;
+            const rawLl = fitMap[c.id];
+            if (!(c.id in fitMap) || rawLl === null || rawLl === undefined || rawLl === '' || !Number.isFinite(Number(rawLl))) continue;
             if (nrFitSameSpecies && (!topBase || basePokemonName(c.name || '') !== topBase)) continue;
             if (si > 0 && (topVis - Number(c.signals.visual ?? 0)) > nrFitVisGap) continue;
             fitSlots.push([si, c]);
+          }
+          if (nrFitVisGapReprint > nrFitVisGap && topBase && votes >= Math.max(5, nrVotesGate)) {
+            const widerSlots = [];
+            for (let si = 0; si < nrTargets.length; si++) {
+              const c = nrTargets[si];
+              const rawLl = fitMap[c.id];
+              if (!(c.id in fitMap) || rawLl === null || rawLl === undefined || rawLl === '' || !Number.isFinite(Number(rawLl))) continue;
+              if (basePokemonName(c.name || '') !== topBase) continue;
+              if (si > 0 && (topVis - Number(c.signals.visual ?? 0)) > nrFitVisGapReprint) continue;
+              widerSlots.push([si, c]);
+            }
+            if (widerSlots.length >= 2 && widerSlots[0][0] === 0 && widerSlots.length > fitSlots.length) {
+              const widerVals = widerSlots.map(([, c]) => Number(fitMap[c.id])).sort((a, b) => b - a);
+              if (widerVals[0] >= nrNumfitGate && (widerVals[0] - widerVals[1]) >= 2.0) {
+                fitSlots = widerSlots;
+              }
+            }
           }
           if (fitSlots.length >= 2 && fitSlots[0][0] === 0) {
             const fitVals = fitSlots.map(([, c]) => Number(fitMap[c.id])).sort((a, b) => b - a);
@@ -4553,6 +4758,7 @@ export async function identifyCard(cropCanvas, options = {}) {
   res.fastPath = {
     enabled: useFastPath,
     skippedOcr: Boolean(res.fastPathVisualSkip),
+    nonCardSkip: false,
     nrGrid: nrMeta.ran ? nrMeta.grid : null,
   };
   res.quadRescue = quadRescueMeta;
@@ -4871,7 +5077,7 @@ export async function identifyCard(cropCanvas, options = {}) {
       );
       const hasNormalOnly = foilSlots.some(([, c]) => {
         const m = Number(c.finishMask || 0);
-        return ((m & FINISH_NORMAL) !== 0) && ((m & (FINISH_HOLOFOIL | FINISH_FULL_ART_OR_ULTRA)) === 0);
+        return ((m & FINISH_NORMAL) !== 0) && ((m & (FINISH_HOLOFOIL | FINISH_REVERSE_HOLOFOIL | FINISH_FULL_ART_OR_ULTRA)) === 0);
       });
       const hasHoloOnly = foilSlots.some(([, c]) => {
         const m = Number(c.finishMask || 0);
@@ -5027,6 +5233,7 @@ export async function identifyCard(cropCanvas, options = {}) {
     includePocket: !excludePocket,
   });
 
+  res.cardVerdict = classifyCardVerdict(res, { useDinov2, isCardBack: false });
   return res;
   } finally {
     releaseRankCtx(rankCtx);

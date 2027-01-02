@@ -894,7 +894,7 @@ def score_finish_compatibility(foil_result: dict[str, Any] | None, finish_mask: 
         if has_holo and not has_normal:
             score = conf
         elif not has_holo and has_normal:
-            score = -0.65 * conf if has_reverse else -conf
+            score = 0.0 if has_reverse else -conf
         elif has_reverse:
             score = -0.35 * conf
     elif pred == "normal":

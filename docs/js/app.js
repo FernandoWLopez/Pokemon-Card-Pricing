@@ -18,6 +18,7 @@ import {
   deriveFinishesFromMask,
   formatFinishLabel,
   formatPriceSourceStrip,
+  recommendBestPrice,
   getEurToUsdRate,
   releaseFallbackIndex,
 } from './pricing.js?v=15';
@@ -909,7 +910,7 @@ function resumeCameraAfterModal() {
 
 function loadCard3DViewerMod() {
   if (!_card3dModPromise) {
-    _card3dModPromise = import('./card-3d-viewer.js?v=20').catch((err) => {
+    _card3dModPromise = import('./card-3d-viewer.js?v=21').catch((err) => {
       _card3dModPromise = null;
       throw err;
     });
@@ -1357,10 +1358,13 @@ async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
     latest.cropCanvas = null;
 
     const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
+    const isNotCard = idRes?.cardVerdict?.status === 'not_a_card';
     const topCard = candidates[0] || null;
     const maskFinishes = deriveInitialFinishes(topCard?.finishMask, 'holofoil');
     const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, maskFinishes) || maskFinishes[0];
     latest.lastScanResult = idRes || null;
+    latest.cardVerdict = idRes?.cardVerdict || null;
+    latest.showGuessAnyway = false;
     latest.baseCandidates = candidates.slice();
     latest.baseLookAlikeWarning = Boolean(idRes?.lookAlikeWarning);
     latest.baseLookAlikeReason = idRes?.lookAlikeReason || null;
@@ -1383,12 +1387,12 @@ async function identifyQueuedItem(qid, { forcePhashOnly = false } = {}) {
     latest.pendingModel = false;
     latest.identifying = false;
     latest.pricing = null;
-    latest.pricingLoading = candidates.length > 0;
+    latest.pricingLoading = !isNotCard && candidates.length > 0;
 
     scheduleQueueRender();
     syncHeaderAndBadges();
 
-    if (candidates[0]) {
+    if (candidates[0] && !isNotCard) {
       loadPricingForQueueItem(latest.qid);
     }
   } catch (err) {
@@ -1515,6 +1519,8 @@ async function processInputImages(imageItems) {
               previewDataUrl,
               cropCanvas: crop.cropCanvas,
               lastScanResult: null,
+              cardVerdict: null,
+              showGuessAnyway: false,
               baseCandidates: [],
               baseLookAlikeWarning: false,
               baseLookAlikeReason: null,
@@ -1573,6 +1579,7 @@ async function processInputImages(imageItems) {
           }
 
           const candidates = Array.isArray(idRes?.candidates) ? idRes.candidates : [];
+          const isNotCard = idRes?.cardVerdict?.status === 'not_a_card';
           const topCard = candidates[0] || null;
           const maskFinishes = deriveInitialFinishes(topCard?.finishMask, 'holofoil');
           const initialFinish = resolvePricingFinish(idRes?.suggestedFinish, maskFinishes) || maskFinishes[0];
@@ -1582,6 +1589,8 @@ async function processInputImages(imageItems) {
             previewDataUrl,
             cropCanvas: null,
             lastScanResult: idRes || null,
+            cardVerdict: idRes?.cardVerdict || null,
+            showGuessAnyway: false,
             baseCandidates: candidates.slice(),
             baseLookAlikeWarning: Boolean(idRes?.lookAlikeWarning),
             baseLookAlikeReason: idRes?.lookAlikeReason || null,
@@ -1607,7 +1616,7 @@ async function processInputImages(imageItems) {
             condition: 'NM',
             qty: 1,
             pricing: null,
-            pricingLoading: candidates.length > 0,
+            pricingLoading: !isNotCard && candidates.length > 0,
             sourceLabel: item.filename || item.source || 'scan',
           };
 
@@ -1620,7 +1629,7 @@ async function processInputImages(imageItems) {
           syncHeaderAndBadges();
 
           if (
-            candidates[0] &&
+            (candidates[0] || isNotCard) &&
             typeof item.source === 'string' &&
             item.source.startsWith('camera') &&
             typeof window !== 'undefined' &&
@@ -1637,7 +1646,7 @@ async function processInputImages(imageItems) {
             }
           }
 
-          if (candidates[0]) {
+          if (candidates[0] && !isNotCard) {
             loadPricingForQueueItem(qItem.qid);
           }
 
@@ -1846,6 +1855,8 @@ async function runGeminiRescueForQueueItem(qid) {
       latest.pendingModel = false;
       latest.identifying = false;
       latest.mode = 'gemini-rescue';
+      latest.cardVerdict = { status: 'confident', label: 'Manual Pick', reason: null };
+      latest.showGuessAnyway = false;
       latest.lookAlikeWarning = false;
       latest.lookAlikeReason = null;
       latest.refinedActive = false;
@@ -1985,6 +1996,8 @@ async function applyRefineToQueueItem(qid) {
 
   qItem.candidates = nextCandidates;
   qItem.selectedIdx = 0;
+  qItem.cardVerdict = { status: 'confident', label: 'Manual Pick', reason: null };
+  qItem.showGuessAnyway = false;
   qItem.lookAlikeWarning = Boolean(res.lookAlikeWarning);
   qItem.lookAlikeReason = res.lookAlikeReason || null;
   qItem.refinedActive = Boolean(serial.trim() || finish !== 'any');
@@ -2079,11 +2092,34 @@ async function resetRefineForQueueItem(qid) {
 
 let _lastLiveHudSig = '';
 
+function dismissQueueItem(qid) {
+  const qItem = state.scanQueue.find((q) => q.qid === qid);
+  if (!qItem) return false;
+  if (qItem.cropCanvas) {
+    releaseCropCanvas(qItem.cropCanvas);
+    qItem.cropCanvas = null;
+  }
+  state.scanQueue = state.scanQueue.filter((q) => q.qid !== qid);
+  queueCardCache.delete(qid);
+  flushQueueRender();
+  syncHeaderAndBadges();
+  return true;
+}
+
+function retakeQueueItem(qid) {
+  dismissQueueItem(qid);
+  document.getElementById('viewfinderStage')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (state.camera && !state.camera.active) {
+    state.camera.start().catch(() => {});
+  }
+}
+
 function renderLiveScanHud() {
   const hud = document.getElementById('liveScanHud');
   if (!hud) return;
-  const topQ = state.scanQueue.find((q) => q.candidates?.[q.selectedIdx]);
+  const topQ = state.scanQueue.find((q) => !q.pendingModel) || null;
   if (!topQ) {
+    hud.classList.remove('is-not-card', 'is-best-guess');
     if (!hud.hidden) hud.hidden = true;
     if (_lastLiveHudSig !== '') {
       _lastLiveHudSig = '';
@@ -2091,30 +2127,86 @@ function renderLiveScanHud() {
     }
     return;
   }
+
+  if (topQ.cardVerdict?.status === 'not_a_card' && !topQ.showGuessAnyway) {
+    const isBack = Boolean(topQ.cardVerdict?.isCardBack);
+    const titleTxt = isBack ? 'Card back detected' : 'No Pokémon card detected';
+    const subTxt = isBack ? 'Flip card over' : 'Retake centered';
+    const thumbSrc = topQ.previewDataUrl || 'assets/icon.svg?v=2';
+    const sig = `not_card|${topQ.qid}|${isBack ? 1 : 0}|${topQ.previewDataUrl ? 1 : 0}`;
+    hud.classList.add('is-not-card');
+    hud.classList.remove('is-best-guess');
+    if (hud.hidden) hud.hidden = false;
+    if (_lastLiveHudSig === sig) return;
+    _lastLiveHudSig = sig;
+    hud.innerHTML = `
+      <img class="live-hud-thumb" src="${esc(thumbSrc)}" alt="${esc(titleTxt)}" onerror="this.src='assets/icon.svg?v=2'" />
+      <div class="live-hud-info">
+        <strong class="is-warn">${esc(titleTxt)}</strong>
+        <span>${esc(subTxt)}</span>
+      </div>
+      <div class="live-hud-right">
+        <div class="live-hud-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-hudaction="retake-scan" data-qid="${esc(topQ.qid)}">Retake</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-hudaction="dismiss" data-qid="${esc(topQ.qid)}" aria-label="Dismiss">✕</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  if (!topQ.candidates?.[topQ.selectedIdx]) {
+    hud.classList.remove('is-not-card', 'is-best-guess');
+    if (!hud.hidden) hud.hidden = true;
+    if (_lastLiveHudSig !== '') {
+      _lastLiveHudSig = '';
+      hud.innerHTML = '';
+    }
+    return;
+  }
+
   const d = buildMatchedCardViewData(topQ);
   if (!d?.card) {
     hud.hidden = true;
     return;
   }
+  const isBestGuess = d.verdictStatus === 'best_guess';
   const finishTxt = formatFinishLabel(d.selectedFinish);
-  const sig = `${topQ.qid}|${d.card.id}|${d.selectedFinish}|${d.heroPriceText}|${d.condDef.code}`;
+  const sig = `${isBestGuess ? 'best_guess' : 'confident'}|${topQ.qid}|${d.card.id}|${d.selectedFinish}|${d.heroPriceText}|${d.condDef.code}`;
+  hud.classList.remove('is-not-card');
+  hud.classList.toggle('is-best-guess', isBestGuess);
   if (hud.hidden) hud.hidden = false;
   if (_lastLiveHudSig === sig) return;
   _lastLiveHudSig = sig;
-  hud.innerHTML = `
-    <img class="live-hud-thumb" src="${esc(cardImageUrl(d.card.imageBase, 'low'))}" alt="${esc(d.card.name)}" data-hudaction="inspect-3d" data-qid="${esc(topQ.qid)}" onerror="this.src='assets/icon.svg?v=2'" />
-    <div class="live-hud-info">
-      <strong>${esc(d.card.name)}</strong>
-      <span>${esc(d.serialText)} · ${esc(finishTxt)}</span>
-    </div>
-    <div class="live-hud-right">
-      <span class="live-hud-price">${esc(d.heroPriceText)}</span>
-      <div class="live-hud-actions">
-        <button type="button" class="btn btn-primary btn-sm" data-hudaction="quick-add" data-qid="${esc(topQ.qid)}">+ Add</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-hudaction="jump-review" data-qid="${esc(topQ.qid)}">View</button>
+  hud.innerHTML = isBestGuess
+    ? `
+      <img class="live-hud-thumb" src="${esc(cardImageUrl(d.card.imageBase, 'low'))}" alt="${esc(d.card.name)}" data-hudaction="inspect-3d" data-qid="${esc(topQ.qid)}" onerror="this.src='assets/icon.svg?v=2'" />
+      <div class="live-hud-info">
+        <span class="live-hud-pill is-amber">Best Guess</span>
+        <strong>${esc(d.card.name)}</strong>
+        <span>${esc(d.serialText)} · ${esc(finishTxt)}</span>
       </div>
-    </div>
-  `;
+      <div class="live-hud-right">
+        <span class="live-hud-price is-amber">${esc(d.heroPriceText)}</span>
+        <div class="live-hud-actions">
+          <button type="button" class="btn btn-secondary btn-sm" data-hudaction="jump-review" data-qid="${esc(topQ.qid)}">View</button>
+        </div>
+      </div>
+    `
+    : `
+      <img class="live-hud-thumb" src="${esc(cardImageUrl(d.card.imageBase, 'low'))}" alt="${esc(d.card.name)}" data-hudaction="inspect-3d" data-qid="${esc(topQ.qid)}" onerror="this.src='assets/icon.svg?v=2'" />
+      <div class="live-hud-info">
+        <strong>${esc(d.card.name)}</strong>
+        <span>${esc(d.serialText)} · ${esc(finishTxt)}</span>
+      </div>
+      <div class="live-hud-right">
+        <span class="live-hud-price">${esc(d.heroPriceText)}</span>
+        <div class="live-hud-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-hudaction="quick-add" data-qid="${esc(topQ.qid)}">+ Add</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-hudaction="jump-review" data-qid="${esc(topQ.qid)}">View</button>
+        </div>
+      </div>
+    `;
 }
 
 function renderScanQueue() {
@@ -2136,7 +2228,10 @@ function renderScanQueue() {
   for (let i = 0; i < count; i++) {
     const q = state.scanQueue[i];
     const top = q.candidates[q.selectedIdx];
-    if (top && (top.score ?? 1) >= 0.75) highConfCount += 1;
+    const vStatus = q.cardVerdict?.status;
+    if (vStatus !== 'not_a_card' && vStatus !== 'best_guess' && top && (top.score ?? 1) >= 0.75) {
+      highConfCount += 1;
+    }
   }
 
   if (addAllBtn) {
@@ -2173,7 +2268,13 @@ function renderScanQueue() {
   for (let i = 0; i < count; i++) {
     const q = state.scanQueue[i];
     activeQids.add(q.qid);
-    const kind = q.pendingModel ? 'pending' : q.candidates[q.selectedIdx] ? 'matched' : 'unmatched';
+    const kind = q.pendingModel
+      ? 'pending'
+      : q.cardVerdict?.status === 'not_a_card' && !q.showGuessAnyway
+        ? 'not_card'
+        : q.candidates[q.selectedIdx]
+          ? 'matched'
+          : 'unmatched';
     let entry = queueCardCache.get(q.qid);
     if (!entry || entry.kind !== kind) {
       entry = createQueueCardEntry(q, kind);
@@ -2248,7 +2349,7 @@ function renderRefineMatchHtml(q, refineOptions = getRefineFinishOptions(q)) {
           class="text-input"
           data-qaction="refine-serial"
           data-qid="${esc(q.qid)}"
-          placeholder="Serial # e.g. 51/99, BW38"
+          placeholder="Card # (e.g. 51/99)"
           aria-label="Refine by card serial number"
           value="${esc(serialVal)}"
         />
@@ -2310,6 +2411,7 @@ function buildMatchedCardViewData(q) {
     pricing: q.pricing,
   };
   const val = valuateItem(virtualItem, state.settings);
+  const bestPrice = recommendBestPrice(q.pricing, selectedFinish, q.condition, state.settings, q.qty);
   const links = buildDeepLinks(card, q.pricing, selectedFinish);
   const rawPriceSourceLine = formatPriceSourceStrip(q.pricing, selectedFinish, state.settings, {
     loading: q.pricingLoading,
@@ -2318,11 +2420,14 @@ function buildMatchedCardViewData(q) {
   const isDinov3 = String(q.mode || '').toLowerCase().includes('dinov3');
   const engineTag = isDinov3 ? ' · DINOv3' : '';
   const priceSourceLine = isDinov3 ? `${rawPriceSourceLine} · DINOv3` : rawPriceSourceLine;
+  const verdictStatus = q.cardVerdict?.status || 'confident';
 
   const matchBadge =
     q.mode === 'gemini-rescue'
       ? `<span class="badge badge-emerald">Gemini Match</span>`
-      : `<span class="badge ${confCls}">${scorePct}% match</span>`;
+      : verdictStatus === 'best_guess'
+        ? `<span class="badge badge-amber" data-q="verdict-badge">Best Guess · ${scorePct}%</span>`
+        : `<span class="badge ${confCls}">${scorePct}% match</span>`;
   const hasSpreadRatio = val.spreadRatio != null && Number.isFinite(Number(val.spreadRatio));
   const spreadTitle = hasSpreadRatio
     ? `TCGplayer Market is ${val.spreadRatio}× Cardmarket USD Trend`
@@ -2335,6 +2440,14 @@ function buildMatchedCardViewData(q) {
     : '';
   const badgesHtml = `${matchBadge}${buyoutBadge}${spreadBadge}`;
 
+  const bestGuessBannerHtml =
+    verdictStatus === 'best_guess'
+      ? `<div class="best-guess-banner" data-best-guess-banner role="alert">
+          <span class="best-guess-banner-text">Best Guess — verify card number or retake</span>
+          <button class="btn btn-ghost btn-sm" type="button" data-qaction="retake-scan" data-qid="${esc(q.qid)}">Retake</button>
+        </div>`
+      : '';
+
   const serialStr = formatSerial(card.localId, card.setOfficial);
   const ocrSerial = q.ocr?.normalizedSerial || q.lastScanResult?.numberReader?.freeRead?.text || '';
   const serialVerified = Boolean(ocrSerial && card.localId);
@@ -2342,8 +2455,16 @@ function buildMatchedCardViewData(q) {
     ? `<span class="key-fact-chip is-verified" data-q="serial-chip" title="OCR serial matched (${esc(ocrSerial)})">✓ Serial ${esc(serialStr || card.id)}</span>`
     : `<span class="key-fact-chip" data-q="serial-chip">Serial ${esc(serialStr || card.id)}</span>`;
 
-  const heroPriceText = q.pricingLoading ? '…' : val.hasPrice ? formatUsd(val.totalCondAdj) : '—';
-  const heroPriceCaption = `Ungraded Market · ${condDef.label}${q.qty > 1 ? ` (×${q.qty})` : ''}`;
+  const heroEyebrow = bestPrice.guarded ? 'BEST EST. PRICE (OUTLIER FILTERED)' : 'EST. BEST PRICE';
+  const heroPriceText = q.pricingLoading
+    ? '…'
+    : bestPrice.hasPrice
+      ? formatUsd(bestPrice.bestTotalUsd)
+      : val.hasPrice
+        ? formatUsd(val.totalCondAdj)
+        : '—';
+  const heroPriceCaption = `Ungraded Market · ${condDef.label}${q.qty > 1 ? ` (×${q.qty})` : ''}${bestPrice.hasPrice ? ` · ${bestPrice.rationale}` : ''}`;
+  const bestRangeText = q.pricingLoading ? '…' : bestPrice.rangeText || '—';
   const finishCleanLabel = formatFinishLabel(selectedFinish);
   const linksVariantLabel = `Check ${finishCleanLabel} on`;
 
@@ -2428,8 +2549,12 @@ function buildMatchedCardViewData(q) {
     refineSummary,
     foilBadge: formatFoilBadge(q.foil),
     serialChipHtml,
+    verdictStatus,
+    bestGuessBannerHtml,
+    heroEyebrow,
     heroPriceText,
     heroPriceCaption,
+    bestRangeText,
     linksVariantLabel,
     confirmBarHtml,
     matchConfirmed: Boolean(q.matchConfirmed),
@@ -2442,8 +2567,71 @@ function buildMatchedCardViewData(q) {
   };
 }
 
+function buildNotCardViewData(q) {
+  const isCardBack = Boolean(q.cardVerdict?.isCardBack);
+  const title = isCardBack ? 'Card Back Detected' : 'Not a Pokémon Card';
+  const reason =
+    q.cardVerdict?.reason ||
+    'No Pokémon card detected — center the full front of a card inside the frame.';
+  const topCand = q.candidates?.[0] || null;
+  const drawerHtml = topCand
+    ? `<details class="not-card-guess-drawer">
+        <summary>Show closest visual guess anyway</summary>
+        <div class="not-card-guess-body">
+          <img class="not-card-guess-thumb" src="${esc(cardImageUrl(topCand.imageBase, 'low'))}" alt="${esc(topCand.name)}" onerror="this.src='assets/icon.svg?v=2'" loading="lazy" />
+          <div class="not-card-guess-meta">
+            <strong>${esc(topCand.name)}</strong>
+            <span>${esc(formatSerial(topCand.localId, topCand.setOfficial) || topCand.id)}</span>
+          </div>
+          <button class="btn btn-ghost btn-sm" type="button" data-qaction="use-not-card-guess" data-qid="${esc(q.qid)}">Inspect Guess</button>
+        </div>
+      </details>`
+    : '';
+  return { title, reason, topCand, drawerHtml, gemini: getGeminiButtonState(q) };
+}
+
 function createQueueCardEntry(q, kind) {
   const tpl = document.createElement('template');
+
+  if (kind === 'not_card') {
+    const nc = buildNotCardViewData(q);
+    tpl.innerHTML = `
+      <article class="review-card is-not-card" data-qid="${esc(q.qid)}" data-card-kind="not_card">
+        <div class="not-card-top">
+          <div class="not-card-thumb">
+            <img src="${esc(q.previewDataUrl || 'assets/icon.svg?v=2')}" alt="Scanned photo" onerror="this.src='assets/icon.svg?v=2'" />
+          </div>
+          <div class="not-card-meta">
+            <div class="review-header-row">
+              <h3 class="not-card-title" data-q="not-card-title">${esc(nc.title)}</h3>
+              <button class="btn btn-ghost btn-sm" type="button" data-qaction="dismiss" data-qid="${esc(q.qid)}" title="Dismiss" aria-label="Dismiss scan">✕</button>
+            </div>
+            <p class="not-card-reason" data-q="not-card-reason">${esc(nc.reason)}</p>
+            <div class="not-card-actions">
+              <button class="btn btn-primary btn-sm" type="button" data-qaction="retake-scan" data-qid="${esc(q.qid)}">Retake Scan</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-qaction="override" data-qid="${esc(q.qid)}">Pick Manually</button>
+              ${renderGeminiButtonHtml(q)}
+            </div>
+          </div>
+        </div>
+        <div data-qslot="not-card-drawer">${nc.drawerHtml}</div>
+      </article>
+    `;
+    const el = tpl.content.firstElementChild;
+    const drawerSlot = el.querySelector('[data-qslot="not-card-drawer"]');
+    if (drawerSlot) drawerSlot.hidden = !nc.drawerHtml;
+    return {
+      el,
+      kind,
+      sigs: { drawerHtml: nc.drawerHtml },
+      refs: {
+        titleEl: el.querySelector('[data-q="not-card-title"]'),
+        reasonEl: el.querySelector('[data-q="not-card-reason"]'),
+        drawerSlot,
+        geminiBtn: el.querySelector('[data-qaction="gemini-rescue"]'),
+      },
+    };
+  }
 
   if (kind === 'pending') {
     const unavailable = isVisionModelUnavailable();
@@ -2534,7 +2722,7 @@ function createQueueCardEntry(q, kind) {
   const d = buildMatchedCardViewData(q);
   const refineHtml = d.canRefine ? renderRefineMatchHtml(q, d.refineOptions) : '';
   tpl.innerHTML = `
-    <article class="review-card review-card-v12" data-qid="${esc(q.qid)}" data-card-kind="matched">
+    <article class="review-card review-card-v12${d.verdictStatus === 'best_guess' ? ' is-best-guess' : ''}" data-qid="${esc(q.qid)}" data-card-kind="matched">
       <div class="review-hero-row">
         <div class="review-hero-media">
           <button type="button" class="thumb-box is-card-3d" data-qaction="inspect-3d" data-qid="${esc(q.qid)}" aria-label="Inspect ${esc(d.card.name)} in 3D">
@@ -2575,12 +2763,29 @@ function createQueueCardEntry(q, kind) {
         </div>
       </div>
 
+      <div data-qslot="best-guess">${d.bestGuessBannerHtml}</div>
+
       <div class="review-hero-price">
-        <div class="hero-price-main">
-          <strong class="hero-price-val" data-q="hero-price">${esc(d.heroPriceText)}</strong>
+        <div class="hero-price-eyebrow-row">
+          <span class="hero-price-eyebrow" data-q="hero-eyebrow">${esc(d.heroEyebrow)}</span>
           <div class="review-badges" data-qslot="badges">${d.badgesHtml}</div>
         </div>
+        <strong class="hero-price-val" data-q="hero-price">${esc(d.heroPriceText)}</strong>
         <span class="hero-price-caption" data-q="hero-price-caption">${esc(d.heroPriceCaption)}</span>
+        <div class="hero-price-grid">
+          <div class="hero-price-cell">
+            <span>Fair Range</span>
+            <strong data-q="best-range">${esc(d.bestRangeText)}</strong>
+          </div>
+          <div class="hero-price-cell">
+            <span>Shop Cash</span>
+            <strong class="emerald" data-wf="cash">${esc(d.wfCash)}</strong>
+          </div>
+          <div class="hero-price-cell">
+            <span>Store Credit</span>
+            <strong data-wf="credit">${esc(d.wfCredit)}</strong>
+          </div>
+        </div>
       </div>
 
       <div class="review-confirm-bar${d.matchConfirmed ? ' is-confirmed' : ''}" data-q="confirm-bar">${d.confirmBarHtml}</div>
@@ -2636,14 +2841,6 @@ function createQueueCardEntry(q, kind) {
               <span class="wf-label">Cond-Adj (USD)</span>
               <strong class="wf-val" data-wf="cond">${esc(d.wfCond)}</strong>
             </div>
-            <div class="wf-cell">
-              <span class="wf-label">Cash (USD)</span>
-              <strong class="wf-val emerald" data-wf="cash">${esc(d.wfCash)}</strong>
-            </div>
-            <div class="wf-cell">
-              <span class="wf-label">Credit (USD)</span>
-              <strong class="wf-val" data-wf="credit">${esc(d.wfCredit)}</strong>
-            </div>
           </div>
 
           <div class="muted-note price-source-strip" data-price-source-strip>
@@ -2662,10 +2859,12 @@ function createQueueCardEntry(q, kind) {
   `;
 
   const el = tpl.content.firstElementChild;
+  const bestGuessSlot = el.querySelector('[data-qslot="best-guess"]');
   const refineSlot = el.querySelector('[data-qslot="refine"]');
   const blurSlot = el.querySelector('[data-qslot="blur"]');
   const lookAlikeSlot = el.querySelector('[data-qslot="lookalike"]');
   const altsSlot = el.querySelector('[data-qslot="alts"]');
+  if (bestGuessSlot) bestGuessSlot.hidden = !d.bestGuessBannerHtml;
   if (blurSlot) blurSlot.hidden = !d.blurHtml;
   if (lookAlikeSlot) lookAlikeSlot.hidden = !d.lookAlikeHtml;
   if (altsSlot) altsSlot.hidden = !d.altPillsHtml;
@@ -2678,6 +2877,7 @@ function createQueueCardEntry(q, kind) {
       cardId: d.card.id,
       matchSrc: d.matchSrc,
       badgesHtml: d.badgesHtml,
+      bestGuessBannerHtml: d.bestGuessBannerHtml,
       serialChipHtml: d.serialChipHtml,
       confirmBarHtml: d.confirmBarHtml,
       blurHtml: d.blurHtml,
@@ -2697,8 +2897,11 @@ function createQueueCardEntry(q, kind) {
       setEl: el.querySelector('[data-q="set"]'),
       cardIdEl: el.querySelector('[data-q="card-id"]'),
       engineTagEl: el.querySelector('[data-q="engine-tag"]'),
+      bestGuessSlot,
+      heroEyebrowEl: el.querySelector('[data-q="hero-eyebrow"]'),
       heroPriceEl: el.querySelector('[data-q="hero-price"]'),
       heroPriceCaptionEl: el.querySelector('[data-q="hero-price-caption"]'),
+      bestRangeEl: el.querySelector('[data-q="best-range"]'),
       confirmBarEl: el.querySelector('[data-q="confirm-bar"]'),
       linksVariantLabelEl: el.querySelector('[data-q="links-variant-label"]'),
       badgesSlot: el.querySelector('[data-qslot="badges"]'),
@@ -2733,6 +2936,23 @@ function createQueueCardEntry(q, kind) {
 
 function patchQueueCardEntry(entry, q) {
   const { refs, sigs } = entry;
+
+  if (entry.kind === 'not_card') {
+    const nc = buildNotCardViewData(q);
+    setTextIfChanged(refs.titleEl, nc.title);
+    setTextIfChanged(refs.reasonEl, nc.reason);
+    if (nc.drawerHtml !== sigs.drawerHtml && refs.drawerSlot) {
+      sigs.drawerHtml = nc.drawerHtml;
+      refs.drawerSlot.innerHTML = nc.drawerHtml;
+      refs.drawerSlot.hidden = !nc.drawerHtml;
+    }
+    if (refs.geminiBtn) {
+      refs.geminiBtn.disabled = nc.gemini.disabled;
+      if (refs.geminiBtn.title !== nc.gemini.title) refs.geminiBtn.title = nc.gemini.title;
+      setTextIfChanged(refs.geminiBtn, nc.gemini.label);
+    }
+    return;
+  }
 
   if (entry.kind === 'pending') {
     const unavailable = isVisionModelUnavailable();
@@ -2798,13 +3018,21 @@ function patchQueueCardEntry(entry, q) {
     setTextIfChanged(refs.cardIdEl, d.card.id);
     if (refs.dismissBtn) refs.dismissBtn.setAttribute('aria-label', `Dismiss ${d.card.name}`);
   }
+  entry.el.classList.toggle('is-best-guess', d.verdictStatus === 'best_guess');
   setTextIfChanged(refs.engineTagEl, d.engineTag);
   if (d.serialChipHtml !== sigs.serialChipHtml && refs.serialChipSlot) {
     sigs.serialChipHtml = d.serialChipHtml;
     refs.serialChipSlot.innerHTML = d.serialChipHtml;
   }
+  if (d.bestGuessBannerHtml !== sigs.bestGuessBannerHtml && refs.bestGuessSlot) {
+    sigs.bestGuessBannerHtml = d.bestGuessBannerHtml;
+    refs.bestGuessSlot.innerHTML = d.bestGuessBannerHtml;
+    refs.bestGuessSlot.hidden = !d.bestGuessBannerHtml;
+  }
+  setTextIfChanged(refs.heroEyebrowEl, d.heroEyebrow);
   setTextIfChanged(refs.heroPriceEl, d.heroPriceText);
   setTextIfChanged(refs.heroPriceCaptionEl, d.heroPriceCaption);
+  setTextIfChanged(refs.bestRangeEl, d.bestRangeText);
   setTextIfChanged(refs.linksVariantLabelEl, d.linksVariantLabel);
   if (d.confirmBarHtml !== sigs.confirmBarHtml && refs.confirmBarEl) {
     sigs.confirmBarHtml = d.confirmBarHtml;
@@ -3027,6 +3255,8 @@ async function commitAllHighConfidence() {
   const highIds = state.scanQueue
     .filter((q) => {
       if (committingQids.has(q.qid)) return false;
+      const vStatus = q.cardVerdict?.status;
+      if (vStatus === 'not_a_card' || vStatus === 'best_guess') return false;
       const top = q.candidates[q.selectedIdx];
       return top && (top.score ?? 1) >= 0.75;
     })
@@ -4092,6 +4322,8 @@ async function applyPickedCatalogCard(card) {
       }
       qItem.lookAlikeWarning = false;
       qItem.lookAlikeReason = null;
+      qItem.cardVerdict = { status: 'confident', label: 'Manual Pick', reason: null };
+      qItem.showGuessAnyway = false;
       qItem.pendingModel = false;
       qItem.identifying = false;
       qItem.refinedActive = false;
@@ -4117,6 +4349,8 @@ async function applyPickedCatalogCard(card) {
       previewDataUrl: cardImageUrl(card.imageBase, 'low'),
       cropCanvas: null,
       lastScanResult: null,
+      cardVerdict: { status: 'confident', label: 'Manual Pick', reason: null },
+      showGuessAnyway: false,
       baseCandidates: [{ ...card, score: 1.0 }],
       baseLookAlikeWarning: false,
       baseLookAlikeReason: null,
@@ -4200,6 +4434,10 @@ function wireGlobalEvents() {
     if (!qid) return;
     if (action === 'quick-add') {
       await commitQueueItemToPortfolio(qid);
+    } else if (action === 'retake-scan') {
+      retakeQueueItem(qid);
+    } else if (action === 'dismiss') {
+      dismissQueueItem(qid);
     } else if (action === 'jump-review') {
       document.getElementById('scanQueueSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (action === 'inspect-3d') {
@@ -4275,18 +4513,28 @@ function wireGlobalEvents() {
       if (!qItem) return;
 
       if (action === 'dismiss') {
-        if (qItem.cropCanvas) {
-          releaseCropCanvas(qItem.cropCanvas);
-          qItem.cropCanvas = null;
-        }
-        state.scanQueue = state.scanQueue.filter((q) => q.qid !== qid);
-        queueCardCache.delete(qid);
+        dismissQueueItem(qid);
+      } else if (action === 'retake-scan') {
+        retakeQueueItem(qid);
+      } else if (action === 'use-not-card-guess') {
+        qItem.showGuessAnyway = true;
+        qItem.cardVerdict = {
+          ...(qItem.cardVerdict || {}),
+          status: 'best_guess',
+          label: 'Best Guess',
+          reason: 'Low-confidence visual guess — verify card carefully or retake.',
+        };
+        qItem.pricingLoading = Boolean(qItem.candidates[qItem.selectedIdx]);
         flushQueueRender();
-        syncHeaderAndBadges();
+        if (qItem.candidates[qItem.selectedIdx]) {
+          await loadPricingForQueueItem(qid);
+        }
       } else if (action === 'select-alt') {
         const altIdx = parseInt(btn.dataset.altIdx, 10);
         if (Number.isInteger(altIdx) && qItem.candidates[altIdx]) {
           qItem.selectedIdx = altIdx;
+          qItem.cardVerdict = { status: 'confident', label: 'Manual Pick', reason: null };
+          qItem.showGuessAnyway = false;
           qItem.pricing = null;
           qItem.pricingLoading = true;
           qItem.matchConfirmed = false;

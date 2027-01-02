@@ -603,7 +603,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v24';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v25';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
@@ -1319,7 +1319,7 @@ def test_v7_dinov3_heavyweight_migration_contracts():
 
     # 3. docs/sw.js pokevault-static-v19, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v24';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v25';" in sw_src
     assert "'./js/dinov3-loader.js'" in sw_src
     assert "'./js/foil-detector.js'" in sw_src
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
@@ -1757,8 +1757,8 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
     sw = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert 'href="css/card-3d-viewer.css?v=20"' in html
-    assert "'./css/card-3d-viewer.css?v=20'" in sw
+    assert 'href="css/card-3d-viewer.css?v=21"' in html
+    assert "'./css/card-3d-viewer.css?v=21'" in sw
     assert "'./js/card-3d-viewer.js'" in sw
     assert 'id="autoCaptureLabel"' in html and 'id="autoCaptureText"' in html
 
@@ -1771,7 +1771,7 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
         "inspect-photo",
         "Is this the right card?",
         "Ungraded Market",
-        "card-3d-viewer.js?v=20",
+        "card-3d-viewer.js?v=21",
     ):
         assert sym in app_src, f"Missing {sym!r} in docs/js/app.js"
 
@@ -1810,7 +1810,7 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
 
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
     for sym in (
-        "const CACHE_NAME = 'pokevault-static-v24';",
+        "const CACHE_NAME = 'pokevault-static-v25';",
         "const IMG_CACHE_NAME = 'pokevault-img-v1';",
         "MAX_IMG_CACHE_ENTRIES = 240",
         "https://assets.tcgdex.net",
@@ -1838,8 +1838,8 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
     assert "ecoMode: true" in pf_js
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
-    assert 'id="settingsEcoModeCheck"' in html and "pv_sw_heal_v24" in html
-    assert "app.js?v=20" in html and "bubble.css?v=20" in html
+    assert 'id="settingsEcoModeCheck"' in html and "pv_sw_heal_v25" in html
+    assert "app.js?v=21" in html and "bubble.css?v=21" in html
 
     app_src = (JS / "app.js").read_text(encoding="utf-8")
     for sym in (
@@ -1932,3 +1932,95 @@ def test_v15_visual_fast_path_compact_crnn_and_rapid_camera():
     app_src = (JS / "app.js").read_text(encoding="utf-8")
     assert "fastPath: state.settings.ecoMode !== false" in app_src
     assert "if (crops.length === 1)" in app_src and "flushQueueRender()" in app_src
+
+
+def test_v16_verdict_incremental_crnn_accuracy_and_best_price():
+    """V16 contracts: 3-tier cardVerdict dual parity (not_a_card / best_guess / confident),
+    card-back heuristic, incremental 18+30 CRNN reuse, e-Card H32 spellings, foil NORMAL|REVERSE
+    glare fix, SV/ME 3-letter set-code parsing, camera 4-side framing & stability guard, and
+    recommendBestPrice + false-buyout fix."""
+    import ml.foil_detector as fd
+    import ml.ocr as ocr_py
+    try:
+        import ml.number_reader as nr_py
+    except ModuleNotFoundError:
+        nr_py = None
+    try:
+        import ml.recognizer as rec_py
+    except ModuleNotFoundError:
+        rec_py = None
+
+    # 1. Foil NORMAL|REVERSE neutrality under holofoil sleeve-glare prediction (pure matte stays negative)
+    assert fd.score_finish_compatibility({"predictedFinish": "holofoil", "confidence": 0.8}, fd.FINISH_NORMAL | fd.FINISH_REVERSE_HOLOFOIL) == 0.0
+    assert fd.score_finish_compatibility({"predictedFinish": "holofoil", "confidence": 0.8}, fd.FINISH_NORMAL) < -0.5
+
+    # 2. e-Card H32 denominator spellings (runtime when onnxruntime installed + static CI check)
+    nr_py_src = (ROOT / "ml" / "number_reader.py").read_text(encoding="utf-8")
+    assert "H32" in nr_py_src and "(-0.014, 0.0, 0.014)" in nr_py_src
+    if nr_py is not None:
+        h_spellings = nr_py.candidate_number_strings("H05", 147, "ecard3")
+        assert "H5/H32" in h_spellings and "H05/H32" in h_spellings
+        assert nr_py.GRIDS["compact"] == ((-0.014, 0.0, 0.014), (0.0,), (1.12,))
+
+    # 3. SV/ME 3-letter set-code fallback parser
+    parsed_pre = ocr_py.parse_serial_text("176 | m PREEN")
+    assert parsed_pre["localPart"] == "176" and parsed_pre["promoSetHint"] == "sv08.5"
+    parsed_svi = ocr_py.parse_serial_text("025 SVI EN")
+    assert parsed_svi["localPart"] == "025" and parsed_svi["promoSetHint"] == "sv01"
+
+    # 4. 3-tier classify_card_verdict (runtime when onnxruntime installed + static CI check)
+    rec_py_src = (ROOT / "ml" / "recognizer.py").read_text(encoding="utf-8")
+    assert "def classify_card_verdict(" in rec_py_src and "raw_cos_raw < 0.48" in rec_py_src
+    if rec_py is not None:
+        v_none = rec_py.classify_card_verdict({"candidates": []})
+        assert v_none["status"] == "not_a_card"
+        v_desk = rec_py.classify_card_verdict({
+            "candidates": [{"score": 0.86, "signals": {"sharp": 0.02, "blur": 0.07, "zVisual": 6.9, "spatial": 0.31}}]
+        })
+        assert v_desk["status"] == "not_a_card"
+        v_back = rec_py.classify_card_verdict({
+            "candidates": [{"score": 0.80, "signals": {"sharp": 0.41, "blur": 0.25, "zVisual": 6.0, "spatial": 0.0}}]
+        }, is_card_back=True)
+        assert v_back["status"] == "not_a_card" and v_back["isCardBack"] is True
+        v_back_strong = rec_py.classify_card_verdict({
+            "candidates": [{"score": 0.88, "signals": {"sharp": 0.55, "blur": 0.50, "zVisual": 6.0, "spatial": 0.4}}]
+        }, is_card_back=True)
+        assert v_back_strong["status"] != "not_a_card"
+        v_guess = rec_py.classify_card_verdict({
+            "candidates": [{"score": 0.72, "signals": {"sharp": 0.55, "blur": 0.50, "zVisual": 5.5, "spatial": 0.4}}]
+        })
+        assert v_guess["status"] == "best_guess"
+        v_conf = rec_py.classify_card_verdict({
+            "candidates": [{"score": 0.88, "signals": {"sharp": 0.68, "blur": 0.55, "zVisual": 6.8, "spatial": 0.5}}]
+        })
+        assert v_conf["status"] == "confident"
+
+    # 5. JS contracts for V16 modules
+    nr_js = (JS / "number-reader.js").read_text(encoding="utf-8")
+    assert "_lastCompactStage" in nr_js and "extractBalancedRemainderInto" in nr_js and "reusedCompactStrips" in nr_js
+    assert "H32" in nr_js
+
+    cam_js = (JS / "camera.js").read_text(encoding="utf-8")
+    assert "sidesAligned" in cam_js and "FRAME_STABLE_L1_MAX" in cam_js and "sideContrasts" in cam_js
+
+    pr_js = (JS / "pricing.js").read_text(encoding="utf-8")
+    assert "export function recommendBestPrice(" in pr_js
+    assert "buyoutWarning: marketOutlier || listingSpikeWarning," in pr_js
+
+    se_js = (JS / "scanner-engine.js").read_text(encoding="utf-8")
+    for sym in ("export function classifyCardVerdict(", "export function detectCardBackHeuristic(", "fitVisualGapReprint", "U01J|UOP!P"):
+        assert sym in se_js, f"Missing {sym!r} in docs/js/scanner-engine.js"
+
+    app_js = (JS / "app.js").read_text(encoding="utf-8")
+    for sym in ("recommendBestPrice", "not_card", "best-guess-banner", "retake-scan", "use-not-card-guess", "hero-eyebrow", "best-range"):
+        assert sym in app_js, f"Missing {sym!r} in docs/js/app.js"
+
+    # 6. fusion_config.json preserves v8.0.0 & fitVisualGap == 0.06 while adding V16 knobs
+    fc = json.loads((ROOT / "ml" / "fusion_config.json").read_text(encoding="utf-8"))
+    assert fc["version"] == "8.0.0"
+    assert fc["numberReader"]["fitVisualGap"] == 0.06
+    assert fc["numberReader"]["fitVisualGapReprint"] == 0.10
+    assert fc["verifier"]["sameArtworkVisualGap"] == 0.06
+    assert fc["v2"]["altCropWinMarginZ"] == 99.0
+    assert fc["v2"]["altCropWinMinZ"] == 5.2
+

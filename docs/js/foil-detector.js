@@ -1706,7 +1706,7 @@ export function scoreFinishCompatibility(foilResult, finishMask) {
   if (pred === 'holofoil') {
     if (hasHolo && hasNormal) return 0.0;
     if (hasHolo && !hasNormal) score = conf;
-    else if (!hasHolo && hasNormal) score = hasReverse ? -0.65 * conf : -conf;
+    else if (!hasHolo && hasNormal) score = hasReverse ? 0.0 : -conf;
     else if (hasReverse) score = -0.35 * conf;
   } else if (pred === 'normal') {
     if (hasNormal && hasHolo) return 0.0;
