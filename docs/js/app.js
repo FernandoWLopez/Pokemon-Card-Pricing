@@ -75,7 +75,7 @@ let _conditionGuidePromise = null;
 function loadConditionGuideMod() {
   if (_conditionGuideMod) return Promise.resolve(_conditionGuideMod);
   if (!_conditionGuidePromise) {
-    _conditionGuidePromise = import('./condition-guide.js?v=15')
+    _conditionGuidePromise = import('./condition-guide.js?v=16')
       .then((mod) => {
         _conditionGuideMod = mod;
         return mod;
@@ -693,20 +693,20 @@ function releaseCropCanvas(c) {
 }
 
 function cardImageUrl(imageBase, size = 'low') {
-  if (!imageBase || typeof imageBase !== 'string') return 'assets/icon.svg?v=2';
+  if (!imageBase || typeof imageBase !== 'string') return 'assets/icon.svg?v=3';
   imageBase = imageBase.trim();
-  if (!imageBase || /[\s"'<>\\]/.test(imageBase)) return 'assets/icon.svg?v=2';
+  if (!imageBase || /[\s"'<>\\]/.test(imageBase)) return 'assets/icon.svg?v=3';
   if (imageBase.startsWith('assets/')) {
     if (!/^assets\/[A-Za-z0-9._/-]+$/.test(imageBase) || imageBase.includes('..')) {
-      return 'assets/icon.svg?v=2';
+      return 'assets/icon.svg?v=3';
     }
     if (/\.svg$/i.test(imageBase)) return imageBase;
   } else {
     try {
       const parsed = new URL(imageBase);
-      if (parsed.protocol !== 'https:') return 'assets/icon.svg?v=2';
+      if (parsed.protocol !== 'https:') return 'assets/icon.svg?v=3';
     } catch {
-      return 'assets/icon.svg?v=2';
+      return 'assets/icon.svg?v=3';
     }
   }
   if (/\.(?:webp|png|jpe?g|avif)$/i.test(imageBase)) {
@@ -910,7 +910,7 @@ function resumeCameraAfterModal() {
 
 function loadCard3DViewerMod() {
   if (!_card3dModPromise) {
-    _card3dModPromise = import('./card-3d-viewer.js?v=21').catch((err) => {
+    _card3dModPromise = import('./card-3d-viewer.js?v=22').catch((err) => {
       _card3dModPromise = null;
       throw err;
     });
@@ -2132,7 +2132,7 @@ function renderLiveScanHud() {
     const isBack = Boolean(topQ.cardVerdict?.isCardBack);
     const titleTxt = isBack ? 'Card back detected' : 'No Pokémon card detected';
     const subTxt = isBack ? 'Flip card over' : 'Retake centered';
-    const thumbSrc = topQ.previewDataUrl || 'assets/icon.svg?v=2';
+    const thumbSrc = topQ.previewDataUrl || 'assets/icon.svg?v=3';
     const sig = `not_card|${topQ.qid}|${isBack ? 1 : 0}|${topQ.previewDataUrl ? 1 : 0}`;
     hud.classList.add('is-not-card');
     hud.classList.remove('is-best-guess');
@@ -2140,7 +2140,7 @@ function renderLiveScanHud() {
     if (_lastLiveHudSig === sig) return;
     _lastLiveHudSig = sig;
     hud.innerHTML = `
-      <img class="live-hud-thumb" src="${esc(thumbSrc)}" alt="${esc(titleTxt)}" onerror="this.src='assets/icon.svg?v=2'" />
+      <img class="live-hud-thumb" src="${esc(thumbSrc)}" alt="${esc(titleTxt)}" onerror="this.src='assets/icon.svg?v=3'" />
       <div class="live-hud-info">
         <strong class="is-warn">${esc(titleTxt)}</strong>
         <span>${esc(subTxt)}</span>
@@ -2180,7 +2180,7 @@ function renderLiveScanHud() {
   _lastLiveHudSig = sig;
   hud.innerHTML = isBestGuess
     ? `
-      <img class="live-hud-thumb" src="${esc(cardImageUrl(d.card.imageBase, 'low'))}" alt="${esc(d.card.name)}" data-hudaction="inspect-3d" data-qid="${esc(topQ.qid)}" onerror="this.src='assets/icon.svg?v=2'" />
+      <img class="live-hud-thumb" src="${esc(cardImageUrl(d.card.imageBase, 'low'))}" alt="${esc(d.card.name)}" data-hudaction="inspect-3d" data-qid="${esc(topQ.qid)}" onerror="this.src='assets/icon.svg?v=3'" />
       <div class="live-hud-info">
         <span class="live-hud-pill is-amber">Best Guess</span>
         <strong>${esc(d.card.name)}</strong>
@@ -2194,7 +2194,7 @@ function renderLiveScanHud() {
       </div>
     `
     : `
-      <img class="live-hud-thumb" src="${esc(cardImageUrl(d.card.imageBase, 'low'))}" alt="${esc(d.card.name)}" data-hudaction="inspect-3d" data-qid="${esc(topQ.qid)}" onerror="this.src='assets/icon.svg?v=2'" />
+      <img class="live-hud-thumb" src="${esc(cardImageUrl(d.card.imageBase, 'low'))}" alt="${esc(d.card.name)}" data-hudaction="inspect-3d" data-qid="${esc(topQ.qid)}" onerror="this.src='assets/icon.svg?v=3'" />
       <div class="live-hud-info">
         <strong>${esc(d.card.name)}</strong>
         <span>${esc(d.serialText)} · ${esc(finishTxt)}</span>
@@ -2249,7 +2249,7 @@ function renderScanQueue() {
       listEl.dataset.queueState = 'empty';
       listEl.innerHTML = `
         <div class="empty-state-card">
-          <svg width="72" height="72" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="6" y="11" width="22" height="30" rx="5" transform="rotate(-14 17 26)" fill="#f29a72" stroke="#2f2747" stroke-width="3"/><rect x="18" y="9" width="22" height="30" rx="5" transform="rotate(8 29 24)" fill="#fff" stroke="#2f2747" stroke-width="3"/><circle cx="29" cy="24" r="5" fill="#ffc94a" stroke="#2f2747" stroke-width="2.6"/></svg>
+          <svg width="72" height="72" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="6" y="11" width="22" height="30" rx="5" transform="rotate(-14 17 26)" fill="#4db4ff" stroke="#1d2547" stroke-width="3"/><rect x="18" y="9" width="22" height="30" rx="5" transform="rotate(8 29 24)" fill="#fff" stroke="#2f2747" stroke-width="3"/><circle cx="29" cy="24" r="5" fill="#ffc94a" stroke="#2f2747" stroke-width="2.6"/></svg>
           <h3>Queue empty</h3>
           <p>Scan or drop cards to review matches and prices.</p>
         </div>
@@ -2487,7 +2487,7 @@ function buildMatchedCardViewData(q) {
               .map(
                 (cand, idx) => `
                 <button class="alt-card-btn ${idx === q.selectedIdx ? 'is-selected' : ''}" type="button" data-qaction="select-alt" data-qid="${esc(q.qid)}" data-alt-idx="${idx}" aria-pressed="${idx === q.selectedIdx ? 'true' : 'false'}">
-                  <img class="alt-card-thumb" src="${esc(cardImageUrl(cand.imageBase, 'low'))}" alt="" onerror="this.src='assets/icon.svg?v=2'" loading="lazy" />
+                  <img class="alt-card-thumb" src="${esc(cardImageUrl(cand.imageBase, 'low'))}" alt="" onerror="this.src='assets/icon.svg?v=3'" loading="lazy" />
                   <span class="alt-card-meta">
                     <strong>${esc(cand.name)}</strong>
                     <span>${esc(formatSerial(cand.localId, cand.setOfficial))} · ${Math.round((cand.score ?? 1) * 100)}%</span>
@@ -2578,7 +2578,7 @@ function buildNotCardViewData(q) {
     ? `<details class="not-card-guess-drawer">
         <summary>Show closest visual guess anyway</summary>
         <div class="not-card-guess-body">
-          <img class="not-card-guess-thumb" src="${esc(cardImageUrl(topCand.imageBase, 'low'))}" alt="${esc(topCand.name)}" onerror="this.src='assets/icon.svg?v=2'" loading="lazy" />
+          <img class="not-card-guess-thumb" src="${esc(cardImageUrl(topCand.imageBase, 'low'))}" alt="${esc(topCand.name)}" onerror="this.src='assets/icon.svg?v=3'" loading="lazy" />
           <div class="not-card-guess-meta">
             <strong>${esc(topCand.name)}</strong>
             <span>${esc(formatSerial(topCand.localId, topCand.setOfficial) || topCand.id)}</span>
@@ -2599,7 +2599,7 @@ function createQueueCardEntry(q, kind) {
       <article class="review-card is-not-card" data-qid="${esc(q.qid)}" data-card-kind="not_card">
         <div class="not-card-top">
           <div class="not-card-thumb">
-            <img src="${esc(q.previewDataUrl || 'assets/icon.svg?v=2')}" alt="Scanned photo" onerror="this.src='assets/icon.svg?v=2'" />
+            <img src="${esc(q.previewDataUrl || 'assets/icon.svg?v=3')}" alt="Scanned photo" onerror="this.src='assets/icon.svg?v=3'" />
           </div>
           <div class="not-card-meta">
             <div class="review-header-row">
@@ -2726,7 +2726,7 @@ function createQueueCardEntry(q, kind) {
       <div class="review-hero-row">
         <div class="review-hero-media">
           <button type="button" class="thumb-box is-card-3d" data-qaction="inspect-3d" data-qid="${esc(q.qid)}" aria-label="Inspect ${esc(d.card.name)} in 3D">
-            <img data-q="match-thumb" src="${esc(d.matchSrc)}" alt="${esc(d.card.name)}" onerror="this.src='assets/icon.svg?v=2'" />
+            <img data-q="match-thumb" src="${esc(d.matchSrc)}" alt="${esc(d.card.name)}" onerror="this.src='assets/icon.svg?v=3'" />
             <span class="thumb-tag is-3d-tag">3D</span>
           </button>
           <button type="button" class="thumb-box is-user-photo" data-qaction="inspect-photo" data-qid="${esc(q.qid)}" aria-label="Zoom your scanned photo">
@@ -3506,7 +3506,7 @@ function buildPortfolioRowHtml(item, val, activePresetShort, sigs) {
 
   return `
     <article class="portfolio-item-card" data-uid="${esc(item.uid)}">
-      <img class="pf-thumb is-clickable-3d" data-pfaction="inspect-3d" data-uid="${esc(item.uid)}" role="button" tabindex="0" title="Tap to view in 3D" aria-label="View ${esc(item.name)} in 3D" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg?v=2'" loading="lazy" decoding="async" />
+      <img class="pf-thumb is-clickable-3d" data-pfaction="inspect-3d" data-uid="${esc(item.uid)}" role="button" tabindex="0" title="Tap to view in 3D" aria-label="View ${esc(item.name)} in 3D" src="${esc(cardImageUrl(item.imageBase, 'low'))}" alt="${esc(item.name)}" onerror="this.src='assets/icon.svg?v=3'" loading="lazy" decoding="async" />
 
       <div class="pf-identity">
         <div class="pf-name">
@@ -4254,7 +4254,7 @@ function runCatalogSearch(rawQuery) {
     .map(
       (c, idx) => `
       <button class="search-result-btn" type="button" data-pick-idx="${idx}">
-        <img src="${esc(cardImageUrl(c.imageBase, 'low'))}" alt="" onerror="this.src='assets/icon.svg?v=2'" loading="lazy" />
+        <img src="${esc(cardImageUrl(c.imageBase, 'low'))}" alt="" onerror="this.src='assets/icon.svg?v=3'" loading="lazy" />
         <div>
           <div class="search-result-title">${esc(c.name)} <span class="muted-note">${esc(formatSerial(c.localId, c.setOfficial))}</span></div>
           <div class="search-result-sub">${esc(c.setName || c.setId)} · <code>${esc(c.id)}</code></div>

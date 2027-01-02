@@ -68,12 +68,7 @@ function ensureModalDom() {
             </div>
             <div class="c3d-face c3d-back" aria-hidden="true">
               <div class="c3d-back-frame">
-                <div class="c3d-back-emblem">
-                  <span class="c3d-back-ring"></span>
-                  <span class="c3d-back-line"></span>
-                  <span class="c3d-back-core"></span>
-                </div>
-                <span class="c3d-back-wordmark">POKÉVAULT</span>
+                <img class="c3d-back-logo" src="assets/logo.svg?v=1" alt="" />
                 <span class="c3d-back-sub">COLLECTOR ARCHIVE</span>
               </div>
             </div>
@@ -485,7 +480,7 @@ export function openCard3DViewer(opts = {}) {
   const foilKind = resolveFoilKind(opts.finish);
   els.card.dataset.foilKind = foilKind;
 
-  const fallbackSvg = 'assets/icon.svg?v=2';
+  const fallbackSvg = 'assets/icon.svg?v=3';
   const lowUrl = opts.cardLowUrl || fallbackSvg;
   const highUrl = opts.cardHighUrl || '';
   els.artImg.onerror = () => {

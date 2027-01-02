@@ -10,11 +10,11 @@
   --cl-paper: var(--bg-surface, #141923);
   --cl-raise: var(--bg-elevated, #1b2230);
   --cl-rule: var(--border-subtle, rgba(255, 255, 255, 0.09));
-  --cl-ok: var(--accent, #10b981);
+  --cl-ok: #10b981;
   --cl-warn: var(--amber, #f59e0b);
   --cl-bad: var(--danger, #f87171);
   --cl-r: min(var(--radius, 14px), 14px);
-  --cl-aqua: #38bdf8;
+  --cl-aqua: var(--accent, #4db4ff);
   --cl-tier-color: #10b981;
   color: var(--cl-ink);
   font-family: var(--font-sans, system-ui, sans-serif);
@@ -86,7 +86,7 @@
 }
 .cl-btn-sm { min-height: 44px; padding: 0 13px; font-size: 0.88rem; }
 .cl-btn-accent {
-  background: var(--cl-aqua); color: #ffffff;
+  background: var(--cl-aqua); color: #07101f;
   border-color: color-mix(in srgb, var(--cl-aqua) 76%, #000000);
   font-weight: 700;
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
@@ -94,7 +94,7 @@
 .cl-btn-accent:hover:not(:disabled) {
   background: color-mix(in srgb, var(--cl-aqua) 86%, #000000);
   border-color: color-mix(in srgb, var(--cl-aqua) 68%, #000000);
-  color: #ffffff;
+  color: #07101f;
 }
 .cl-btn.is-active {
   background: color-mix(in srgb, var(--cl-aqua) 16%, var(--cl-paper));

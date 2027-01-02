@@ -317,3 +317,8 @@ Both Python (`ml/recognizer.py`) and browser (`docs/js/quad-detector.js` & `docs
 
 ### Shared Fusion Config (`ml/fusion_config.json`)
 Python and JS both mirror the same weights & thresholds stored in `ml/fusion_config.json`.
+
+### Prism brand (Opus lane)
+- `docs/assets/wordmark.svg` (header), `docs/assets/logo.svg` (card back in the Condition Lab and 3D viewer) and `docs/assets/icon.svg` plus PNGs (app icon and missing-picture thumbnail) are built by `tools/build_brand.py`. When one changes, raise its `?v=` in `docs/index.html`, `docs/manifest.json`, `docs/sw.js` and the JS that uses it.
+- Colours: `--prism-*` in `docs/css/bubble.css` and `--accent` in `docs/css/styles.css`. Blue to violet marks actions, selection and focus. Green (`--emerald`) is kept for prices, success and Near Mint.
+- `#prismStroke` in `docs/index.html` colours the idle scan frame.
