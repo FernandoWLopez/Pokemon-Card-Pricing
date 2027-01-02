@@ -5,7 +5,7 @@
  * - Never caches external API calls (TCGdex, Frankfurter, JustTCG, HuggingFace CDN)
  */
 
-const CACHE_NAME = 'pokevault-static-v27';
+const CACHE_NAME = 'pokevault-static-v28';
 const MODEL_CACHE_NAME = 'pokevault-models-v1';
 const IMG_CACHE_NAME = 'pokevault-img-v1';
 const MAX_IMG_CACHE_ENTRIES = 240;
@@ -14,18 +14,19 @@ const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './assets/icon.svg?v=3',
-  './assets/apple-touch-icon.png?v=3',
-  './assets/icon-192.png?v=3',
-  './assets/icon-512.png?v=3',
-  './assets/wordmark.svg?v=1',
+  './assets/icon.svg?v=4',
+  './assets/icon.svg?v=3', // missing-picture thumbnail in app.js
+  './assets/apple-touch-icon.png?v=4',
+  './assets/icon-192.png?v=4',
+  './assets/icon-512.png?v=4',
+  './assets/wordmark.svg?v=2',
   './assets/logo.svg?v=1',
   './assets/card-edges.bin.gz',
   './data/sealed-products.json.gz',
   './css/styles.css?v=23',
   './css/condition-lab.css?v=23',
-  './css/bubble.css?v=23',
-  './css/card-3d-viewer.css?v=23',
+  './css/bubble.css?v=24',
+  './css/card-3d-viewer.css?v=24',
   './css/intro.css?v=23',
   './js/intro.js?v=6',
   './js/bubble-ui.js?v=23',

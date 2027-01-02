@@ -1,4 +1,4 @@
-"""Builds the PokéVault Prism brand files in docs/assets: wordmark.svg, logo.svg, icon.svg and the PNG icons.
+"""Builds the PokéVault Prism brand files in docs/assets: wordmark.svg and logo.svg, then the app icon (build_icon.py).
 
 Needs: pip install shapely fonttools brotli pillow playwright, and the Passion One Black font
 (npm i @fontsource/passion-one, file passion-one-latin-900-normal.woff2; SIL Open Font License).
@@ -12,6 +12,7 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from shapely.geometry import Polygon,Point,box
 from shapely.ops import unary_union
 from shapely import affinity as A
+from build_icon import calm
 
 OUT=str(Path(__file__).resolve().parent.parent/'docs'/'assets')+'/'
 INK='#120a24'
@@ -127,19 +128,10 @@ def vb(g,pad):x0,y0,x1,y1=g.bounds;return f'{x0-pad:.0f} {y0-pad:.0f} {x1-x0+2*p
 # one line, for the header: bare crystal letters, open spacing, no outline, so it stays crisp at 24px
 L=fit('POKÉVAULT',f,900,None,16,7);U=unary_union(L);hue=lambda x,y:.42+.46*x+.02*y
 b=facets(U,62,11,hue,(.62,.68,.74,.82),.3)+P(U.difference(A.translate(U,0,5)),'#fff','opacity=".55"')
-open(OUT+'wordmark.svg','w').write(svg(vb(U,2),b))
+open(OUT+'wordmark.svg','w').write(calm(svg(vb(U,2),b)))
 # stacked, as chosen
 T=mv(fit('POKÉ',f,520,150,4,8),-60,-34);B=mv(fit('VAULT',f,800,226,2,8),0,206);U=unary_union(T+B);ex=extrude(grow(U,3),14,20)
 b=build(U,ex,58,21,lambda x,y:.34+.5*x+.13*y)+''.join(star4(*s) for s in((-300,-150,34),(330,30,42),(120,-176,26),(-390,140,24)))
-open(OUT+'logo.svg','w').write(svg(vb(grow(ex,13),26),b))
-# app icon: the crystal V
-V=Polygon([(-176,-150),(-52,-150),(6,42),(64,-150),(182,-150),(72,150),(-66,150)]).buffer(-5,join_style=2).buffer(5,join_style=1);ex=extrude(grow(V,4),11,15);c=grow(ex,16);x0,y0,x1,y1=c.bounds;dx,dy=256-(x0+x1)/2,256-(y0+y1)/2;V=A.translate(V,dx,dy);ex=A.translate(ex,dx,dy)
-bg='<defs><radialGradient id="g" cx=".5" cy=".46" r=".75"><stop stop-color="#262f63"/><stop offset=".55" stop-color="#131a35"/><stop offset="1" stop-color="#0b0e14"/></radialGradient></defs><rect width="512" height="512" fill="url(#g)"/>'
-rn=random.Random(2);bg+=rays(256,256,360,22,3.2,rn,'#8fb4ff',.10,70)
-b=P(grow(ex,20),INK)+P(grow(ex,11),'#ffffff')+P(ex,'#2b1a66')+P(grow(V,4),INK)+facets(V,82,12,lambda x,y:.42+.40*x+.12*y)+P(bevel(V,8)[0],'#fff','opacity=".92"')+P(bevel(V,8)[1],'#2b1a66','opacity=".35"')+star4(374,150,40)
-open(OUT+'icon.svg','w').write(svg('0 0 512 512',b,'PokéVault',bg))
-from playwright.sync_api import sync_playwright
-from PIL import Image
-with sync_playwright() as p:
-    page=p.chromium.launch().new_page(viewport={'width':512,'height':512},device_scale_factor=2);page.set_content('<style>body{margin:0}svg{display:block;width:512px}</style>'+open(OUT+'icon.svg').read());shot=Image.open(io.BytesIO(page.screenshot())).convert('RGB')
-for n,size in(('icon-512',512),('icon-192',192),('apple-touch-icon',180)):shot.resize((size,size),Image.LANCZOS).quantize(192,dither=0).save(OUT+n+'.png',optimize=True)
+open(OUT+'logo.svg','w').write(calm(svg(vb(grow(ex,13),26),b)))
+import build_icon
+build_icon.main()      # app icon
