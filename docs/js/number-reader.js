@@ -66,7 +66,7 @@ const LUMA_B = 0.114 / 255.0;
 
 // Mirror of GRIDS in ml/number_reader.py: [dys, dxs, scales]
 const GRIDS = Object.freeze({
-  compact: [[-0.012, 0.0, 0.012], [0.0], [1.0]],                           // 18 strips
+  compact: [[-0.014, 0.0, 0.014], [0.0], [1.12]],                           // 18 strips (exact subset of balanced)
   balanced: [[-0.014, 0.0, 0.014], [0.0], [0.92, 1.12]],                  // 36 base + 12 corner = 48 strips
   wide: [[-0.02, -0.01, 0.0, 0.01, 0.02], [0.0], [0.92, 1.12]],           // 60 base + 12 corner = 72 strips
   aligned: [[-0.008, 0.0, 0.008], [0.0], [0.92, 1.12]],                   // 36 strips
@@ -129,6 +129,7 @@ let _inputName = 'x';
 let _outputName = 'logits';
 let _initPromise = null;
 let _modelUrlLoaded = null;
+let _lastCompactStage = null;
 
 // Serializes ORT-Web WASM session.run() calls so overlapping invocations never collide.
 let _inferQueue = Promise.resolve();
@@ -357,6 +358,7 @@ export async function disposeNumberReaderSession() {
   _session = null;
   _initPromise = null;
   _modelUrlLoaded = null;
+  _lastCompactStage = null;
   _stripTensorPool.length = 0;
   await _inferQueue.catch(() => {});
   if (sess && typeof sess.release === 'function') {
@@ -464,6 +466,13 @@ export function candidateNumberStrings(localId = '', setTotal = null, setId = ''
       push(`${pfx}${numPad2}/${dStr}`);
       push(`${pfx}${numUnpad}/${pfx}${dStr}`);
       push(`${pfx}${numPad2}/${pfx}${dStr}`);
+    }
+    if ((sid === 'ecard2' || sid === 'ecard3') && pfx === 'H') {
+      push(`H${numRaw}/H32`);
+      push(`H${numUnpad}/H32`);
+      push(`H${numPad2}/H32`);
+      push(`H${numUnpad}/32`);
+      push(`H${numPad2}/32`);
     }
     push(`${pfx}${numRaw}${suffix}`);
     push(`${pfx}${numUnpad}${suffix}`);
@@ -855,26 +864,12 @@ function countGridStrips(effGrid, settings) {
   return slots.length * dys.length * dxs.length * scs.length + (addCorner ? EXTRA_CORNER_STRIPS.length : 0);
 }
 
-function extractStripsInto(imageOrCanvas, grid, settings, outBuffer) {
-  const src = resolveSourceImage(imageOrCanvas);
-  const { w: W, h: H } = getDimensions(src);
-  const [stripH, stripW] = settings.strip || [STRIP_H, STRIP_W];
-  const slots = settings.slots;
-  const effGrid = GRIDS[grid] ? grid : DEFAULT_GRID;
-  const [dys, dxs, scs] = GRIDS[effGrid];
-  const addCorner = GRIDS_WITH_CORNER_EXPANSION.has(effGrid);
-
-  const numStrips = slots.length * dys.length * dxs.length * scs.length + (addCorner ? EXTRA_CORNER_STRIPS.length : 0);
-  const planeSize = stripH * stripW;
-  const needed = numStrips * planeSize;
-  const out = (outBuffer instanceof Float32Array && outBuffer.length === needed)
-    ? outBuffer
-    : new Float32Array(needed);
-
+function makeStripRenderer(src, W, H, stripH, stripW, out) {
   const ctx = getWorkContext(stripW, stripH);
-
+  const planeSize = stripH * stripW;
   let idx = 0;
-  const renderBox = (cx, cy, bw, bh) => {
+
+  return (cx, cy, bw, bh) => {
     const x0 = Math.trunc(cx - bw / 2);
     const y0 = Math.trunc(cy - bh / 2);
     const x1 = Math.trunc(cx + bw / 2);
@@ -924,6 +919,25 @@ function extractStripsInto(imageOrCanvas, grid, settings, outBuffer) {
     }
     idx++;
   };
+}
+
+function extractStripsInto(imageOrCanvas, grid, settings, outBuffer) {
+  const src = resolveSourceImage(imageOrCanvas);
+  const { w: W, h: H } = getDimensions(src);
+  const [stripH, stripW] = settings.strip || [STRIP_H, STRIP_W];
+  const slots = settings.slots;
+  const effGrid = GRIDS[grid] ? grid : DEFAULT_GRID;
+  const [dys, dxs, scs] = GRIDS[effGrid];
+  const addCorner = GRIDS_WITH_CORNER_EXPANSION.has(effGrid);
+
+  const numStrips = slots.length * dys.length * dxs.length * scs.length + (addCorner ? EXTRA_CORNER_STRIPS.length : 0);
+  const planeSize = stripH * stripW;
+  const needed = numStrips * planeSize;
+  const out = (outBuffer instanceof Float32Array && outBuffer.length === needed)
+    ? outBuffer
+    : new Float32Array(needed);
+
+  const renderBox = makeStripRenderer(src, W, H, stripH, stripW, out);
 
   for (let si = 0; si < slots.length; si++) {
     const s = slots[si];
@@ -946,6 +960,42 @@ function extractStripsInto(imageOrCanvas, grid, settings, outBuffer) {
       const sc = ec[4];
       renderBox(ec[0] * W, ec[1] * H, ec[2] * W * 1.55 * sc, ec[3] * H * 2.1 * sc);
     }
+  }
+
+  return { data: out, numStrips, stripH, stripW };
+}
+
+export function extractBalancedRemainderInto(imageOrCanvas, settings = NUMBER_READER_SETTINGS, outBuffer = null) {
+  const src = resolveSourceImage(imageOrCanvas);
+  const { w: W, h: H } = getDimensions(src);
+  const [stripH, stripW] = settings.strip || [STRIP_H, STRIP_W];
+  const slots = settings.slots;
+  const dys = [-0.014, 0.0, 0.014];
+  const remScale = 0.92;
+
+  const numStrips = slots.length * dys.length + EXTRA_CORNER_STRIPS.length;
+  const planeSize = stripH * stripW;
+  const needed = numStrips * planeSize;
+  const out = (outBuffer instanceof Float32Array && outBuffer.length === needed)
+    ? outBuffer
+    : new Float32Array(needed);
+
+  const renderBox = makeStripRenderer(src, W, H, stripH, stripW, out);
+
+  for (let si = 0; si < slots.length; si++) {
+    const s = slots[si];
+    const baseW = s.w * W * 1.55;
+    const baseH = s.h * H * 2.1;
+    const cx = s.cx * W;
+    for (let yi = 0; yi < dys.length; yi++) {
+      const cy = (s.cy + dys[yi]) * H;
+      renderBox(cx, cy, baseW * remScale, baseH * remScale);
+    }
+  }
+  for (let ci = 0; ci < EXTRA_CORNER_STRIPS.length; ci++) {
+    const ec = EXTRA_CORNER_STRIPS[ci];
+    const sc = ec[4];
+    renderBox(ec[0] * W, ec[1] * H, ec[2] * W * 1.55 * sc, ec[3] * H * 2.1 * sc);
   }
 
   return { data: out, numStrips, stripH, stripW };
@@ -1057,6 +1107,7 @@ export async function readCardNumberAndFit(imageOrCanvas, candidates = [], optio
       freeRead: null,
       fit: {},
       numStrips: 0,
+      reusedCompactStrips: 0,
       grid: options.grid || DEFAULT_GRID,
       elapsedMs: 0,
     };
@@ -1065,22 +1116,64 @@ export async function readCardNumberAndFit(imageOrCanvas, candidates = [], optio
   const grid = options.grid || DEFAULT_GRID;
   const effGrid = GRIDS[grid] ? grid : DEFAULT_GRID;
   const [stripH, stripW] = NUMBER_READER_SETTINGS.strip || [STRIP_H, STRIP_W];
-  const expectedStrips = countGridStrips(effGrid, NUMBER_READER_SETTINGS);
-  const stripBuf = acquireStripTensorBuf(expectedStrips * stripH * stripW);
+  const src = resolveSourceImage(imageOrCanvas);
+
+  const stage1 = (
+    effGrid === 'balanced' &&
+    _lastCompactStage &&
+    _lastCompactStage.src === src &&
+    _lastCompactStage.numStrips === 18
+  )
+    ? _lastCompactStage
+    : null;
+  _lastCompactStage = null;
 
   let logits;
   let numStrips;
   let T;
   let C;
-  try {
-    const extracted = extractStripsInto(imageOrCanvas, effGrid, NUMBER_READER_SETTINGS, stripBuf);
-    numStrips = extracted.numStrips;
-    const batchRes = await runStripBatch(extracted.data, numStrips, options.batchSize || 48);
-    logits = batchRes.logits;
-    T = batchRes.T;
-    C = batchRes.C;
-  } finally {
-    releaseStripTensorBuf(stripBuf);
+  let reusedCompactStrips = 0;
+  if (stage1) {
+    const remExpected = NUMBER_READER_SETTINGS.slots.length * 3 + EXTRA_CORNER_STRIPS.length;
+    const stripBuf = acquireStripTensorBuf(remExpected * stripH * stripW);
+    try {
+      const extracted = extractBalancedRemainderInto(imageOrCanvas, NUMBER_READER_SETTINGS, stripBuf);
+      const batchRes = await runStripBatch(extracted.data, extracted.numStrips, options.batchSize || 48);
+      T = batchRes.T;
+      C = batchRes.C;
+      const s1Len = stage1.numStrips * T * C;
+      const s2Len = batchRes.numStrips * T * C;
+      const merged = new Float32Array(s1Len + s2Len);
+      merged.set(stage1.logits, 0);
+      merged.set(batchRes.logits, s1Len);
+      logits = merged;
+      numStrips = stage1.numStrips + batchRes.numStrips;
+      reusedCompactStrips = stage1.numStrips;
+    } finally {
+      releaseStripTensorBuf(stripBuf);
+    }
+  } else {
+    const expectedStrips = countGridStrips(effGrid, NUMBER_READER_SETTINGS);
+    const stripBuf = acquireStripTensorBuf(expectedStrips * stripH * stripW);
+    try {
+      const extracted = extractStripsInto(imageOrCanvas, effGrid, NUMBER_READER_SETTINGS, stripBuf);
+      numStrips = extracted.numStrips;
+      const batchRes = await runStripBatch(extracted.data, numStrips, options.batchSize || 48);
+      logits = batchRes.logits;
+      T = batchRes.T;
+      C = batchRes.C;
+    } finally {
+      releaseStripTensorBuf(stripBuf);
+    }
+    if (effGrid === 'compact' && numStrips === 18) {
+      _lastCompactStage = {
+        src,
+        logits: new Float32Array(logits),
+        numStrips,
+        T,
+        C,
+      };
+    }
   }
 
   const hasCandidates = Boolean(candidates && candidates.length > 0);
@@ -1101,6 +1194,7 @@ export async function readCardNumberAndFit(imageOrCanvas, candidates = [], optio
     freeRead,
     fit,
     numStrips,
+    reusedCompactStrips,
     grid,
     elapsedMs,
   };

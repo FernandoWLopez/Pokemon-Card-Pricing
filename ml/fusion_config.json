@@ -51,6 +51,7 @@
     "altCropTriggerZBelow": 5.3,
     "altCropTriggerVisBelow": 0.76,
     "altCropWinMarginZ": 99.0,
+    "altCropWinMinZ": 5.2,
     "altCropUnlockOcrNameMin": 0.55,
     "altCropUnlockOcrNameMaxOrig": 0.25,
     "altCropUnlockOcrMaxZDrop": 1.35,
@@ -76,6 +77,7 @@
     "abstainTop1Gap": 2.5,
     "fitSameSpeciesOnly": true,
     "fitVisualGap": 0.06,
+    "fitVisualGapReprint": 0.10,
     "fitWeight": 0.12,
     "freeWeight": 0.18,
     "freeVisualGap": 0.22

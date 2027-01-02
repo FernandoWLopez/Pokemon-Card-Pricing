@@ -129,7 +129,7 @@ _SPECIES_SUFFIX_RE = re.compile(
     r"\u2606|\u25c7|\u03b4|delta|prism\s*star|tag\s*team|x|y|gl|fb|e4|sp|g|c|4))+\s*$",
     re.IGNORECASE,
 )
-_UPSIDE_DOWN_CUE_RE = re.compile(r"(?:\bdH\b|lepeds|8Jeu3|qOVN|ezoz|T35V|39VLS)", re.IGNORECASE)
+_UPSIDE_DOWN_CUE_RE = re.compile(r"(?:\bdH\b|lepeds|8Jeu3|qOVN|ezoz|T35V|39VLS|U01J|UOP!P)", re.IGNORECASE)
 # Anniversary Classic Collection subsets whose physical cards print the original set's historical serial number
 _CLASSIC_REPRINT_SETS = frozenset({"30th-c", "cel25cc"})
 
@@ -613,6 +613,123 @@ def _has_full_quality_metrics(q: Any) -> bool:
         and isinstance(q.get("brightness"), (int, float))
         and "isBlurry" in q
     )
+
+
+def detect_card_back_heuristic(img_pil: Image.Image | None) -> bool:
+    """Detect classic blue Pokémon card backs using a 32x44 rim vs interior blue fraction."""
+    if img_pil is None or not isinstance(img_pil, Image.Image):
+        return False
+    if img_pil.width <= 0 or img_pil.height <= 0:
+        return False
+    try:
+        arr = np.asarray(
+            img_pil.convert("RGB").resize((32, 44), Image.Resampling.BILINEAR),
+            dtype=np.float32,
+        )
+        r = arr[:, :, 0]
+        g = arr[:, :, 1]
+        b = arr[:, :, 2]
+        is_blue = (b > 95.0) & (b > r * 1.45) & (b > g * 1.15)
+        ys = np.arange(44)[:, None]
+        xs = np.arange(32)[None, :]
+        rim_mask = (xs < 4) | (xs >= 28) | (ys < 5) | (ys >= 39)
+        border_blue_frac = float(is_blue[rim_mask].mean())
+        interior_blue_frac = float(is_blue[~rim_mask].mean())
+        return bool(border_blue_frac >= 0.48 and interior_blue_frac >= 0.28)
+    except Exception:
+        return False
+
+
+def classify_card_verdict(
+    scan_result: dict[str, Any] | None,
+    use_dinov2: bool = True,
+    is_card_back: bool = False,
+) -> dict[str, Any]:
+    """3-tier card confidence verdict (`not_a_card` / `best_guess` / `confident`)."""
+    candidates = scan_result.get("candidates") if isinstance(scan_result, dict) else None
+    c0 = candidates[0] if (isinstance(candidates, list) and len(candidates) > 0) else None
+    if not c0:
+        return {
+            "status": "not_a_card",
+            "label": "Not a Pokémon Card",
+            "reason": "No Pokémon card detected — center the full front of a card inside the frame.",
+            "rawCos": 0,
+            "zVisual": 0,
+            "isCardBack": False,
+        }
+    sig0 = c0.get("signals") if isinstance(c0.get("signals"), dict) else {}
+    raw_cos_raw = max(float(sig0.get("sharp") or 0.0), float(sig0.get("blur") or 0.0))
+    z0 = float(sig0.get("zVisual") or 0.0)
+    sp0 = float(sig0.get("spatial") or 0.0)
+    score0 = float(c0.get("score") or 0.0)
+    ocr_strong = (
+        float(sig0.get("ocrSerial") or 0.0) >= 0.75
+        or float(sig0.get("crnnFree") or 0.0) >= 0.75
+        or float(sig0.get("ocrName") or 0.0) >= 0.75
+    )
+    quality = scan_result.get("quality") if isinstance(scan_result, dict) else None
+    is_blurry = bool(quality.get("isBlurry")) if isinstance(quality, dict) else False
+    raw_cos = round(raw_cos_raw, 4)
+    z_visual = round(z0, 2)
+
+    is_not_a_card = (
+        (
+            not ocr_strong
+            and (
+                raw_cos_raw < 0.33
+                or (raw_cos_raw < 0.38 and z0 < 4.90 and sp0 < 0.25)
+                or (bool(is_card_back) and raw_cos_raw < 0.48)
+            )
+        )
+        if use_dinov2
+        else (not ocr_strong and score0 < 0.45)
+    )
+    if is_not_a_card:
+        return {
+            "status": "not_a_card",
+            "label": "Card Back Detected" if is_card_back else "Not a Pokémon Card",
+            "reason": (
+                "Looks like the back of a Pokémon card — flip it over to scan the front."
+                if is_card_back
+                else "No Pokémon card detected — center the full front of a card inside the frame."
+            ),
+            "rawCos": raw_cos,
+            "zVisual": z_visual,
+            "isCardBack": bool(is_card_back),
+        }
+
+    is_best_guess = (
+        (
+            raw_cos_raw < 0.48
+            or z0 < 5.10
+            or (not ocr_strong and score0 < 0.76)
+            or (is_blurry and raw_cos_raw < 0.56 and not ocr_strong)
+        )
+        if use_dinov2
+        else (not ocr_strong and score0 < 0.65)
+    )
+    if is_best_guess:
+        return {
+            "status": "best_guess",
+            "label": "Best Guess",
+            "reason": (
+                "Photo is blurry — verify the card below or retake from 6–8 in away."
+                if is_blurry
+                else "Close match, but not 100% sure — verify card number or pick from Top Matches."
+            ),
+            "rawCos": raw_cos,
+            "zVisual": z_visual,
+            "isCardBack": False,
+        }
+
+    return {
+        "status": "confident",
+        "label": "Verified Match" if ocr_strong else "Confident Match",
+        "reason": None,
+        "rawCos": raw_cos,
+        "zVisual": z_visual,
+        "isCardBack": False,
+    }
 
 
 class CardRecognizer:
@@ -1519,13 +1636,21 @@ class CardRecognizer:
             return_context=True,
         )
         best_z_0_180 = float(res["candidates"][0]["signals"].get("zVisual", 0.0)) if res["candidates"] else 0.0
+        prim_sig0 = (res["candidates"][0].get("signals") or {}) if res["candidates"] else {}
+        prim_raw_cos = max(float(prim_sig0.get("sharp") or 0.0), float(prim_sig0.get("blur") or 0.0))
+        prim_ocr_strong = (
+            float(prim_sig0.get("ocrSerial") or 0.0) >= 0.75
+            or float(prim_sig0.get("crnnFree") or 0.0) >= 0.75
+            or float(prim_sig0.get("ocrName") or 0.0) >= 0.75
+        )
+        early_non_card_skip = (not force_phash_only) and bool(res["candidates"]) and prim_raw_cos < 0.26 and (not prim_ocr_strong)
 
         # Optional ring_crop fallback check when quad was blurry or borderline
         alt_ring = ring_crop
         if alt_ring is None and hasattr(crop_pil, "info") and isinstance(crop_pil.info.get("ring_crop"), Image.Image):
             alt_ring = crop_pil.info["ring_crop"]
 
-        if alt_ring is not None and not force_phash_only and res["candidates"]:
+        if (not early_non_card_skip) and alt_ring is not None and not force_phash_only and res["candidates"]:
             sig0 = res["candidates"][0]["signals"]
             sh0 = float(res["quality"].get("sharpnessScore", 100.0))
             if sh0 < float(v2.get("ringCropTriggerSharpnessBelow", 60.0)) or sig0["visual"] < float(
@@ -1563,7 +1688,7 @@ class CardRecognizer:
         alts = alt_crops
         if alts is None and hasattr(crop_pil, "info") and isinstance(crop_pil.info.get("alt_crops"), list):
             alts = crop_pil.info["alt_crops"]
-        if alts and not force_phash_only and res["candidates"]:
+        if (not early_non_card_skip) and alts and not force_phash_only and res["candidates"]:
             sig0 = res["candidates"][0]["signals"]
             prim_z = float(sig0.get("zVisual", 0.0))
             prim_vis = float(sig0.get("visual", 0.0))
@@ -1572,6 +1697,7 @@ class CardRecognizer:
             if (prim_z < alt_trig_z or prim_vis < alt_trig_vis) and float(sig0.get("ocrSerial", 0.0)) == 0.0:
                 quad_rescue_meta["tried"] = True
                 alt_win_margin = float(v2.get("altCropWinMarginZ", 99.0))
+                alt_win_min_z = float(v2.get("altCropWinMinZ", 5.2))
                 alt_unlock_name_min = float(v2.get("altCropUnlockOcrNameMin", 0.55))
                 alt_unlock_name_max_orig = float(v2.get("altCropUnlockOcrNameMaxOrig", 0.25))
                 alt_unlock_name_zdrop = float(v2.get("altCropUnlockOcrMaxZDrop", 1.35))
@@ -1610,7 +1736,7 @@ class CardRecognizer:
                         and z_alt >= alt_unlock_min_z
                         and z_alt >= prim_z - alt_unlock_name_zdrop
                     )
-                    alt_wins_z = z_alt >= prim_z + alt_win_margin
+                    alt_wins_z = (z_alt >= prim_z + alt_win_margin) and (z_alt >= alt_win_min_z)
                     if alt_wins_z or alt_unlocked_ser or alt_unlocked_name:
                         # Prefer serial unlock > strong z win > name unlock, tie-broken by z_alt
                         prio = 3 if alt_unlocked_ser else (2 if alt_wins_z else 1)
@@ -1628,7 +1754,7 @@ class CardRecognizer:
                     quad_rescue_meta["source"] = best_alt_src
 
         # Automatic 180-degree flip check using apples-to-apples orientation scoring (0.80*visual + 0.20*phash)
-        if allow_180_flip and not force_phash_only and res["candidates"]:
+        if (not early_non_card_skip) and allow_180_flip and not force_phash_only and res["candidates"]:
             sig0 = res["candidates"][0]["signals"]
             vis_lim = float(self.config["retrieval"]["try180FlipBelowVisual"])
             ph_lim = float(self.config["retrieval"].get("try180FlipBelowPhash", 0.72))
@@ -1694,7 +1820,7 @@ class CardRecognizer:
                         self._merge_timings(res_flip, res)
 
         # Selective 90°/270° orientation rescue (only when low-confidence AND no OCR name/serial)
-        if allow_90_flip and not force_phash_only and res["candidates"]:
+        if (not early_non_card_skip) and allow_90_flip and not force_phash_only and res["candidates"]:
             sig0 = res["candidates"][0]["signals"]
             ret_cfg = self.config["retrieval"]
             max_z_90 = float(ret_cfg.get("try90FlipMaxZ", 4.2))
@@ -1748,7 +1874,8 @@ class CardRecognizer:
         nr_abstain_margin = float(nr_cfg.get("abstainMargin", 0.8))
         nr_abstain_top1_gap = float(nr_cfg.get("abstainTop1Gap", 2.5))
         nr_fit_same_species = bool(nr_cfg.get("fitSameSpeciesOnly", True))
-        nr_fit_vis_gap = float(nr_cfg.get("fitVisualGap", 0.08))
+        nr_fit_vis_gap = float(nr_cfg.get("fitVisualGap", 0.06))
+        nr_fit_vis_gap_reprint = float(nr_cfg.get("fitVisualGapReprint", nr_fit_vis_gap))
         nr_fit_weight = float(nr_cfg.get("fitWeight", 0.12))
         nr_free_weight = float(nr_cfg.get("freeWeight", 0.18))
         nr_free_vis_gap = float(nr_cfg.get("freeVisualGap", 0.22))
@@ -1761,7 +1888,40 @@ class CardRecognizer:
             "appliedFree": False,
             "bestLl": None,
             "margin": None,
+            "reusedCompactStrips": 0,
         }
+
+        # Early non-card reject: skip CRNN, Verifier, Foil Tie-Breaker, and Marks cleanly
+        pre_verdict = classify_card_verdict(
+            res,
+            use_dinov2=(not force_phash_only),
+            is_card_back=detect_card_back_heuristic(winning_crop),
+        )
+        if pre_verdict["status"] == "not_a_card":
+            res["candidates"] = (res.get("candidates") or [])[: max(1, k)]
+            res["numberReader"] = nr_meta
+            res["fastPath"] = {
+                "enabled": False,
+                "skippedOcr": bool(res.get("fastPathVisualSkip", False)),
+                "nonCardSkip": True,
+                "nrGrid": None,
+            }
+            res["quadRescue"] = quad_rescue_meta
+            res["verifier"] = {"ran": False, "mode": None, "weight": 0.0, "countOk": 0}
+            res["foil"] = {"ran": False, "applied": False, "predictedFinish": "uncertain", "confidence": 0.0}
+            res["marks"] = {
+                "checked": False,
+                "firstEdition": False,
+                "editionStampScore": 0.0,
+                "editionStampRegion": None,
+                "ecardReading": None,
+                "ecardReverseScore": 0.0,
+                "ecardBottom": 0.0,
+                "ecardLeft": 0.0,
+            }
+            res["relatedSiblings"] = []
+            res["cardVerdict"] = pre_verdict
+            return res
         cands = res.get("candidates") or []
         if nr_enabled and use_ocr and not force_phash_only and len(cands) >= 2:
             c0 = cands[0]
@@ -1799,6 +1959,7 @@ class CardRecognizer:
                         fit_map = nr_res.get("fit") or {}
                         nr_meta["ran"] = True
                         nr_meta["freeRead"] = free_read
+                        nr_meta["reusedCompactStrips"] = int(nr_res.get("reusedCompactStrips") or 0)
                         votes = int(free_read.get("votes", 0)) if isinstance(free_read, dict) else 0
 
                         # Free-read shortlist rescue + crnnFree boost (guarded by votesGate & freeVisualGap)
@@ -1848,11 +2009,37 @@ class CardRecognizer:
                             for si, c in enumerate(nr_targets):
                                 if c["id"] not in fit_map:
                                     continue
+                                try:
+                                    ll_chk = float(fit_map[c["id"]])
+                                except (TypeError, ValueError):
+                                    continue
+                                if not math.isfinite(ll_chk):
+                                    continue
                                 if nr_fit_same_species and (not top_base or base_pokemon_name(c.get("name", "")) != top_base):
                                     continue
                                 if si > 0 and (top_vis - float(c["signals"].get("visual", 0.0))) > nr_fit_vis_gap:
                                     continue
                                 fit_slots.append((si, c))
+                            if nr_fit_vis_gap_reprint > nr_fit_vis_gap and top_base and votes >= max(5, nr_votes_gate):
+                                wider_slots: list[tuple[int, dict[str, Any]]] = []
+                                for si, c in enumerate(nr_targets):
+                                    if c["id"] not in fit_map:
+                                        continue
+                                    try:
+                                        ll_chk = float(fit_map[c["id"]])
+                                    except (TypeError, ValueError):
+                                        continue
+                                    if not math.isfinite(ll_chk):
+                                        continue
+                                    if base_pokemon_name(c.get("name", "")) != top_base:
+                                        continue
+                                    if si > 0 and (top_vis - float(c["signals"].get("visual", 0.0))) > nr_fit_vis_gap_reprint:
+                                        continue
+                                    wider_slots.append((si, c))
+                                if len(wider_slots) >= 2 and wider_slots[0][0] == 0 and len(wider_slots) > len(fit_slots):
+                                    wider_vals = sorted((float(fit_map[c["id"]]) for _, c in wider_slots), reverse=True)
+                                    if wider_vals[0] >= nr_numfit_gate and (wider_vals[0] - wider_vals[1]) >= 2.0:
+                                        fit_slots = wider_slots
                             if len(fit_slots) >= 2 and fit_slots[0][0] == 0:
                                 fit_vals = sorted((float(fit_map[c["id"]]) for _, c in fit_slots), reverse=True)
                                 best_ll = fit_vals[0]
@@ -2231,7 +2418,7 @@ class CardRecognizer:
                 )
                 has_normal_only = any(
                     ((int(c.get("finishMask", 0)) & FINISH_NORMAL) != 0)
-                    and ((int(c.get("finishMask", 0)) & (FINISH_HOLOFOIL | FINISH_FULL_ART_OR_ULTRA)) == 0)
+                    and ((int(c.get("finishMask", 0)) & (FINISH_HOLOFOIL | FINISH_REVERSE_HOLOFOIL | FINISH_FULL_ART_OR_ULTRA)) == 0)
                     for _, c in foil_slots
                 )
                 has_holo_only = any(
@@ -2375,6 +2562,11 @@ class CardRecognizer:
             top_k=k,
             rank_ctx=rank_ctx,
             include_pocket=not exclude_pocket,
+        )
+        res["cardVerdict"] = classify_card_verdict(
+            res,
+            use_dinov2=(not force_phash_only),
+            is_card_back=False,
         )
         return res
 

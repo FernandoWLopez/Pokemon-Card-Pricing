@@ -683,7 +683,7 @@ export function analyzeTcgplayerOutliers(tcgData) {
 
   return {
     effectiveTcgUsd,
-    buyoutWarning: marketOutlier || listingSpikeWarning || highAskOutlier,
+    buyoutWarning: marketOutlier || listingSpikeWarning,
     marketOutlier,
     listingSpikeWarning,
     highAskOutlier,
@@ -1815,4 +1815,220 @@ export function formatPriceSourceStrip(
   }
 
   return parts.join(' · ');
+}
+
+const RECOMMENDED_PLATFORM_KEYS = [
+  'tcgplayerMarket',
+  'tcgplayerLow',
+  'tcgplayerMid',
+  'cardmarketTrendUsd',
+  'cardmarketAvg30Usd',
+];
+
+/**
+ * Recommends a single best USD price, concise basis label, rationale, and range
+ * for the selected finish, condition, settings, and quantity.
+ */
+export function recommendBestPrice(
+  pricingBundle,
+  finish,
+  condition = 'NM',
+  settings = DEFAULT_SETTINGS,
+  qty = 1
+) {
+  const emptyResult = {
+    hasPrice: false,
+    bestUnitUsd: null,
+    bestTotalUsd: null,
+    basisLabel: 'No Data',
+    rationale: 'No live price — check links below',
+    rangeText: '—',
+    lowUsd: null,
+    midUsd: null,
+    euUsd: null,
+    euEur: null,
+    guarded: false,
+    buyoutWarning: false,
+    spreadWarning: false,
+  };
+
+  if (!pricingBundle || !pricingBundle.byFinish) {
+    return emptyResult;
+  }
+
+  const { key: resolvedFinish, fm } = resolveStripFinishRecord(pricingBundle, finish);
+  if (!fm) {
+    return emptyResult;
+  }
+
+  const rawCondMult =
+    settings?.conditionMultipliers?.[condition] ??
+    DEFAULT_SETTINGS.conditionMultipliers?.[condition] ??
+    1.0;
+  const condMult =
+    Number.isFinite(Number(rawCondMult)) && Number(rawCondMult) >= 0
+      ? Number(rawCondMult)
+      : 1.0;
+  const safeQty = Math.max(1, Math.trunc(Number(qty) || 1));
+  const fx = sanitizeFxRate(pricingBundle.eurToUsd);
+
+  const rawJustTcg = fm.justTcgByCondition?.[condition];
+  const justTcgExact =
+    Number.isFinite(rawJustTcg) && rawJustTcg > 0 ? rawJustTcg : null;
+
+  const supplemented = pricingBundle.fallbackMeta?.supplementedFinishes || [];
+  const tcgIsFallback =
+    pricingBundle.sources?.tcgplayer === 'tcgcsv-fallback' ||
+    (resolvedFinish && supplemented.includes(resolvedFinish));
+
+  const tcgMkt = toPosNum(fm.tcgplayerMarket);
+  const tcgLow = toPosNum(fm.tcgplayerLow);
+  const tcgMid = toPosNum(fm.tcgplayerMid);
+  const cmTrendEur = toPosNum(fm.cardmarketTrendEur);
+  const cmAvg30Eur = toPosNum(fm.cardmarketAvg30Eur);
+  const cmTrendUsd = toPosNum(fm.cardmarketTrendUsd);
+  const cmAvg30Usd = toPosNum(fm.cardmarketAvg30Usd);
+  const cmEur = cmTrendEur ?? cmAvg30Eur;
+  const cmUsd =
+    cmTrendUsd ??
+    (cmTrendEur != null ? round2(cmTrendEur * fx) : null) ??
+    cmAvg30Usd ??
+    (cmAvg30Eur != null ? round2(cmAvg30Eur * fx) : null);
+
+  const active = settings?.activePlatforms || DEFAULT_SETTINGS.activePlatforms;
+  const basisMode = settings?.basisMode || 'blendedAvg';
+  const activeVals = [];
+  const usedActiveKeys = [];
+  for (let i = 0; i < RECOMMENDED_PLATFORM_KEYS.length; i++) {
+    const k = RECOMMENDED_PLATFORM_KEYS[i];
+    if (!active[k]) continue;
+    let v = toPosNum(fm[k]);
+    if (v == null) {
+      if (k === 'cardmarketTrendUsd' && cmTrendEur != null) {
+        v = round2(cmTrendEur * fx);
+      } else if (k === 'cardmarketAvg30Usd' && cmAvg30Eur != null) {
+        v = round2(cmAvg30Eur * fx);
+      }
+    }
+    if (v != null) {
+      activeVals.push(v);
+      usedActiveKeys.push(k);
+    }
+  }
+
+  let basisRaw = null;
+  if (activeVals.length > 0) {
+    if (activeVals.length === 1) {
+      basisRaw = activeVals[0];
+    } else {
+      const sorted = activeVals.slice().sort((a, b) => a - b);
+      const midIdx = sorted.length >> 1;
+      if (basisMode === 'rangeMin') {
+        basisRaw = sorted[0];
+      } else if (basisMode === 'rangeMax') {
+        basisRaw = sorted[sorted.length - 1];
+      } else if (basisMode === 'blendedMedian') {
+        basisRaw =
+          (sorted.length & 1) === 1
+            ? sorted[midIdx]
+            : (sorted[midIdx - 1] + sorted[midIdx]) * 0.5;
+      } else {
+        let sum = 0;
+        for (let i = 0; i < sorted.length; i++) sum += sorted[i];
+        basisRaw = sum / sorted.length;
+      }
+    }
+  } else {
+    basisRaw = toPosNum(fm.effectiveMarketUsd) ?? tcgMkt ?? cmUsd ?? tcgMid ?? tcgLow;
+  }
+
+  const activeCount = usedActiveKeys.length;
+  const activeTcgOnlyOrPrimary =
+    activeCount === 1
+      ? usedActiveKeys[0] === 'tcgplayerMarket'
+      : activeCount === 0 && tcgMkt != null;
+
+  let bestUnitUsd = null;
+  let basisLabel = 'No Data';
+  let rationale = 'No live price — check links below';
+  let guarded = false;
+
+  if (justTcgExact != null) {
+    bestUnitUsd = round2(justTcgExact);
+    basisLabel = 'JustTCG Exact';
+    rationale = `JustTCG ${condition} condition price`;
+    guarded = false;
+  } else if (fm.marketOutlier && toPosNum(fm.effectiveMarketUsd) != null) {
+    bestUnitUsd = round2(toPosNum(fm.effectiveMarketUsd) * condMult);
+    basisLabel = 'Guarded Mid';
+    rationale = 'Buyout spike filtered — using Mid';
+    guarded = true;
+  } else if (basisRaw != null) {
+    bestUnitUsd = round2(basisRaw * condMult);
+    guarded = false;
+    if (fm.listingSpikeWarning) {
+      basisLabel = tcgIsFallback ? 'Snapshot Market' : 'TCGplayer Market';
+      rationale = 'Thin supply — listings above Market';
+    } else if (tcgMkt != null && activeTcgOnlyOrPrimary) {
+      basisLabel = tcgIsFallback ? 'TCGplayer Snapshot' : 'TCGplayer Market';
+      rationale = tcgIsFallback ? 'Latest TCGplayer snapshot' : 'TCGplayer Market baseline';
+    } else if (
+      cmUsd != null &&
+      (!tcgMkt ||
+        (activeCount === 1 &&
+          (usedActiveKeys[0] === 'cardmarketTrendUsd' ||
+            usedActiveKeys[0] === 'cardmarketAvg30Usd')))
+    ) {
+      basisLabel =
+        usedActiveKeys[0] === 'cardmarketAvg30Usd' && cmTrendUsd == null && cmTrendEur == null
+          ? 'Cardmarket 30d Avg'
+          : 'Cardmarket Trend';
+      rationale =
+        basisLabel === 'Cardmarket 30d Avg'
+          ? 'Cardmarket EU 30d Avg (EUR→USD)'
+          : 'Cardmarket EU Trend (EUR→USD)';
+    } else if (activeCount > 1) {
+      basisLabel = 'Blended Basis';
+      rationale = 'Selected sources blend';
+    } else {
+      basisLabel =
+        tcgLow != null && settings?.activePlatforms?.tcgplayerLow
+          ? 'TCGplayer Low'
+          : tcgMid != null && settings?.activePlatforms?.tcgplayerMid
+            ? 'TCGplayer Mid'
+            : 'TCGplayer';
+      rationale = `${basisLabel} baseline`;
+    }
+  }
+
+  const bestTotalUsd = bestUnitUsd != null ? round2(bestUnitUsd * safeQty) : null;
+  const lowUsd = tcgLow != null ? round2(tcgLow * condMult * safeQty) : null;
+  const midUsd = tcgMid != null ? round2(tcgMid * condMult * safeQty) : null;
+  const euUsd = cmUsd != null ? round2(cmUsd * condMult * safeQty) : null;
+  const euEur = cmEur != null ? round2(cmEur * condMult * safeQty) : null;
+
+  let rangeText = '—';
+  if (lowUsd != null && midUsd != null && midUsd >= lowUsd) {
+    rangeText = `$${lowUsd.toFixed(2)} – $${midUsd.toFixed(2)}`;
+  } else if (lowUsd != null) {
+    rangeText = `From $${lowUsd.toFixed(2)}`;
+  } else if (euUsd != null) {
+    rangeText = `EU Ref $${euUsd.toFixed(2)}`;
+  }
+
+  return {
+    hasPrice: bestUnitUsd != null,
+    bestUnitUsd,
+    bestTotalUsd,
+    basisLabel,
+    rationale,
+    rangeText,
+    lowUsd,
+    midUsd,
+    euUsd,
+    euEur,
+    guarded,
+    buyoutWarning: Boolean(fm.buyoutWarning),
+    spreadWarning: Boolean(fm.spreadWarning),
+  };
 }

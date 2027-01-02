@@ -32,7 +32,9 @@ const PROMO_PREFIX_FIXES = [
 const PROMO_CODE_RE = /\b(SWSH|HGSS|SVP|BW|XY|SM|DP|MEP)\s*(?:-|EN|EM|CN)?\s*([0-9OoIl|SBZgq]{1,4})\b/i;
 const GALLERY_FRAC_RE = /\b(TG|GG|RC|SV|SH|SL|H)\s*([0-9OoIl|SB]{1,3})\s*[/\\|']\s*(?:TG|GG|RC|SV|SH|SL|H)?\s*([0-9OoIl|SB]{1,3})\b/i;
 const STD_FRAC_RE = /(?:^|[^A-Za-z0-9])([0-9OoIl|SB]{1,3})\s*[/\\|']\s*([0-9OoIl|SB]{2,3})(?![A-Za-z0-9])/g;
-const GALLERY_SOLO_RE = /\b(TG|GG|RC|SV)\s*([0-9OoIl|SB]{1,3})\b/i;
+const GALLERY_SOLO_RE = /\b(?!SVI\b)(TG|GG|RC|SV)\s*([0-9OoIl|SB]{1,3})\b/i;
+const MODERN_CODE_AFTER_RE = /\b(\d{1,3})\s*[^A-Za-z0-9]{0,5}\s*(?:[a-z]\s+)?(SVI|PAL|OBF|MEW|PAR|PAF|TEF|TWM|SFA|SCR|SSP|PRE|JTG|DRI|BLK|WHT|MEG|PFL|ASC)(?:\s*EN)?\b/i;
+const MODERN_CODE_BEFORE_RE = /\b(SVI|PAL|OBF|MEW|PAR|PAF|TEF|TWM|SFA|SCR|SSP|PRE|JTG|DRI|BLK|WHT|MEG|PFL|ASC)(?:\s*EN)?\s*[-#]?\s*(\d{1,3})\b/i;
 
 // Pre-compiled module-scope regexes (zero per-call compilation in hot parsing/scoring loops)
 const NON_ALNUM_RE = /[^a-z0-9]/g;
@@ -59,6 +61,8 @@ const LEADING_ZEROS_RE = /^0+/;
 const NAME_STRIP_BOX = [0.04, 0.02, 0.80, 0.15];
 const SERIAL_FULL_BOX = [0.02, 0.86, 0.98, 0.99];
 const SERIAL_ZONES = [
+  [0.02, 0.93, 0.36, 0.995],
+  [0.64, 0.93, 0.98, 0.995],
   [0.02, 0.90, 0.44, 0.99],
   [0.60, 0.90, 0.98, 0.99],
   [0.02, 0.86, 0.48, 0.99],
@@ -101,6 +105,29 @@ const PROMO_SET_MAP = {
   HGSS: 'hgssp',
   MEP: 'mep',
 };
+
+const MODERN_SET_CODE_MAP = Object.freeze({
+  SVI: 'sv01',
+  PAL: 'sv02',
+  OBF: 'sv03',
+  MEW: 'sv03.5',
+  PAR: 'sv04',
+  PAF: 'sv04.5',
+  TEF: 'sv05',
+  TWM: 'sv06',
+  SFA: 'sv06.5',
+  SCR: 'sv07',
+  SSP: 'sv08',
+  PRE: 'sv08.5',
+  JTG: 'sv09',
+  DRI: 'sv10',
+  BLK: 'sv10.5b',
+  WHT: 'sv10.5w',
+  MEG: 'me01',
+  PFL: 'me02',
+  ASC: 'me02.5',
+  MEP: 'mep',
+});
 
 function fixDigits(str) {
   let out = '';
@@ -312,6 +339,39 @@ export function parseSerialText(rawText) {
         normalizedSerial: norm,
         localPart: norm,
         promoSetHint: null,
+        setTotal: null,
+      };
+    }
+  }
+
+  // 5. Modern SV/ME 3-letter set-code fallback (e.g. "176 | m PREEN" -> 176, PRE -> sv08.5)
+  const mModAfter = cleanedNoDenom.match(MODERN_CODE_AFTER_RE);
+  if (mModAfter) {
+    const numS = mModAfter[1];
+    const code = mModAfter[2].toUpperCase();
+    const numI = parseInt(numS, 10);
+    if (numI >= 1 && numI <= 350 && Object.prototype.hasOwnProperty.call(MODERN_SET_CODE_MAP, code)) {
+      return {
+        rawSerial: mModAfter[0].trim(),
+        normalizedSerial: `${code}${numS}`,
+        localPart: numS,
+        promoSetHint: MODERN_SET_CODE_MAP[code],
+        setTotal: null,
+      };
+    }
+  }
+
+  const mModBefore = cleanedNoDenom.match(MODERN_CODE_BEFORE_RE);
+  if (mModBefore) {
+    const code = mModBefore[1].toUpperCase();
+    const numS = mModBefore[2];
+    const numI = parseInt(numS, 10);
+    if (numI >= 1 && numI <= 350 && Object.prototype.hasOwnProperty.call(MODERN_SET_CODE_MAP, code)) {
+      return {
+        rawSerial: mModBefore[0].trim(),
+        normalizedSerial: `${code}${numS}`,
+        localPart: numS,
+        promoSetHint: MODERN_SET_CODE_MAP[code],
         setTotal: null,
       };
     }

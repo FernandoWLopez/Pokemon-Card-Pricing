@@ -3377,3 +3377,170 @@ def test_v15_visual_fast_path_speedup_and_reprint_accuracy(docs_server: str, bro
     assert not local_404s, f"V15 local 404s: {local_404s}"
     assert not [e for e in console_errors if "favicon" not in e.lower()], f"V15 console errors: {console_errors}"
     ctx.close()
+
+
+def test_v16_not_a_card_best_guess_best_price_and_collectr_ui(docs_server: str, browser, tmp_path: Path):
+    """V16 real-Chromium WASM check: rejects non-cards cleanly (with collapsible closest guess
+    -> best_guess transition), renders unified Collectr Best-Price card on real cards without
+    false high-ask buyout badges, verifies incremental 18+30 CRNN reuse & parity, checks zero
+    clipped mobile Payout Presets, and saves screenshots to tests/screenshots/v16/."""
+    import base64
+
+    v16_dir = SCREENSHOTS / "v16"
+    v16_dir.mkdir(parents=True, exist_ok=True)
+
+    # Create a realistic synthetic non-card image (wooden desk / keyboard grid)
+    desk_im = Image.new("RGB", (490, 684), (35, 38, 42))
+    dr = ImageDraw.Draw(desk_im)
+    for r in range(8):
+        for c in range(6):
+            dr.rounded_rectangle([24 + c * 74, 40 + r * 76, 84 + c * 74, 100 + r * 76], radius=8, fill=(62, 66, 72), outline=(20, 20, 22), width=2)
+    desk_path = tmp_path / "non_card_keyboard.jpg"
+    desk_im.save(desk_path, format="JPEG", quality=90)
+
+    real_path = ROOT / "benchmarks" / "raw_photos" / "rw_edo_01.jpg"
+    if not real_path.is_file():
+        real_path = _make_synthetic_card_photo(tmp_path / "v16_real.jpg")
+
+    for viewport, label, is_mobile in (
+        ({"width": 390, "height": 844}, "mobile", True),
+        ({"width": 1440, "height": 900}, "desktop", False),
+    ):
+        ctx = browser.new_context(viewport=viewport, is_mobile=is_mobile, has_touch=is_mobile)
+        page = ctx.new_page()
+        console_errors, page_errors, local_404s = _attach_error_collectors(page, docs_server)
+        page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_function(
+            "() => /dinov3.*ready \\(wasm\\)|ready \\(wasm\\)/i.test(document.querySelector('[data-engine-sub]')?.textContent || '')",
+            timeout=60000,
+        )
+
+        # 1. Non-card upload -> renders Not a Pokémon Card (no fake hero price, Retake Scan visible)
+        page.locator("#batchFileInput").set_input_files(str(desk_path))
+        page.wait_for_selector('#scanQueueList [data-card-kind="not_card"]', timeout=45000)
+        page.wait_for_timeout(300)
+        assert page.locator('#scanQueueList [data-q="hero-price"]').count() == 0, "Non-card must NOT show a fake hero price"
+        assert page.locator('#scanQueueList [data-qaction="retake-scan"]').first.is_visible()
+        assert "Not a Pokémon Card" in page.locator('#scanQueueList [data-card-kind="not_card"]').first.inner_text()
+        assert page.locator("#liveScanHud.is-not-card").count() == 1
+        _assert_no_horizontal_overflow(page, f"v16-not-card-{label}")
+        page.locator('#scanQueueList [data-card-kind="not_card"]').first.scroll_into_view_if_needed()
+        page.wait_for_timeout(150)
+        page.screenshot(path=str(v16_dir / f"{label}_01_not_card.png"), full_page=False)
+
+        # Expand closest visual guess drawer -> Inspect Guess -> transitions cleanly to best_guess matched card
+        page.locator("#scanQueueList .not-card-guess-drawer > summary").first.click()
+        page.wait_for_selector('#scanQueueList [data-qaction="use-not-card-guess"]', timeout=5000)
+        page.locator('#scanQueueList [data-qaction="use-not-card-guess"]').first.click()
+        page.wait_for_selector('#scanQueueList [data-card-kind="matched"].is-best-guess', timeout=10000)
+        page.wait_for_timeout(250)
+        assert page.locator("#scanQueueList [data-best-guess-banner]").count() >= 1
+        assert page.locator("#liveScanHud.is-best-guess").count() == 1
+        page.screenshot(path=str(v16_dir / f"{label}_02_best_guess.png"), full_page=False)
+
+        # Clear queue and scan real card -> confident verdict + unified Collectr Best-Price card
+        clear_btn = page.locator("#clearQueueBtn")
+        if clear_btn.is_visible():
+            clear_btn.click()
+            page.wait_for_timeout(150)
+        page.locator("#batchFileInput").set_input_files(str(real_path))
+        page.wait_for_selector('#scanQueueList [data-q="hero-price"]', timeout=45000)
+        page.wait_for_timeout(1400)
+        card_snap = page.evaluate(
+            """() => ({
+              eyebrow: document.querySelector('[data-q="hero-eyebrow"]')?.textContent?.trim() || '',
+              heroPrice: document.querySelector('[data-q="hero-price"]')?.textContent?.trim() || '',
+              bestRange: document.querySelector('[data-q="best-range"]')?.textContent?.trim() || '',
+              cash: document.querySelector('[data-wf="cash"]')?.textContent?.trim() || '',
+              credit: document.querySelector('[data-wf="credit"]')?.textContent?.trim() || '',
+              market: document.querySelector('[data-wf="market"]')?.textContent?.trim() || '',
+              cond: document.querySelector('[data-wf="cond"]')?.textContent?.trim() || '',
+              hasBestGuess: Boolean(document.querySelector('[data-best-guess-banner]')),
+              badgesText: document.querySelector('[data-qslot="badges"]')?.textContent?.trim() || '',
+            })"""
+        )
+        assert "BEST" in card_snap["eyebrow"] and "PRICE" in card_snap["eyebrow"], f"Missing Best Price eyebrow: {card_snap}"
+        assert card_snap["hasBestGuess"] is False, f"Real card should be confident: {card_snap}"
+        assert card_snap["bestRange"] != "" and card_snap["cash"] != "" and card_snap["credit"] != ""
+        _assert_no_horizontal_overflow(page, f"v16-review-{label}")
+        page.locator('#scanQueueList .review-card').first.scroll_into_view_if_needed()
+        page.wait_for_timeout(150)
+        page.screenshot(path=str(v16_dir / f"{label}_03_confident_review.png"), full_page=False)
+
+        # Add to Portfolio and verify zero clipped Payout Presets at 390px + crisp Binder Grid
+        page.locator('#scanQueueList [data-qaction="add-to-portfolio"]').first.click()
+        page.wait_for_selector("#toastContainer .toast", timeout=10000)
+        assert _click_tab(page, "portfolio")
+        page.wait_for_selector("#portfolioList .portfolio-item-card", timeout=10000)
+        page.wait_for_timeout(200)
+        preset_bounds = page.evaluate(
+            """() => {
+              const vw = window.innerWidth;
+              return Array.from(document.querySelectorAll('#portfolioPresetPills button')).map(b => {
+                const r = b.getBoundingClientRect();
+                return { text: b.textContent.trim(), left: r.left, right: r.right, clipped: r.right > vw + 1 || r.left < -1 };
+              });
+            }"""
+        )
+        assert len(preset_bounds) == 4 and all(not p["clipped"] for p in preset_bounds), (
+            f"Clipped Payout Preset pill(s) on {label}: {preset_bounds}"
+        )
+        _assert_no_horizontal_overflow(page, f"v16-portfolio-{label}")
+        page.screenshot(path=str(v16_dir / f"{label}_04_portfolio.png"), full_page=False)
+
+        page.locator('#portfolioViewToggle [data-view-mode="grid"]').click()
+        page.wait_for_timeout(150)
+        _assert_no_horizontal_overflow(page, f"v16-binder-{label}")
+        page.screenshot(path=str(v16_dir / f"{label}_05_binder.png"), full_page=False)
+
+        running_anims = page.evaluate(
+            "() => document.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length"
+        )
+        assert running_anims == 0, f"Expected 0 idle animations ({label}), got {running_anims}"
+        assert not page_errors, f"V16 page errors ({label}): {page_errors}"
+        assert not local_404s, f"V16 local 404s ({label}): {local_404s}"
+        assert not [e for e in console_errors if "favicon" not in e.lower()], f"V16 console errors ({label}): {console_errors}"
+        ctx.close()
+
+    # Incremental 18+30 CRNN reuse & parity check on rw_edo_01.jpg
+    if real_path.name == "rw_edo_01.jpg":
+        b64_real = base64.b64encode(real_path.read_bytes()).decode("ascii")
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        page = ctx.new_page()
+        page.goto(docs_server + "/", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_function(
+            "() => /dinov3.*ready \\(wasm\\)|ready \\(wasm\\)/i.test(document.querySelector('[data-engine-sub]')?.textContent || '')",
+            timeout=60000,
+        )
+        nr_parity = page.evaluate(
+            """async ({ b64 }) => {
+              const se = await import('./js/scanner-engine.js?v=16');
+              const nr = await import('./js/number-reader.js?v=16');
+              await se.initScanner();
+              await nr.initNumberReader();
+              const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+              const bm = await createImageBitmap(new Blob([bin], { type: 'image/jpeg' }), { imageOrientation: 'from-image' });
+              const c = document.createElement('canvas');
+              c.width = bm.width; c.height = bm.height;
+              c.getContext('2d', { willReadFrequently: true }).drawImage(bm, 0, 0);
+              const crops = await se.detectCardsInImage(c, { maxCards: 1, assumeSingleCard: true });
+              const crop = crops[0].cropCanvas;
+              const cands = [
+                { id: 'ex1-95', localId: '95', setOfficial: 109, setId: 'ex1' },
+                { id: 'ex12-81', localId: '81', setOfficial: 92, setId: 'ex12' },
+              ];
+              const full = await nr.readCardNumberAndFit(crop, cands, { grid: 'balanced' });
+              const st1 = await nr.readCardNumberAndFit(crop, cands, { grid: 'compact' });
+              const st2 = await nr.readCardNumberAndFit(crop, cands, { grid: 'balanced' });
+              return { full, st1: { numStrips: st1.numStrips, elapsedMs: st1.elapsedMs }, st2 };
+            }""",
+            {"b64": b64_real},
+        )
+        ctx.close()
+        print("V16_NR_PARITY:", nr_parity)
+        assert nr_parity["st1"]["numStrips"] == 18
+        assert nr_parity["st2"]["reusedCompactStrips"] == 18
+        assert nr_parity["st2"]["numStrips"] == 48
+        assert nr_parity["st2"]["freeRead"] == nr_parity["full"]["freeRead"]
+        for k, v in nr_parity["full"]["fit"].items():
+            assert abs(float(nr_parity["st2"]["fit"][k]) - float(v)) < 1e-3, f"Incremental CRNN fit mismatch for {k}: {nr_parity}"

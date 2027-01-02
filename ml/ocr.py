@@ -96,7 +96,40 @@ STD_FRAC_RE = re.compile(
 
 # Standalone gallery code without slash (e.g. TG05, GG45, RC21)
 GALLERY_SOLO_RE = re.compile(
-    r"\b(TG|GG|RC|SV)\s*([0-9OoIl|SB]{1,3})\b",
+    r"\b(?!SVI\b)(TG|GG|RC|SV)\s*([0-9OoIl|SB]{1,3})\b",
+    re.IGNORECASE,
+)
+
+MODERN_SET_CODE_MAP: dict[str, str] = {
+    "SVI": "sv01",
+    "PAL": "sv02",
+    "OBF": "sv03",
+    "MEW": "sv03.5",
+    "PAR": "sv04",
+    "PAF": "sv04.5",
+    "TEF": "sv05",
+    "TWM": "sv06",
+    "SFA": "sv06.5",
+    "SCR": "sv07",
+    "SSP": "sv08",
+    "PRE": "sv08.5",
+    "JTG": "sv09",
+    "DRI": "sv10",
+    "BLK": "sv10.5b",
+    "WHT": "sv10.5w",
+    "MEG": "me01",
+    "PFL": "me02",
+    "ASC": "me02.5",
+    "MEP": "mep",
+}
+
+# Modern SV/ME 3-letter set-code fallback (e.g. "176 | m PREEN" -> 176, PRE -> sv08.5)
+MODERN_CODE_AFTER_RE = re.compile(
+    r"\b(\d{1,3})\s*[^A-Za-z0-9]{0,5}\s*(?:[a-z]\s+)?(SVI|PAL|OBF|MEW|PAR|PAF|TEF|TWM|SFA|SCR|SSP|PRE|JTG|DRI|BLK|WHT|MEG|PFL|ASC)(?:\s*EN)?\b",
+    re.IGNORECASE,
+)
+MODERN_CODE_BEFORE_RE = re.compile(
+    r"\b(SVI|PAL|OBF|MEW|PAR|PAF|TEF|TWM|SFA|SCR|SSP|PRE|JTG|DRI|BLK|WHT|MEG|PFL|ASC)(?:\s*EN)?\s*[-#]?\s*(\d{1,3})\b",
     re.IGNORECASE,
 )
 
@@ -267,6 +300,35 @@ def parse_serial_text(raw_text: str) -> dict[str, Any]:
                 "normalizedSerial": norm,
                 "localPart": norm,
                 "promoSetHint": None,
+                "setTotal": None,
+            }
+
+    # 5. Modern SV/ME 3-letter set-code fallback (e.g. "176 | m PREEN" -> 176, PRE -> sv08.5)
+    m_mod_after = MODERN_CODE_AFTER_RE.search(cleaned_no_denom)
+    if m_mod_after:
+        num_s = m_mod_after.group(1)
+        code = m_mod_after.group(2).upper()
+        num_i = int(num_s)
+        if 1 <= num_i <= 350 and code in MODERN_SET_CODE_MAP:
+            return {
+                "rawSerial": m_mod_after.group(0).strip(),
+                "normalizedSerial": f"{code}{num_s}",
+                "localPart": num_s,
+                "promoSetHint": MODERN_SET_CODE_MAP[code],
+                "setTotal": None,
+            }
+
+    m_mod_before = MODERN_CODE_BEFORE_RE.search(cleaned_no_denom)
+    if m_mod_before:
+        code = m_mod_before.group(1).upper()
+        num_s = m_mod_before.group(2)
+        num_i = int(num_s)
+        if 1 <= num_i <= 350 and code in MODERN_SET_CODE_MAP:
+            return {
+                "rawSerial": m_mod_before.group(0).strip(),
+                "normalizedSerial": f"{code}{num_s}",
+                "localPart": num_s,
+                "promoSetHint": MODERN_SET_CODE_MAP[code],
                 "setTotal": None,
             }
 
@@ -573,11 +635,13 @@ async def _run_card_ocr_async(crop_pil: Image.Image, is_blurry: bool = False) ->
     # 2. Serial strips: tight bottom-left & bottom-right corners first (avoids flavor text noise),
     # then wider bottom corners & full bottom strip
     serial_zones = [
-        (0.02, 0.90, 0.44, 0.99),  # tight bottom-left (SV/SWSH/SM promos & numbers)
-        (0.60, 0.90, 0.98, 0.99),  # tight bottom-right (WOTC/BW/XY/DP numbers)
-        (0.02, 0.86, 0.48, 0.99),  # wider bottom-left
-        (0.52, 0.86, 0.98, 0.99),  # wider bottom-right
-        (0.02, 0.86, 0.98, 0.99),  # full bottom strip
+        (0.02, 0.93, 0.36, 0.995),  # ultra-tight bottom-left footer (SV/ME/SWSH set-code & number)
+        (0.64, 0.93, 0.98, 0.995),  # ultra-tight bottom-right footer (WOTC/BW/XY/DP numbers)
+        (0.02, 0.90, 0.44, 0.99),   # tight bottom-left (SV/SWSH/SM promos & numbers)
+        (0.60, 0.90, 0.98, 0.99),   # tight bottom-right (WOTC/BW/XY/DP numbers)
+        (0.02, 0.86, 0.48, 0.99),   # wider bottom-left
+        (0.52, 0.86, 0.98, 0.99),   # wider bottom-right
+        (0.02, 0.86, 0.98, 0.99),   # full bottom strip
     ]
 
     best_parsed = parse_serial_text("")

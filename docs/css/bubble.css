@@ -1063,11 +1063,32 @@ select.is-single-finish {
 .review-hero-price {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
   padding: 12px 14px;
   border-radius: 12px;
   background: linear-gradient(180deg, rgba(16, 185, 129, 0.13) 0%, #0f141e 100%);
   border: 1px solid rgba(16, 185, 129, 0.34);
+}
+.review-card.is-best-guess .review-hero-price {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.11) 0%, #0f141e 100%);
+  border-color: rgba(245, 158, 11, 0.34);
+}
+.hero-price-eyebrow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.hero-price-eyebrow {
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6ee7b7;
+}
+.review-card.is-best-guess .hero-price-eyebrow {
+  color: #fcd34d;
 }
 .hero-price-main {
   display: flex;
@@ -1084,18 +1105,62 @@ select.is-single-finish {
   color: #34d399;
   font-variant-numeric: tabular-nums;
 }
+.review-card.is-best-guess .hero-price-val {
+  color: #fcd34d;
+}
 .hero-price-caption {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 600;
   color: #cbd5e1;
+  line-height: 1.3;
+}
+.hero-price-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 5px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.hero-price-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(11, 14, 20, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.hero-price-cell span {
+  font-size: 0.64rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hero-price-cell strong {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hero-price-cell strong.emerald {
+  color: #34d399;
 }
 .review-confirm-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-radius: 11px;
   background: #0f141e;
   border: 1px solid var(--line-strong);
@@ -1105,18 +1170,179 @@ select.is-single-finish {
   border-color: rgba(16, 185, 129, 0.42);
 }
 .confirm-prompt {
-  font-size: 0.86rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--ink);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .confirm-verified {
-  font-size: 0.86rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: #6ee7b7;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .confirm-actions {
   display: inline-flex;
+  flex-shrink: 0;
+  gap: 5px;
+}
+.confirm-actions .btn {
+  min-height: 32px;
+  padding: 0 9px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+.review-card.is-not-card {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, var(--surface) 100%);
+  border-color: rgba(245, 158, 11, 0.36);
+}
+.not-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.not-card-thumb {
+  width: 64px;
+  height: 89px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #070a10;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+.not-card-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.not-card-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
+}
+.not-card-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #fde68a;
+  letter-spacing: -0.02em;
+}
+.not-card-reason {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.38;
+  color: var(--ink-soft);
+}
+.not-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+.not-card-guess-drawer {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0f141e;
+  overflow: hidden;
+}
+.not-card-guess-drawer > summary {
+  padding: 9px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.not-card-guess-drawer > summary::-webkit-details-marker {
+  display: none;
+}
+.not-card-guess-drawer > summary::after {
+  content: '▸';
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  transition: transform 0.14s ease;
+}
+.not-card-guess-drawer[open] > summary::after {
+  transform: rotate(90deg);
+}
+.not-card-guess-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.not-card-guess-thumb {
+  width: 40px;
+  height: 56px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: #070a10;
+  flex-shrink: 0;
+}
+.not-card-guess-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.not-card-guess-meta strong {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.not-card-guess-meta span {
+  font-size: 0.73rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.best-guess-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  color: #fde68a;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.best-guess-banner-text {
+  min-width: 0;
+  line-height: 1.3;
+}
+.best-guess-banner .btn {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 0.74rem;
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fde68a;
+}
+.best-guess-banner .btn:hover {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fef3c7;
 }
 .review-add-cta {
   width: 100%;
@@ -1226,6 +1452,7 @@ select.is-single-finish {
   white-space: nowrap;
 }
 .price-waterfall.is-quiet-payouts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 8px 10px;
 }
 .price-waterfall.is-quiet-payouts .wf-val {
@@ -1570,7 +1797,64 @@ select.is-single-finish {
 
 /* Small-phone polish (< 640px) */
 @media (max-width: 639px) {
-  #portfolioPresetPills,
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .kpi-card {
+    padding: 11px 12px;
+    min-width: 0;
+  }
+  .kpi-card.kpi-primary {
+    grid-column: 1 / -1;
+    padding: 14px 16px;
+  }
+  .kpi-card.kpi-primary .kpi-value {
+    font-size: 1.75rem;
+  }
+  .kpi-card:last-child {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  .portfolio-toolbar {
+    padding: 10px;
+    gap: 8px;
+  }
+  .portfolio-list.is-grid-view .portfolio-item-card {
+    padding: 8px;
+    gap: 6px;
+  }
+  .hero-price-val {
+    font-size: 1.75rem;
+  }
+  .hero-price-cell {
+    padding: 5px 6px;
+  }
+  .hero-price-cell strong {
+    font-size: 0.72rem;
+  }
+  #portfolioPresetPills {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    overflow: visible;
+    padding-right: 0;
+    padding-bottom: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  #portfolioPresetPills > * {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   #portfolioPlatformPills {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -1583,11 +1867,9 @@ select.is-single-finish {
     -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
     mask-image: linear-gradient(to right, #000 88%, transparent 100%);
   }
-  #portfolioPresetPills::-webkit-scrollbar,
   #portfolioPlatformPills::-webkit-scrollbar {
     display: none;
   }
-  #portfolioPresetPills > *,
   #portfolioPlatformPills > * {
     flex: 0 0 auto;
     white-space: nowrap;
@@ -1753,6 +2035,39 @@ select.is-single-finish {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+
+.live-scan-hud.is-not-card {
+  border-color: rgba(248, 113, 113, 0.46);
+  background: linear-gradient(90deg, rgba(248, 113, 113, 0.1) 0%, var(--surface) 100%);
+}
+.live-scan-hud.is-not-card .live-hud-thumb {
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}
+.live-scan-hud.is-best-guess {
+  border-color: rgba(245, 158, 11, 0.44);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.09) 0%, var(--surface) 100%);
+}
+.live-hud-pill {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.live-hud-pill.is-amber {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.live-hud-info strong.is-warn {
+  color: #fca5a5;
+}
+.live-hud-price.is-amber {
+  color: #fcd34d;
 }
 
 .live-hud-actions .btn {
