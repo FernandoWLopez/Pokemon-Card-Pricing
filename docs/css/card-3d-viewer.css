@@ -392,3 +392,19 @@
     width: min(290px, 78vw, 46vh);
   }
 }
+
+/* ── V17 gallery polish: softer light, bevelled card edge, larger controls ── */
+.c3d-backdrop { background: rgba(5, 7, 11, 0.88); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.c3d-shell { border-color: rgba(255, 255, 255, 0.09); border-radius: 24px; background: #0b0e14; }
+.c3d-topbar, .c3d-controls { border-color: rgba(255, 255, 255, 0.06); background: #0f141e; }
+.c3d-close-btn { width: 42px; height: 42px; min-width: 42px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.08); font-weight: 500; }
+.c3d-stage { background: radial-gradient(46% 34% at 50% 44%, rgba(120, 160, 255, 0.2), transparent 74%), radial-gradient(38% 7% at 50% 86%, rgba(0, 0, 0, 0.75), transparent 76%), linear-gradient(#090c13, #0d121c 72%, #090c13); }
+.c3d-face { box-shadow: 0 30px 60px rgba(0, 0, 0, 0.6), 0 8px 18px rgba(0, 0, 0, 0.42); }
+.c3d-front::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.5), inset 1.5px 0 1px rgba(255, 255, 255, 0.18), inset 0 -2px 2px rgba(0, 0, 0, 0.45), inset -1.5px 0 1px rgba(0, 0, 0, 0.3); }
+.c3d-hint { border-color: transparent; background: rgba(15, 20, 30, 0.72); }
+.c3d-meta-pill { padding: 0 2px; border: 0; background: none; }
+.c3d-meta-price { font-size: 1.1rem; font-weight: 700; }
+.c3d-ctrl-btn { min-height: 44px; border-color: rgba(255, 255, 255, 0.08); border-radius: 12px; }
+.c3d-ctrl-btn:active { background: #232c3e; }
+.c3d-ctrl-btn.is-active { background: rgba(77, 180, 255, 0.16); border-color: rgba(77, 180, 255, 0.5); color: #a9dcff; }
+@media (max-width: 639px) { .c3d-shell { border-radius: 0; } }

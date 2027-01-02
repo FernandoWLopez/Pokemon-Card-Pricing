@@ -319,7 +319,7 @@ Both Python (`ml/recognizer.py`) and browser (`docs/js/quad-detector.js` & `docs
 Python and JS both mirror the same weights & thresholds stored in `ml/fusion_config.json`.
 
 ### Prism brand (Opus lane)
-- `docs/assets/wordmark.svg` (header), `docs/assets/logo.svg` (card back in the Condition Lab and 3D viewer) and `docs/assets/icon.svg` plus PNGs (app icon and missing-picture thumbnail) are built by `tools/build_brand.py`. When one changes, raise its `?v=` in `docs/index.html`, `docs/manifest.json`, `docs/sw.js` and the JS that uses it.
+- `docs/assets/wordmark.svg` (header), `docs/assets/logo.svg` (card back in the Condition Lab and 3D viewer) and `docs/assets/icon.svg` plus PNGs (app icon and missing-picture thumbnail) are built by `tools/build_brand.py` (wordmark and card back) and `tools/build_icon.py` (the crystal creature app icon, original art, plus `icon-maskable-512.png` for Android). When one changes, raise its `?v=` in `docs/index.html`, `docs/manifest.json`, `docs/sw.js` and the JS that uses it.
 - Colours: `--prism-*` in `docs/css/bubble.css` and `--accent` in `docs/css/styles.css`. Blue to violet marks actions, selection and focus. Green (`--emerald`) is kept for prices, success and Near Mint.
 - `#prismStroke` in `docs/index.html` colours the idle scan frame.
 
@@ -354,4 +354,4 @@ V17 ships capture-first workflows, global `USD | CAD` conversion, a Collection s
 - **Persistence:** `loadRipSessions()`, `saveRipSession()`, `deleteRipSession()`, `clearRipSessions()` from `docs/js/storage.js?v=15` and sealed product/P&L math from `docs/js/rip-pnl.js` + `docs/data/sealed-products.json.gz`.
 
 ### V17 Cache & Service Worker
-- `docs/sw.js`: `CACHE_NAME = 'pokevault-static-v27'`, precaches `./js/rip-pnl.js` and `./data/sealed-products.json.gz`, assets bumped `?v=22 → ?v=23` (`pv_sw_heal_v27`). Brand assets remain `wordmark.svg?v=1`, `logo.svg?v=1`, `icon*.png?v=3`, `icon.svg?v=3`.
+- `docs/sw.js`: `CACHE_NAME = 'pokevault-static-v28'`, precaches `./js/rip-pnl.js` and `./data/sealed-products.json.gz`, assets bumped `?v=22 → ?v=23` (`pv_sw_heal_v27`). Brand assets: `wordmark.svg?v=2`, `logo.svg?v=1`, `icon*.png?v=4`, `icon.svg?v=4` (`icon.svg?v=3` stays precached for the missing-picture thumbnail in `app.js`). The Opus polish raised `bubble.css` and `card-3d-viewer.css` to `?v=24`.

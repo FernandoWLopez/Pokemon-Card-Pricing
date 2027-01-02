@@ -603,7 +603,7 @@ def test_v4_fusion_config_modules_sw_and_notice():
 
     # 5. Service worker merges V4/V5/V6/V7 + Claude PR #2-#10 cleanly
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v27';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v28';" in sw_src
     for asset in (
         "./js/number-reader.js",
         "./js/card-marks.js",
@@ -1319,7 +1319,7 @@ def test_v7_dinov3_heavyweight_migration_contracts():
 
     # 3. docs/sw.js pokevault-static-v19, dinov3-loader.js + foil-detector.js, pokevault-models-v1 preserved
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert "const CACHE_NAME = 'pokevault-static-v27';" in sw_src
+    assert "const CACHE_NAME = 'pokevault-static-v28';" in sw_src
     assert "'./js/dinov3-loader.js'" in sw_src
     assert "'./js/foil-detector.js'" in sw_src
     assert re.search(r"'\./css/intro\.css(?:\?v=\d+)?'", sw_src)
@@ -1683,15 +1683,15 @@ def test_v10_variant_pricing_capture_and_logo_contracts():
         assert asset_path.is_file() and asset_path.stat().st_size > 0, (
             f"Missing or empty logo asset: {asset_path}"
         )
-        assert f"'./assets/{name}?v=3'" in sw_src, (
-            f"docs/sw.js must precache './assets/{name}?v=3'"
+        assert f"'./assets/{name}?v=4'" in sw_src, (
+            f"docs/sw.js must precache './assets/{name}?v=4'"
         )
     icon_srcs = [icon.get("src") for icon in manifest.get("icons", [])]
     assert icon_srcs == [
-        "assets/icon-192.png?v=3",
-        "assets/icon-512.png?v=3",
-        "assets/icon-512.png?v=3",
-        "assets/icon.svg?v=3",
+        "assets/icon-192.png?v=4",
+        "assets/icon-512.png?v=4",
+        "assets/icon-maskable-512.png?v=4",
+        "assets/icon.svg?v=4",
     ], f"Unexpected manifest icon srcs: {icon_srcs}"
 
     assert not (ROOT / "node_modules").exists()
@@ -1757,8 +1757,8 @@ def test_v12_autocapture_hero_review_and_3d_viewer_contracts():
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
     sw = (DOCS / "sw.js").read_text(encoding="utf-8")
-    assert 'href="css/card-3d-viewer.css?v=23"' in html
-    assert "'./css/card-3d-viewer.css?v=23'" in sw
+    assert 'href="css/card-3d-viewer.css?v=24"' in html
+    assert "'./css/card-3d-viewer.css?v=24'" in sw
     assert "'./js/card-3d-viewer.js'" in sw
     assert 'id="autoCaptureLabel"' in html and 'id="autoCaptureText"' in html
 
@@ -1810,7 +1810,7 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
 
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
     for sym in (
-        "const CACHE_NAME = 'pokevault-static-v27';",
+        "const CACHE_NAME = 'pokevault-static-v28';",
         "const IMG_CACHE_NAME = 'pokevault-img-v1';",
         "MAX_IMG_CACHE_ENTRIES = 240",
         "https://assets.tcgdex.net",
@@ -1839,7 +1839,7 @@ def test_v13_iphone_thermal_cool_efficiency_and_ux_contracts():
 
     html = (DOCS / "index.html").read_text(encoding="utf-8")
     assert 'id="settingsEcoModeCheck"' in html and "pv_sw_heal_v27" in html
-    assert "app.js?v=23" in html and "bubble.css?v=23" in html
+    assert "app.js?v=23" in html and "bubble.css?v=24" in html
 
     app_src = (JS / "app.js").read_text(encoding="utf-8")
     for sym in (
@@ -2030,12 +2030,23 @@ def test_prism_brand_assets_are_wired_and_precached():
     html = (DOCS / "index.html").read_text(encoding="utf-8")
     sw = (DOCS / "sw.js").read_text(encoding="utf-8")
     specimen = (JS / "specimen.js").read_text(encoding="utf-8")
-    assert 'src="assets/wordmark.svg?v=1"' in html and 'alt="PokéVault"' in html
+    assert 'src="assets/wordmark.svg?v=2"' in html and 'alt="PokéVault"' in html
     assert 'id="prismStroke"' in html, "the scan frame is drawn with this gradient"
     assert 'href="assets/logo.svg?v=1"' in specimen
-    for name in ("wordmark.svg", "logo.svg"):
+    for name, v in (("wordmark.svg", 2), ("logo.svg", 1)):
         assert (DOCS / "assets" / name).stat().st_size < 40_000
-        assert f"'./assets/{name}?v=1'" in sw
+        assert f"'./assets/{name}?v={v}'" in sw
+    assert (DOCS / "assets" / "icon-maskable-512.png").stat().st_size < 120_000
+    assert "'./assets/icon.svg?v=3'" in sw, "app.js still asks for this URL when a card picture is missing"
+
+
+def test_v17_polish_has_no_endless_animation_and_keeps_move_button_last():
+    """Opus polish layer: every animation ends, and the move button sits after the pulls list."""
+    css = (CSS / "bubble.css").read_text(encoding="utf-8").split("V17 polish (Opus lane)", 1)[1]
+    assert "infinite" not in css and "prefers-reduced-motion" in css
+    html = (DOCS / "index.html").read_text(encoding="utf-8")
+    assert html.count('id="moveRipToCollectionBtn"') == 1
+    assert html.index('id="ripPullsList"') < html.index('id="moveRipToCollectionBtn"')
 
 
 def test_v17_capture_lock_cad_hp_drag_sealed_and_rip_pnl():
@@ -2084,7 +2095,7 @@ def test_v17_capture_lock_cad_hp_drag_sealed_and_rip_pnl():
     assert "IntersectionObserver" in app_src, "Missing IntersectionObserver viewport pause in docs/js/app.js"
 
     sw_src = (DOCS / "sw.js").read_text(encoding="utf-8")
-    for token in ("pokevault-static-v27", "./js/rip-pnl.js", "./data/sealed-products.json.gz"):
+    for token in ("pokevault-static-v28", "./js/rip-pnl.js", "./data/sealed-products.json.gz"):
         assert token in sw_src, f"Missing {token!r} in docs/sw.js"
 
     # 3. Node runtime assertions across rip-pnl.js, pricing.js, portfolio.js, camera.js
