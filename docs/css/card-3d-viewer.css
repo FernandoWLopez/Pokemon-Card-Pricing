@@ -91,7 +91,7 @@
 
 .c3d-seg-btn.is-active {
   background: #1e293b;
-  color: #10b981;
+  color: #7cc8ff;
 }
 
 .c3d-close-btn {
@@ -117,7 +117,7 @@
   user-select: none;
   -webkit-user-select: none;
   background:
-    radial-gradient(60% 50% at 50% 42%, rgba(16, 185, 129, 0.08), transparent 72%),
+    radial-gradient(60% 50% at 50% 42%, rgba(77, 180, 255, 0.08), transparent 72%),
     #070a10;
   display: flex;
   align-items: center;
@@ -234,11 +234,11 @@
   opacity: calc(var(--glare-op) * 0.42);
 }
 
-/* Sleek obsidian & brushed-gold PokéVault back face */
+/* Obsidian PokéVault back face with the Prism logo */
 .c3d-back {
   transform: rotateY(180deg);
   background: linear-gradient(145deg, #111827 0%, #090c14 55%, #172033 100%);
-  border: 2px solid rgba(212, 175, 55, 0.42);
+  border: 2px solid rgba(77, 180, 255, 0.42);
   padding: 14px;
 }
 
@@ -246,55 +246,26 @@
   width: 100%;
   height: 100%;
   border-radius: 10px;
-  border: 1px solid rgba(212, 175, 55, 0.28);
+  border: 1px solid rgba(154, 134, 255, 0.32);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 12px;
-  background: radial-gradient(circle at 50% 42%, rgba(16, 185, 129, 0.12), transparent 62%);
+  background: radial-gradient(circle at 50% 42%, rgba(154, 134, 255, 0.2), transparent 62%);
 }
 
-.c3d-back-emblem {
-  position: relative;
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  border: 3px solid rgba(212, 175, 55, 0.72);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.c3d-back-line {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: rgba(212, 175, 55, 0.72);
-}
-
-.c3d-back-core {
-  position: relative;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #0d1118;
-  border: 3px solid #10b981;
-}
-
-.c3d-back-wordmark {
-  font-size: 0.96rem;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  color: #f3f5f8;
+.c3d-back-logo {
+  display: block;
+  width: 92%;
+  height: auto;
 }
 
 .c3d-back-sub {
   font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.16em;
-  color: #d4af37;
+  color: #a9dcff;
 }
 
 .c3d-photo-pane {
@@ -396,8 +367,8 @@
 }
 
 .c3d-ctrl-btn.is-active {
-  background: #10b981;
-  border-color: #34d399;
+  background: linear-gradient(100deg, #35e3cf, #4db4ff 48%, #9a86ff);
+  border-color: transparent;
   color: #04150e;
 }
 

@@ -322,7 +322,7 @@ const FRONT = `
   </g>
   <path d="M0,0H630V880H0Z" fill="url(#ID-gloss)"/>`;
 
-// ── Photorealistic classic blue Pokémon TCG card back (viewBox="0 0 250 350", ZERO blur, ZERO fake logo text) ──
+// ── Blue PokéVault card back with the Prism logo (viewBox="0 0 250 350", ZERO blur) ──
 
 const BACK_RAYS = Array.from({ length: 16 }, (_, i) => {
   const a = (i / 16) * Math.PI * 2;
@@ -381,35 +381,12 @@ const BACK = `
       </g>
       <rect x="13.5" y="13.5" width="223" height="323" rx="6.5" fill="none" stroke="#0c1c4e" stroke-width="2.6" opacity=".68"/>
 
-      <!-- Poké Ball aura + cast shadow (pure gradients, zero blur) -->
-      <circle cx="125" cy="175" r="58" fill="url(#ID-bk-aura)"/>
-      <circle cx="128.5" cy="180.5" r="47.5" fill="url(#ID-bk-bshad)"/>
+      <!-- Glow and cast shadow behind the logo (pure gradients, zero blur) -->
+      <ellipse cx="125" cy="175" rx="104" ry="80" fill="url(#ID-bk-aura)"/>
+      <ellipse cx="127" cy="182" rx="98" ry="66" fill="url(#ID-bk-bshad)"/>
 
-      <!-- Centered glossy tilted Red / White / Charcoal Poké Ball -->
-      <g transform="rotate(-16 125 175)">
-        <g clip-path="url(#ID-bk-ball)">
-          <rect x="78" y="128" width="94" height="54" fill="url(#ID-bk-red)"/>
-          <rect x="78" y="178" width="94" height="45" fill="url(#ID-bk-white)"/>
-          <circle cx="125" cy="175" r="45" fill="url(#ID-bk-sph)"/>
-          <!-- Curved charcoal equator band -->
-          <path d="M77,172.5 Q125,179.5 173,172.5 L173,182.2 Q125,189.2 77,182.2 Z" fill="#171b27"/>
-          <path d="M78,172.9 Q125,179.9 172,172.9" fill="none" stroke="#3e475e" stroke-width="1.1" opacity=".85"/>
-          <path d="M78,182.4 Q125,189.4 172,182.4" fill="none" stroke="#090c14" stroke-width="1.2" opacity=".9"/>
-          <!-- Specular glossy highlight arc on red dome -->
-          <path d="M91,158 C96,141 113,133 131,135.5 C116,138 103,146.5 97,160.5 Z" fill="#ffffff" opacity=".76"/>
-          <ellipse cx="109" cy="145" rx="8.5" ry="3.8" transform="rotate(-26 109 145)" fill="#ffffff" opacity=".52"/>
-          <!-- Subtle cool-blue lower rim bounce -->
-          <path d="M133,214.5 C149.5,210.5 161,199.5 165.5,186" fill="none" stroke="#90c4ff" stroke-width="2.4" stroke-linecap="round" opacity=".52"/>
-        </g>
-        <circle cx="125" cy="175" r="45" fill="none" stroke="#0c1328" stroke-width="1.8"/>
-        <circle cx="125" cy="175" r="43.8" fill="none" stroke="#ffffff" stroke-width=".75" opacity=".28"/>
-        <!-- Beveled center button -->
-        <circle cx="125" cy="180.5" r="14.2" fill="#141824" stroke="#384056" stroke-width="1"/>
-        <circle cx="125" cy="180.5" r="10.2" fill="url(#ID-bk-btnring)" stroke="#0d111a" stroke-width="1.1"/>
-        <circle cx="125" cy="180.5" r="7.4" fill="none" stroke="#7c89a3" stroke-width=".9"/>
-        <circle cx="125" cy="180.5" r="6.1" fill="url(#ID-bk-btncap)"/>
-        <circle cx="123" cy="178.4" r="1.7" fill="#ffffff" opacity=".92"/>
-      </g>
+      <!-- PokéVault Prism logo -->
+      <image href="assets/logo.svg?v=1" x="27" y="102" width="196" height="146"/>
     </g>
     <rect width="250" height="350" fill="url(#ID-gloss)"/>
   </svg>`;
@@ -435,13 +412,7 @@ const BACK_DEFS = `
   <radialGradient id="ID-bk-field" cx=".5" cy=".5" r=".66"><stop stop-color="#6ca8ff"/><stop offset=".28" stop-color="#376fd9"/><stop offset=".6" stop-color="#1f48ad"/><stop offset=".86" stop-color="#142d78"/><stop offset="1" stop-color="#0e2058"/></radialGradient>
   <radialGradient id="ID-bk-aura" cx=".5" cy=".5" r=".5"><stop stop-color="#cce5ff" stop-opacity=".58"/><stop offset=".55" stop-color="#67a0f5" stop-opacity=".22"/><stop offset="1" stop-color="#376fd9" stop-opacity="0"/></radialGradient>
   <radialGradient id="ID-bk-bshad" cx=".5" cy=".5" r=".5"><stop stop-color="#07102e" stop-opacity=".62"/><stop offset=".75" stop-color="#07102e" stop-opacity=".28"/><stop offset="1" stop-color="#07102e" stop-opacity="0"/></radialGradient>
-  <radialGradient id="ID-bk-red" cx=".34" cy=".24" r=".78"><stop stop-color="#ff6b63"/><stop offset=".34" stop-color="#e32222"/><stop offset=".76" stop-color="#b4111b"/><stop offset="1" stop-color="#7a0913"/></radialGradient>
-  <radialGradient id="ID-bk-white" cx=".38" cy=".34" r=".82"><stop stop-color="#ffffff"/><stop offset=".48" stop-color="#eff4fb"/><stop offset=".82" stop-color="#ccd6e8"/><stop offset="1" stop-color="#90a1c0"/></radialGradient>
-  <radialGradient id="ID-bk-sph" cx=".32" cy=".24" r=".76"><stop stop-color="#ffffff" stop-opacity=".14"/><stop offset=".6" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#091026" stop-opacity=".28"/></radialGradient>
-  <radialGradient id="ID-bk-btnring" cx=".35" cy=".3" r=".72"><stop stop-color="#ffffff"/><stop offset=".6" stop-color="#d8e1ef"/><stop offset="1" stop-color="#8d9ab2"/></radialGradient>
-  <radialGradient id="ID-bk-btncap" cx=".35" cy=".28" r=".72"><stop stop-color="#ffffff"/><stop offset=".68" stop-color="#e5edf7"/><stop offset="1" stop-color="#aebbd0"/></radialGradient>
-  <clipPath id="ID-bk-inner"><rect x="13.5" y="13.5" width="223" height="323" rx="6.5"/></clipPath>
-  <clipPath id="ID-bk-ball"><circle cx="125" cy="175" r="45"/></clipPath>`;
+  <clipPath id="ID-bk-inner"><rect x="13.5" y="13.5" width="223" height="323" rx="6.5"/></clipPath>`;
 
 /** Card outline. Worn cards have blunter corners, and DMG has a through-tear on one side. */
 export function cardOutlinePath(tier, side) {
